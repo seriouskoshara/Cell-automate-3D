@@ -28,7 +28,8 @@ public class VoxelRenderer
     public float heightShade = 1.5f;
     public bool shadows = true;
 
-    // Не рисовать и не пересобирать чанки вне поля зрения камеры (при включённых тенях не применяется)
+    // Не рисовать и не пересобирать чанки вне поля зрения камеры.
+    // При включённых тенях область отсечения расширяется в сторону источника света.
     public bool cullChunks = true;
 
     // Поля оставлены для совместимости с WorldController (в этой версии рендера не используются)
@@ -40,6 +41,13 @@ public class VoxelRenderer
     bool[] visible;
     float boundsVoxelSize = -1f;
     readonly Plane[] planes = new Plane[6];
+
+    // Направленный свет для расчёта области теней
+    Light sun;
+    int sunSearchFrame = -1000;
+
+    // Таблица "клетка не закрывает соседа" по ID материала (заполняется в начале каждой пересборки)
+    readonly bool[] openTab = new bool[256];
 
     public VoxelRenderer(VoxelWorld world, MaterialRegistry registry)
     {
@@ -104,11 +112,11 @@ public class VoxelRenderer
         w.MarkAllDirty();
     }
 
+    // Медленный путь: проверка с границами мира (для клеток на краю чанка)
     bool Open(int x, int y, int z)
     {
         if (!w.In(x, y, z)) return true;
-        byte id = w.g[w.Idx(x, y, z)];
-        return id == 0 || reg.size[id] < 1f;
+        return openTab[w.g[w.Idx(x, y, z)]];
     }
 
     static float Hash(int x, int y, int z)
@@ -163,13 +171,49 @@ public class VoxelRenderer
         boundsVoxelSize = vs;
     }
 
-    // Пометить, какие чанки видит камера в этом кадре
+    // Найти направленный свет (поиск не чаще раза в ~120 кадров, пока свет не найден)
+    Light FindSun()
+    {
+        if (sun != null) return sun;
+        if (Time.frameCount - sunSearchFrame < 120) return null;
+        sunSearchFrame = Time.frameCount;
+        sun = RenderSettings.sun;
+        if (sun == null)
+        {
+            var lights = Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
+            foreach (var l in lights)
+                if (l != null && l.type == LightType.Directional && l.enabled) { sun = l; break; }
+        }
+        return sun;
+    }
+
+    // Пометить, какие чанки видит камера в этом кадре (с учётом теней от невидимых чанков)
     void UpdateVisibility()
     {
         if (chunkBounds == null || chunkBounds.Length != w.chunkCount || boundsVoxelSize != voxelSize)
             BuildBounds();
 
-        Camera cam = cullChunks && !shadows ? Camera.main : null;
+        Camera cam = cullChunks ? Camera.main : null;
+
+        bool sweepShadows = false;
+        Vector3 sweep = Vector3.zero;
+        if (cam != null && shadows)
+        {
+            Light l = FindSun();
+            if (l != null && l.shadows != LightShadows.None)
+            {
+                Vector3 fwd = l.transform.forward;
+                float down = -fwd.y;
+                if (down < 0.1f) cam = null;
+                else
+                {
+                    float len = Mathf.Min(w.sy * voxelSize / down, w.sy * voxelSize * 6f);
+                    sweep = -fwd * len;
+                    sweepShadows = true;
+                }
+            }
+        }
+
         if (cam == null)
         {
             for (int c = 0; c < visible.Length; c++) visible[c] = true;
@@ -178,10 +222,21 @@ public class VoxelRenderer
 
         GeometryUtility.CalculateFrustumPlanes(cam, planes);
         for (int c = 0; c < visible.Length; c++)
-            visible[c] = w.chunkLoaded[c] && GeometryUtility.TestPlanesAABB(planes, chunkBounds[c]);
+        {
+            if (!w.chunkLoaded[c]) { visible[c] = false; continue; }
+            Bounds b = chunkBounds[c];
+            if (sweepShadows)
+            {
+                b.Encapsulate(b.min + sweep);
+                b.Encapsulate(b.max + sweep);
+            }
+            visible[c] = GeometryUtility.TestPlanesAABB(planes, b);
+        }
     }
 
-    // Пересобрать кэш матриц одного чанка
+    // Пересобрать кэш матриц одного чанка.
+    // Результат тот же, что у прежней версии, но внутренние клетки чанка проверяют соседей по смещению индекса
+    // без проверки границ мира, а матрица собирается напрямую (поворота нет), без Matrix4x4.TRS.
     void Rebuild(int chunk)
     {
         var cache = cc[chunk];
@@ -194,6 +249,9 @@ public class VoxelRenderer
         var vari = reg.vari;
         int n = reg.n;
         int sx = w.sx, sy = w.sy, sz = w.sz;
+        float vs = voxelSize;
+
+        for (int q = 0; q < 256; q++) openTab[q] = q == 0 || (q < n && size[q] < 1f);
 
         int cx, cy, cz;
         w.ChunkCoords(chunk, out cx, out cy, out cz);
@@ -205,16 +263,35 @@ public class VoxelRenderer
         int ez = Mathf.Min(VoxelWorld.ChunkSize, sz - bz);
         int baseI = chunk << VoxelWorld.ChunkShift;
 
+        int strideZ = 1 << VoxelWorld.ChunkBits;
+        int strideY = 1 << (2 * VoxelWorld.ChunkBits);
+
         for (int ly = 0; ly < ey; ly++)
             for (int lz = 0; lz < ez; lz++)
+            {
+                int rowBase = baseI | (ly << (2 * VoxelWorld.ChunkBits)) | (lz << VoxelWorld.ChunkBits);
+                bool rowInner = ly > 0 && ly < ey - 1 && lz > 0 && lz < ez - 1;
                 for (int lx = 0; lx < ex; lx++)
                 {
-                    int i = baseI | (ly << (2 * VoxelWorld.ChunkBits)) | (lz << VoxelWorld.ChunkBits) | lx;
+                    int i = rowBase | lx;
                     byte m = g[i];
                     if (m == 0 || m >= n) continue;
+
                     int x = bx + lx, y = by + ly, z = bz + lz;
-                    if (!(Open(x + 1, y, z) || Open(x - 1, y, z) || Open(x, y + 1, z) ||
-                          Open(x, y - 1, z) || Open(x, y, z + 1) || Open(x, y, z - 1))) continue;
+
+                    bool exposed;
+                    if (rowInner && lx > 0 && lx < ex - 1)
+                    {
+                        exposed = openTab[g[i + 1]] || openTab[g[i - 1]]
+                               || openTab[g[i + strideZ]] || openTab[g[i - strideZ]]
+                               || openTab[g[i + strideY]] || openTab[g[i - strideY]];
+                    }
+                    else
+                    {
+                        exposed = Open(x + 1, y, z) || Open(x - 1, y, z) || Open(x, y + 1, z) ||
+                                  Open(x, y - 1, z) || Open(x, y, z + 1) || Open(x, y, z - 1);
+                    }
+                    if (!exposed) continue;
 
                     float noise = Hash(x, y, z);
                     float t = 0.5f + (noise - 0.5f) * vari[m] + ((y / (float)sy) - 0.3f) * heightShade;
@@ -223,21 +300,30 @@ public class VoxelRenderer
 
                     float sc = size[m];
                     float h = sc;
-                    if (kind[m] == MatKind.Liquid)
+                    bool liquid = kind[m] == MatKind.Liquid;
+                    if (liquid)
                     {
                         bool capped = y + 1 < sy && g[w.Idx(x, y + 1, z)] == m;
                         h = capped ? 1f : Mathf.Clamp(mass[i], 0.12f, 1f);
                     }
-                    Vector3 pos = new Vector3(x + 0.5f, y + (kind[m] == MatKind.Liquid ? h * 0.5f : 0.5f), z + 0.5f) * voxelSize;
-                    Vector3 scl = new Vector3(sc, h, sc) * voxelSize;
+
+                    var mat = new Matrix4x4();
+                    mat.m00 = sc * vs;
+                    mat.m11 = h * vs;
+                    mat.m22 = sc * vs;
+                    mat.m33 = 1f;
+                    mat.m03 = (x + 0.5f) * vs;
+                    mat.m13 = (y + (liquid ? h * 0.5f : 0.5f)) * vs;
+                    mat.m23 = (z + 0.5f) * vs;
 
                     var arr = cache.a[k];
                     int cn = cache.c[k];
                     if (arr == null) { arr = new Matrix4x4[64]; cache.a[k] = arr; }
                     else if (cn == arr.Length) { System.Array.Resize(ref arr, cn * 2); cache.a[k] = arr; }
-                    arr[cn] = Matrix4x4.TRS(pos, Quaternion.identity, scl);
+                    arr[cn] = mat;
                     cache.c[k] = cn + 1;
                 }
+            }
     }
 
     public void Render()

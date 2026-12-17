@@ -49,6 +49,10 @@ public class SimulationManager
         var reg = c.reg;
         var g = w.g;
 
+        var moved = w.moved;
+        int matCount = reg.n;
+        long p0 = PerfStats.Now();
+
         w.ClearMoved();
         Array.Clear(w.chunkEvent, 0, w.chunkEvent.Length);
         tick++;
@@ -57,9 +61,15 @@ public class SimulationManager
         sched.borderRing = borderRing;
         activeChunks = sched.Update(tick, fx, fz, fullRadius, reducedPeriod, useLevels && hasFocus, useSleep);
         sleepingChunks = useSleep ? sched.SleepingCount() : 0;
+
+        long p1 = PerfStats.Now();
+        PerfStats.phSched += p1 - p0;
         if (activeChunks == 0) return;
 
         c.ops.NormalizeMass();
+
+        long p2 = PerfStats.Now();
+        PerfStats.phNorm += p2 - p1;
 
         for (int y = 0; y < w.sy; y++)
         {
@@ -81,12 +91,18 @@ public class SimulationManager
                     if (x1 > w.sx) x1 = w.sx;
                     int cnt = x1 - x0;
 
+                    // Индекс первой клетки строки внутри чанка; клетки строки идут подряд (то же значение, что w.Idx)
+                    int rowBase = (chunk << VoxelWorld.ChunkShift)
+                                | ((y & VoxelWorld.ChunkMask) << (2 * VoxelWorld.ChunkBits))
+                                | ((z & VoxelWorld.ChunkMask) << VoxelWorld.ChunkBits);
+
                     for (int xi = 0; xi < cnt; xi++)
                     {
-                        int x = flip ? x1 - 1 - xi : x0 + xi;
-                        int i = w.Idx(x, y, z);
+                        int lx = flip ? cnt - 1 - xi : xi;
+                        int x = x0 + lx;
+                        int i = rowBase | lx;
                         byte m = g[i];
-                        if (m == 0 || w.moved[i] || m >= reg.n) continue;
+                        if (m == 0 || moved[i] || m >= matCount) continue;
 
                         if (reg.hasRule[m])
                         {
@@ -126,9 +142,17 @@ public class SimulationManager
             }
         }
 
+        long p3 = PerfStats.Now();
+        PerfStats.phMain += p3 - p2;
+
         c.stepMul = 1;
         liquid.Flow();
 
+        long p4 = PerfStats.Now();
+        PerfStats.phFlow += p4 - p3;
+
         if (useSleep) sched.UpdateSleep(sleepAfter);
+
+        PerfStats.phSleep += PerfStats.Now() - p4;
     }
 }

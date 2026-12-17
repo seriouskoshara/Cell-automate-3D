@@ -92,10 +92,15 @@ public class LiquidSystem
         float minFlow = c.minFlow;
         float gDamp = c.flowDamping, gMin = c.minMass;
 
+        long f0 = PerfStats.Now();
+
         // Копируем массу только в чанках, которых может коснуться поток
         w.BuildFlowSet();
         w.CopyMassForSet();
         float[] mass = w.mass;
+
+        long f1 = PerfStats.Now();
+        PerfStats.phFlowCopy += f1 - f0;
 
         for (int y = 0; y < w.sy; y++)
         {
@@ -176,6 +181,9 @@ public class LiquidSystem
             }
         }
 
+        long f2 = PerfStats.Now();
+        PerfStats.phFlowMain += f2 - f1;
+
         // Остатки: пустые клетки очищаются, малые остатки сливаются в соседей,
         // изолированные капли удаляются. Обходим весь набор потока, а не только активные чанки
         float[] nm = w.newMass;
@@ -204,7 +212,12 @@ public class LiquidSystem
             }
         }
 
+        long f3 = PerfStats.Now();
+        PerfStats.phFlowRem += f3 - f2;
+
         // Возвращаем результат в mass только для затронутых чанков
         w.CommitMassForSet();
+
+        PerfStats.phFlowCommit += PerfStats.Now() - f3;
     }
 }
