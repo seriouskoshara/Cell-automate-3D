@@ -443,6 +443,22 @@ public class CellOperations
         }
     }
 
+    // Вклад в учёт «создано из ничего» записывается в счётчик указанного чанка
+    public void AddCreated(int chunk, float amount)
+    {
+        cCreatedMass[chunk] += amount;
+    }
+
+    // То же, что NormalizeMass(), но через NormalizeMassPhase: по чанкам, вклад пишется в счётчик своего чанка
+    public void NormalizeMassChunks()
+    {
+        for (int ch = 0; ch < w.chunkCount; ch++)
+        {
+            int created = NormalizeMassPhase.RunChunk(w, this, ch);
+            if (created > 0) AddCreated(ch, created);
+        }
+    }
+
     // Передать массу в буфере newMass: списать у i, зачислить в j (прямая запись, вне Flow)
     public void Transfer(int i, int j, byte m, float f)
     {

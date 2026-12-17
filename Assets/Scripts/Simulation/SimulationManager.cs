@@ -143,7 +143,7 @@ public class SimulationManager
         // Внутри тика просьбы к соседним чанкам копятся в масках и применяются между фазами
         w.deferEvents = true;
 
-        c.ops.NormalizeMass();
+        c.ops.NormalizeMassChunks();
         c.ops.ApplyPending();
 
         long p2 = PerfStats.Now();

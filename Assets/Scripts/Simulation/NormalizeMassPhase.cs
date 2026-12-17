@@ -8,6 +8,15 @@ public static class NormalizeMassPhase
     {
         if (!world.chunkActive[chunk]) return 0;
 
+        // Таблицы материалов копируются один раз на чанк: 512 вызовов вместо 32768 x 2
+        Span<bool> liq = stackalloc bool[256];
+        Span<bool> car = stackalloc bool[256];
+        for (int m = 0; m < 256; m++)
+        {
+            liq[m] = ops.IsLiquid((byte)m);
+            car[m] = ops.Carries((byte)m);
+        }
+
         var g = world.g;
         var mass = world.mass;
         int start = world.ChunkBase(chunk);
@@ -19,9 +28,15 @@ public static class NormalizeMassPhase
 
         for (int i = start; i < end; i++)
         {
-            byte material = g[i];
+            byte m = g[i];
 
-            if (ops.IsLiquid(material))
+            if (m == 0)
+            {
+                if (mass[i] != 0f) { mass[i] = 0f; world.MarkDirty(i); }
+                continue;
+            }
+
+            if (liq[m])
             {
                 hasLiquid = true;
                 if (mass[i] <= 0f)
@@ -31,10 +46,9 @@ public static class NormalizeMassPhase
                     world.MarkDirty(i);
                 }
             }
-            else if (!ops.Carries(material) && mass[i] != 0f)
+            else if (!car[m])
             {
-                mass[i] = 0f;
-                world.MarkDirty(i);
+                if (mass[i] != 0f) { mass[i] = 0f; world.MarkDirty(i); }
             }
         }
 
