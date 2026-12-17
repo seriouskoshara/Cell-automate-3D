@@ -5,6 +5,10 @@ public class CellOperations
     // Масса потока в чанке, при которой чанк получает событие (будится и помечается грязным для рендера)
     const float EventEps = 0.002f;
 
+    // Грань чанка: C x C клеток
+    const int CB = VoxelWorld.ChunkBits;
+    const int FS = 1 << (2 * CB);
+
     readonly VoxelWorld w;
     MatKind[] kind = new MatKind[0];
     int n;
@@ -25,6 +29,18 @@ public class CellOperations
     readonly uint[] liqFace;
     readonly float[] flowOut;
     readonly int[] flowJ;
+
+    // Заявки на материал для пустых клеток своего чанка (применяются в ApplyFlow)
+    public readonly byte[] claim;
+    readonly int[][] claimList;
+    readonly int[] claimCnt;
+
+    // Буферы граней: масса, перетекающая из клетки на грани чанка в клетку соседнего чанка.
+    // Индекс слота: (чанк * 6 + грань) * FS + k. Пишет только чанк-источник
+    readonly float[] faceAmt;
+    readonly byte[] faceMat;
+    readonly int[] faceList;
+    readonly int[] faceCnt;
 
     // Счётчики массы по чанкам: запись идёт в чанк клетки, чтение суммирует по всем чанкам.
     // Диагностика для теста T05: масса, отсечённая порогом minMass
@@ -74,15 +90,23 @@ public class CellOperations
     public CellOperations(VoxelWorld world)
     {
         w = world;
-        chunkLiquid = new bool[w.chunkCount];
-        flowAcc = new float[w.chunkCount];
-        liqFace = new uint[w.chunkCount];
-        flowOut = new float[w.chunkCount * 6];
-        flowJ = new int[w.chunkCount * 6];
-        cRemovedMass = new float[w.chunkCount];
-        cRemovedCells = new int[w.chunkCount];
-        cCreatedMass = new float[w.chunkCount];
-        cDestroyedMass = new float[w.chunkCount];
+        int cc = w.chunkCount;
+        chunkLiquid = new bool[cc];
+        flowAcc = new float[cc];
+        liqFace = new uint[cc];
+        flowOut = new float[cc * 6];
+        flowJ = new int[cc * 6];
+        claim = new byte[w.Length];
+        claimList = new int[cc][];
+        claimCnt = new int[cc];
+        faceAmt = new float[cc * 6 * FS];
+        faceMat = new byte[cc * 6 * FS];
+        faceList = new int[cc * 6 * FS];
+        faceCnt = new int[cc];
+        cRemovedMass = new float[cc];
+        cRemovedCells = new int[cc];
+        cCreatedMass = new float[cc];
+        cDestroyedMass = new float[cc];
         for (int c = 0; c < chunkLiquid.Length; c++) chunkLiquid[c] = true;
     }
 
@@ -165,6 +189,159 @@ public class CellOperations
                     w.MarkDirty(flowJ[b + f]);
                 }
             }
+        }
+
+        w.deferEvents = prev;
+    }
+
+    // ---- Поток жидкости: перенос внутри чанка и через грань ----
+
+    void PushClaim(int ch, int j)
+    {
+        int[] l = claimList[ch];
+        int cnt = claimCnt[ch];
+        if (l == null) { l = new int[256]; claimList[ch] = l; }
+        else if (cnt == l.Length) { Array.Resize(ref l, cnt * 2); claimList[ch] = l; }
+        l[cnt] = j;
+        claimCnt[ch] = cnt + 1;
+    }
+
+    // Перенос внутри одного чанка (i и j в одном чанке). Материал пустой клетки-приёмника
+    // записывается как заявка и попадает в g в ApplyFlow
+    public void TransferLocal(int i, int j, byte m, float f)
+    {
+        w.newMass[i] -= f;
+        w.newMass[j] += f;
+
+        int ci = i >> VoxelWorld.ChunkShift;
+        chunkLiquid[ci] = true;
+
+        if (w.g[j] == 0 && claim[j] == 0)
+        {
+            claim[j] = m;
+            PushClaim(ci, j);
+            w.MarkDirty(j);
+        }
+
+        flowAcc[ci] += f;
+        if (flowAcc[ci] >= EventEps)
+        {
+            flowAcc[ci] = 0f;
+            w.MarkDirty(i);
+        }
+    }
+
+    // Перенос через грань: масса списывается у i и кладётся в буфер грани чанка-источника ci.
+    // face: 0 -x, 1 +x, 2 -z, 3 +z, 4 -y, 5 +y; k - позиция клетки на грани; j - клетка-приёмник
+    public void TransferOut(int i, int ci, int face, int k, int j, byte m, float f)
+    {
+        w.newMass[i] -= f;
+
+        int fo = ci * 6 + face;
+        int idx = fo * FS + k;
+        if (faceAmt[idx] == 0f)
+        {
+            faceList[ci * 6 * FS + faceCnt[ci]] = face * FS + k;
+            faceCnt[ci]++;
+        }
+        faceAmt[idx] += f;
+        faceMat[idx] = m;
+
+        MarkLiquid(ci, j >> VoxelWorld.ChunkShift);
+
+        flowAcc[ci] += f;
+        if (flowAcc[ci] >= EventEps)
+        {
+            flowAcc[ci] = 0f;
+            w.MarkDirty(i);
+        }
+
+        flowOut[fo] += f;
+        flowJ[fo] = j;
+    }
+
+    // Клетки приёмника (j, в чанке b) и источника (src, в чанке a) для позиции k на грани face чанка a
+    static void FaceCells(int face, int k, int a, int b, out int j, out int src)
+    {
+        const int M = VoxelWorld.ChunkMask;
+        const int L = VoxelWorld.ChunkSize - 1;
+        const int Y2 = 2 * CB;
+        int u = k >> CB, v = k & M;
+        int jl, sl;
+        switch (face)
+        {
+            case 0: jl = (u << Y2) | (v << CB) | L; sl = (u << Y2) | (v << CB); break;
+            case 1: jl = (u << Y2) | (v << CB); sl = (u << Y2) | (v << CB) | L; break;
+            case 2: jl = (u << Y2) | (L << CB) | v; sl = (u << Y2) | v; break;
+            case 3: jl = (u << Y2) | v; sl = (u << Y2) | (L << CB) | v; break;
+            case 4: jl = (L << Y2) | (u << CB) | v; sl = (u << CB) | v; break;
+            default: jl = (u << CB) | v; sl = (L << Y2) | (u << CB) | v; break;
+        }
+        j = (b << VoxelWorld.ChunkShift) | jl;
+        src = (a << VoxelWorld.ChunkShift) | sl;
+    }
+
+    // Применить заявки и буферы граней (серийно, фиксированный порядок: по номеру чанка и грани).
+    // Если пустую клетку заняло другое вещество, масса возвращается в клетку-источник
+    public void ApplyFlow()
+    {
+        bool prev = w.deferEvents;
+        w.deferEvents = false;
+
+        int cc = w.chunkCount;
+        var g = w.g;
+        var newMass = w.newMass;
+
+        for (int ch = 0; ch < cc; ch++)
+        {
+            int cnt = claimCnt[ch];
+            if (cnt == 0) continue;
+            int[] l = claimList[ch];
+            for (int t = 0; t < cnt; t++)
+            {
+                int j = l[t];
+                g[j] = claim[j];
+                claim[j] = 0;
+            }
+            claimCnt[ch] = 0;
+        }
+
+        for (int a = 0; a < cc; a++)
+        {
+            int fc = faceCnt[a];
+            if (fc == 0) continue;
+            int lb = a * 6 * FS;
+            for (int t = 0; t < fc; t++)
+            {
+                int code = faceList[lb + t];
+                int face = code >> (2 * CB);
+                int k = code & (FS - 1);
+                int idx = (a * 6 + face) * FS + k;
+                float amt = faceAmt[idx];
+                byte m = faceMat[idx];
+                faceAmt[idx] = 0f;
+
+                int b = w.Neighbor(a, face);
+                int j, src;
+                FaceCells(face, k, a, b, out j, out src);
+
+                byte tg = g[j];
+                if (tg == m)
+                {
+                    newMass[j] += amt;
+                }
+                else if (tg == 0)
+                {
+                    g[j] = m;
+                    newMass[j] += amt;
+                    w.MarkDirty(j);
+                }
+                else
+                {
+                    newMass[src] += amt;
+                }
+            }
+            faceCnt[a] = 0;
         }
 
         w.deferEvents = prev;
@@ -266,9 +443,7 @@ public class CellOperations
         }
     }
 
-    // Передать массу в буфере newMass: списать у i, зачислить в j.
-    // Событие (пробуждение и грязный рендер) только когда в чанке накопился заметный поток;
-    // появление жидкости в пустой клетке помечается сразу
+    // Передать массу в буфере newMass: списать у i, зачислить в j (прямая запись, вне Flow)
     public void Transfer(int i, int j, byte m, float f)
     {
         w.newMass[i] -= f;
@@ -296,7 +471,6 @@ public class CellOperations
             int face = w.deferEvents ? w.FaceOf(ci, cj) : -1;
             if (face >= 0)
             {
-                // Поток через грань копится в чанке-источнике; применяется в ApplyPending
                 flowOut[ci * 6 + face] += f;
                 flowJ[ci * 6 + face] = j;
             }

@@ -13,6 +13,7 @@ public class LiquidSystem
 
     // Шаги локального индекса внутри чанка: x на 1, z на 32, y на 1024
     const int Mask = VoxelWorld.ChunkMask;
+    const int CS = VoxelWorld.ChunkSize;
     const int ZS = 1 << VoxelWorld.ChunkBits;
     const int YS = 1 << (2 * VoxelWorld.ChunkBits);
 
@@ -38,10 +39,23 @@ public class LiquidSystem
         return (total + mc) * 0.5f;
     }
 
+    // Приёмник в соседнем чанке: g не меняется во время прохода, читаем как есть
     bool CanFlow(byte m, int j)
     {
         byte t = c.w.g[j];
         return t == 0 || t == m;
+    }
+
+    // Приёмник в том же чанке: пустая клетка может быть уже занята заявкой другого вещества
+    bool CanFlowLocal(byte m, int j)
+    {
+        byte t = c.w.g[j];
+        if (t == 0)
+        {
+            byte cl = c.ops.claim[j];
+            return cl == 0 || cl == m;
+        }
+        return t == m;
     }
 
     // Подходит ли клетка j как приёмник остатка: та же жидкость, чанк загружен и
@@ -85,12 +99,13 @@ public class LiquidSystem
     public void Flow()
     {
         var w = c.w;
+        var ops = c.ops;
         var g = w.g;
         var kind = c.reg.kind;
         var visc = c.reg.visc;
         var dampOf = c.reg.dampOf;
         var minOf = c.reg.minMassOf;
-        var hasLiquid = c.ops.chunkLiquid;
+        var hasLiquid = ops.chunkLiquid;
         int n = c.reg.n;
         float minFlow = c.minFlow;
         float gDamp = c.flowDamping, gMin = c.minMass;
@@ -148,21 +163,29 @@ public class LiquidSystem
                         float vf = 1f - visc[m];
                         float damp = dampOf[m] > 0f ? dampOf[m] : gDamp;
 
+                        // Вниз
                         if (y > 0)
                         {
-                            int j = ly > 0 ? i - YS : w.Idx(x, y - 1, z);
-                            if (CanFlow(m, j))
+                            bool local = ly > 0;
+                            int j = local ? i - YS : w.Idx(x, y - 1, z);
+                            if (local ? CanFlowLocal(m, j) : CanFlow(m, j))
                             {
                                 float below = mass[j];
                                 float f = Stable(rem + below) - below;
                                 if (f > minFlow) f *= damp;
                                 f *= fs;
                                 f = Mathf.Clamp(f, 0f, Mathf.Min(1f, rem));
-                                if (f >= MinTransfer) { c.ops.Transfer(i, j, m, f); rem -= f; }
+                                if (f >= MinTransfer)
+                                {
+                                    if (local) ops.TransferLocal(i, j, m, f);
+                                    else ops.TransferOut(i, chunk, 4, lz * CS + lx, j, m, f);
+                                    rem -= f;
+                                }
                             }
                         }
                         if (rem <= 0f) continue;
 
+                        // В стороны, в случайном порядке
                         int s = c.rnd.Ri(4);
                         for (int k = 0; k < 4; k++)
                         {
@@ -171,26 +194,44 @@ public class LiquidSystem
                             int nx = x + dx, nz = z + dz;
                             if (!w.In(nx, y, nz)) continue;
                             int nlx = lx + dx, nlz = lz + dz;
-                            int j = ((nlx | nlz) & ~Mask) == 0 ? i + dx + dz * ZS : w.Idx(nx, y, nz);
-                            if (!CanFlow(m, j)) continue;
+                            bool inChunk = ((nlx | nlz) & ~Mask) == 0;
+                            int j = inChunk ? i + dx + dz * ZS : w.Idx(nx, y, nz);
+                            if (!(inChunk ? CanFlowLocal(m, j) : CanFlow(m, j))) continue;
                             float f = (rem - mass[j]) * 0.25f;
                             if (f > minFlow) f *= damp;
                             f = Mathf.Clamp(f * vf * fs, 0f, rem);
-                            if (f >= MinTransfer) { c.ops.Transfer(i, j, m, f); rem -= f; }
+                            if (f >= MinTransfer)
+                            {
+                                if (inChunk) ops.TransferLocal(i, j, m, f);
+                                else
+                                {
+                                    int face = dx < 0 ? 0 : (dx > 0 ? 1 : (dz < 0 ? 2 : 3));
+                                    int kk = dx != 0 ? ly * CS + lz : ly * CS + lx;
+                                    ops.TransferOut(i, chunk, face, kk, j, m, f);
+                                }
+                                rem -= f;
+                            }
                             if (rem <= 0f) break;
                         }
                         if (rem <= 0f) continue;
 
+                        // Вверх
                         if (y + 1 < w.sy)
                         {
-                            int j = ly < Mask ? i + YS : w.Idx(x, y + 1, z);
-                            if (CanFlow(m, j))
+                            bool local = ly < Mask;
+                            int j = local ? i + YS : w.Idx(x, y + 1, z);
+                            if (local ? CanFlowLocal(m, j) : CanFlow(m, j))
                             {
                                 float f = rem - Stable(rem + mass[j]);
                                 if (f > minFlow) f *= damp;
                                 f *= fs;
                                 f = Mathf.Clamp(f, 0f, rem);
-                                if (f >= MinTransfer) { c.ops.Transfer(i, j, m, f); rem -= f; }
+                                if (f >= MinTransfer)
+                                {
+                                    if (local) ops.TransferLocal(i, j, m, f);
+                                    else ops.TransferOut(i, chunk, 5, lz * CS + lx, j, m, f);
+                                    rem -= f;
+                                }
                             }
                         }
                     }
@@ -201,11 +242,12 @@ public class LiquidSystem
         long f2 = PerfStats.Now();
         PerfStats.phFlowMain += f2 - f1;
 
-        // Применить просьбы чанков к соседям (chunkLiquid и поток через грани)
+        // Применить заявки и буферы граней, затем просьбы чанков к соседям
         // до прохода по остаткам: чанк, получивший воду, должен попасть в обработку остатков
-        c.ops.ApplyPending();
+        ops.ApplyFlow();
+        ops.ApplyPending();
 
-        // Остатки: пустые клетки очищаются, малые остатки сливаются в соседей,
+        // Остатки (серийно): пустые клетки очищаются, малые остатки сливаются в соседей,
         // изолированные капли удаляются. Обходим весь набор потока, а не только активные чанки
         float[] nm = w.newMass;
         int[] set = w.flowSet;
@@ -225,11 +267,11 @@ public class LiquidSystem
                 float v = nm[i];
                 if (v >= mm) continue;
 
-                if (v <= EmptyEps) { c.ops.RemoveEmpty(i); continue; }
+                if (v <= EmptyEps) { ops.RemoveEmpty(i); continue; }
 
                 int j = FindMerge(i, m);
-                if (j >= 0) c.ops.MergeResidue(i, j);
-                else c.ops.RemoveResidue(i);
+                if (j >= 0) ops.MergeResidue(i, j);
+                else ops.RemoveResidue(i);
             }
         }
 
