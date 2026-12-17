@@ -4,6 +4,18 @@ public class LiquidSystem
 {
     readonly SimContext c;
 
+    // Минимальная масса одного переноса. Слишком большое значение мешает воде выравниваться
+    // на больших объёмах (уклон поверхности копится), слишком малое не даёт чанку заснуть
+    const float MinTransfer = 0.00001f;
+
+    // Масса не выше этого значения считается пустой клеткой (шум float)
+    const float EmptyEps = 1e-6f;
+
+    // Шаги локального индекса внутри чанка: x на 1, z на 32, y на 1024
+    const int Mask = VoxelWorld.ChunkMask;
+    const int ZS = 1 << VoxelWorld.ChunkBits;
+    const int YS = 1 << (2 * VoxelWorld.ChunkBits);
+
     public LiquidSystem(SimContext ctx) { c = ctx; }
 
     // Обмен целой клеткой: плотная жидкость тонет в более лёгкой
@@ -29,6 +41,44 @@ public class LiquidSystem
         return t == 0 || t == m;
     }
 
+    // Подходит ли клетка j как приёмник остатка: та же жидкость, чанк загружен и
+    // входит в набор потока (тот же чанк, что и у i, либо активный)
+    bool MergeTarget(int i, int j, byte m)
+    {
+        var w = c.w;
+        if (w.g[j] != m) return false;
+        int cj = j >> VoxelWorld.ChunkShift;
+        if (!w.chunkLoaded[cj]) return false;
+        return cj == (i >> VoxelWorld.ChunkShift) || w.chunkActive[cj];
+    }
+
+    // Сосед для слива остатка: вниз, 4 стороны, вверх; -1 если нет
+    int FindMerge(int i, byte m)
+    {
+        var w = c.w;
+        int x, y, z;
+        w.Coords(i, out x, out y, out z);
+
+        if (y > 0)
+        {
+            int j = w.Idx(x, y - 1, z);
+            if (MergeTarget(i, j, m)) return j;
+        }
+        for (int d = 0; d < 4; d++)
+        {
+            int nx = x + Dirs.DX[d], nz = z + Dirs.DZ[d];
+            if (!w.In(nx, y, nz)) continue;
+            int j = w.Idx(nx, y, nz);
+            if (MergeTarget(i, j, m)) return j;
+        }
+        if (y + 1 < w.sy)
+        {
+            int j = w.Idx(x, y + 1, z);
+            if (MergeTarget(i, j, m)) return j;
+        }
+        return -1;
+    }
+
     public void Flow()
     {
         var w = c.w;
@@ -37,6 +87,7 @@ public class LiquidSystem
         var visc = c.reg.visc;
         var dampOf = c.reg.dampOf;
         var minOf = c.reg.minMassOf;
+        var hasLiquid = c.ops.chunkLiquid;
         int n = c.reg.n;
         float minFlow = c.minFlow;
         float gDamp = c.flowDamping, gMin = c.minMass;
@@ -49,20 +100,26 @@ public class LiquidSystem
         for (int y = 0; y < w.sy; y++)
         {
             int cy = y >> VoxelWorld.ChunkBits;
+            int ly = y & Mask;
             for (int z = 0; z < w.sz; z++)
             {
                 int cz = z >> VoxelWorld.ChunkBits;
+                int lz = z & Mask;
                 for (int cx = 0; cx < w.ncx; cx++)
                 {
                     int chunk = (cy * w.ncz + cz) * w.ncx + cx;
-                    if (!w.chunkActive[chunk]) continue;
+                    if (!w.chunkActive[chunk] || !hasLiquid[chunk]) continue;
                     int x0 = cx << VoxelWorld.ChunkBits;
                     int x1 = x0 + VoxelWorld.ChunkSize;
                     if (x1 > w.sx) x1 = w.sx;
 
+                    // Индекс первой клетки строки в чанке
+                    int rowBase = (chunk << VoxelWorld.ChunkShift) | (ly * YS) | (lz * ZS);
+
                     for (int x = x0; x < x1; x++)
                     {
-                        int i = w.Idx(x, y, z);
+                        int lx = x - x0;
+                        int i = rowBase | lx;
                         byte m = g[i];
                         if (m == 0 || m >= n || kind[m] != MatKind.Liquid || w.moved[i]) continue;
 
@@ -73,14 +130,14 @@ public class LiquidSystem
 
                         if (y > 0)
                         {
-                            int j = w.Idx(x, y - 1, z);
+                            int j = ly > 0 ? i - YS : w.Idx(x, y - 1, z);
                             if (CanFlow(m, j))
                             {
                                 float below = mass[j];
                                 float f = Stable(rem + below) - below;
                                 if (f > minFlow) f *= damp;
                                 f = Mathf.Clamp(f, 0f, Mathf.Min(1f, rem));
-                                if (f > 0f) { c.ops.Transfer(i, j, m, f); rem -= f; }
+                                if (f >= MinTransfer) { c.ops.Transfer(i, j, m, f); rem -= f; }
                             }
                         }
                         if (rem <= 0f) continue;
@@ -89,27 +146,29 @@ public class LiquidSystem
                         for (int k = 0; k < 4; k++)
                         {
                             int d = (s + k) & 3;
-                            int nx = x + Dirs.DX[d], nz = z + Dirs.DZ[d];
+                            int dx = Dirs.DX[d], dz = Dirs.DZ[d];
+                            int nx = x + dx, nz = z + dz;
                             if (!w.In(nx, y, nz)) continue;
-                            int j = w.Idx(nx, y, nz);
+                            int nlx = lx + dx, nlz = lz + dz;
+                            int j = ((nlx | nlz) & ~Mask) == 0 ? i + dx + dz * ZS : w.Idx(nx, y, nz);
                             if (!CanFlow(m, j)) continue;
                             float f = (rem - mass[j]) * 0.25f;
                             if (f > minFlow) f *= damp;
                             f = Mathf.Clamp(f * vf, 0f, rem);
-                            if (f > 0f) { c.ops.Transfer(i, j, m, f); rem -= f; }
+                            if (f >= MinTransfer) { c.ops.Transfer(i, j, m, f); rem -= f; }
                             if (rem <= 0f) break;
                         }
                         if (rem <= 0f) continue;
 
                         if (y + 1 < w.sy)
                         {
-                            int j = w.Idx(x, y + 1, z);
+                            int j = ly < Mask ? i + YS : w.Idx(x, y + 1, z);
                             if (CanFlow(m, j))
                             {
                                 float f = rem - Stable(rem + mass[j]);
                                 if (f > minFlow) f *= damp;
                                 f = Mathf.Clamp(f, 0f, rem);
-                                if (f > 0f) { c.ops.Transfer(i, j, m, f); rem -= f; }
+                                if (f >= MinTransfer) { c.ops.Transfer(i, j, m, f); rem -= f; }
                             }
                         }
                     }
@@ -117,20 +176,31 @@ public class LiquidSystem
             }
         }
 
+        // Остатки: пустые клетки очищаются, малые остатки сливаются в соседей,
+        // изолированные капли удаляются. Обходим весь набор потока, а не только активные чанки
         float[] nm = w.newMass;
-        for (int ch = 0; ch < w.chunkCount; ch++)
+        int[] set = w.flowSet;
+        int setCount = w.flowSetCount;
+        for (int k = 0; k < setCount; k++)
         {
-            if (!w.chunkActive[ch]) continue;
+            int ch = set[k];
+            if (!w.chunkLoaded[ch] || !hasLiquid[ch]) continue;
             int b = ch << VoxelWorld.ChunkShift;
             int e = b + VoxelWorld.ChunkVolume;
             for (int i = b; i < e; i++)
             {
                 byte m = g[i];
-                if (m != 0 && m < n && kind[m] == MatKind.Liquid)
-                {
-                    float mm = minOf[m] > 0f ? minOf[m] : gMin;
-                    if (nm[i] < mm) c.ops.RemoveResidue(i);
-                }
+                if (m == 0 || m >= n || kind[m] != MatKind.Liquid) continue;
+
+                float mm = minOf[m] > 0f ? minOf[m] : gMin;
+                float v = nm[i];
+                if (v >= mm) continue;
+
+                if (v <= EmptyEps) { c.ops.RemoveEmpty(i); continue; }
+
+                int j = FindMerge(i, m);
+                if (j >= 0) c.ops.MergeResidue(i, j);
+                else c.ops.RemoveResidue(i);
             }
         }
 
