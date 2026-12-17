@@ -124,6 +124,9 @@ public class SimulationManager
         int matCount = reg.n;
         long p0 = PerfStats.Now();
 
+        // Вне фазы симуляции флаги соседей пишутся сразу
+        w.deferEvents = false;
+
         w.ClearMoved();
         Array.Clear(w.chunkEvent, 0, w.chunkEvent.Length);
         tick++;
@@ -137,7 +140,11 @@ public class SimulationManager
         PerfStats.phSched += p1 - p0;
         if (activeChunks == 0) return;
 
+        // Внутри тика просьбы к соседним чанкам копятся в масках и применяются между фазами
+        w.deferEvents = true;
+
         c.ops.NormalizeMass();
+        c.ops.ApplyPending();
 
         long p2 = PerfStats.Now();
         PerfStats.phNorm += p2 - p1;
@@ -225,11 +232,18 @@ public class SimulationManager
             }
         }
 
+        // Фаза событий: применить просьбы чанков к соседям
+        c.ops.ApplyPending();
+
         long p3 = PerfStats.Now();
         PerfStats.phMain += p3 - p2;
 
         c.stepMul = 1;
         RunLiquid();
+
+        // Остатки потока и пометки после Flow
+        c.ops.ApplyPending();
+        w.deferEvents = false;
 
         long p4 = PerfStats.Now();
         PerfStats.phFlow += p4 - p3;

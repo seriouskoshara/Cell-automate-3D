@@ -19,6 +19,13 @@ public class CellOperations
     // Накопленная масса потока по чанку с последнего события (затухает в NormalizeMass)
     public readonly float[] flowAcc;
 
+    // Просьбы к соседним чанкам внутри тика (применяются в ApplyPending):
+    // liqFace - чанк-сосед по грани получил жидкость; flowOut/flowJ - масса потока через грань
+    // и последняя клетка приёмника, из которой берутся пометки при срабатывании события
+    readonly uint[] liqFace;
+    readonly float[] flowOut;
+    readonly int[] flowJ;
+
     // Счётчики массы по чанкам: запись идёт в чанк клетки, чтение суммирует по всем чанкам.
     // Диагностика для теста T05: масса, отсечённая порогом minMass
     readonly float[] cRemovedMass;
@@ -69,6 +76,9 @@ public class CellOperations
         w = world;
         chunkLiquid = new bool[w.chunkCount];
         flowAcc = new float[w.chunkCount];
+        liqFace = new uint[w.chunkCount];
+        flowOut = new float[w.chunkCount * 6];
+        flowJ = new int[w.chunkCount * 6];
         cRemovedMass = new float[w.chunkCount];
         cRemovedCells = new int[w.chunkCount];
         cCreatedMass = new float[w.chunkCount];
@@ -103,6 +113,61 @@ public class CellOperations
         Array.Clear(cRemovedCells, 0, cRemovedCells.Length);
         Array.Clear(cCreatedMass, 0, cCreatedMass.Length);
         Array.Clear(cDestroyedMass, 0, cDestroyedMass.Length);
+    }
+
+    // Пометить, что в чанке target есть жидкость. Если target - чужой чанк (owner обрабатывает клетку)
+    // и идёт тик, просьба запоминается в маске owner
+    void MarkLiquid(int owner, int target)
+    {
+        if (owner == target) { chunkLiquid[target] = true; return; }
+        if (w.deferEvents)
+        {
+            int f = w.FaceOf(owner, target);
+            if (f >= 0) { liqFace[owner] |= 1u << f; return; }
+        }
+        chunkLiquid[target] = true;
+    }
+
+    // Применить накопленные просьбы к соседям (серийно, после параллельной фазы)
+    public void ApplyPending()
+    {
+        bool prev = w.deferEvents;
+        w.deferEvents = false;
+
+        w.ApplyPendingFlags();
+
+        int cc = w.chunkCount;
+        for (int ci = 0; ci < cc; ci++)
+        {
+            uint lf = liqFace[ci];
+            if (lf != 0)
+            {
+                liqFace[ci] = 0;
+                for (int f = 0; f < 6; f++)
+                {
+                    if ((lf & (1u << f)) == 0) continue;
+                    int nn = w.Neighbor(ci, f);
+                    if (nn >= 0) chunkLiquid[nn] = true;
+                }
+            }
+            int b = ci * 6;
+            for (int f = 0; f < 6; f++)
+            {
+                float a = flowOut[b + f];
+                if (a == 0f) continue;
+                flowOut[b + f] = 0f;
+                int nn = w.Neighbor(ci, f);
+                if (nn < 0) continue;
+                flowAcc[nn] += a;
+                if (flowAcc[nn] >= EventEps)
+                {
+                    flowAcc[nn] = 0f;
+                    w.MarkDirty(flowJ[b + f]);
+                }
+            }
+        }
+
+        w.deferEvents = prev;
     }
 
     // Создать: материал + явная масса для жидкости
@@ -158,8 +223,10 @@ public class CellOperations
         byte t = w.g[i]; w.g[i] = w.g[j]; w.g[j] = t;
         float mm = w.mass[i]; w.mass[i] = w.mass[j]; w.mass[j] = mm;
         w.moved[i] = true; w.moved[j] = true;
-        if (liq[w.g[i]]) chunkLiquid[i >> VoxelWorld.ChunkShift] = true;
-        if (liq[w.g[j]]) chunkLiquid[j >> VoxelWorld.ChunkShift] = true;
+        int ci = i >> VoxelWorld.ChunkShift;
+        int cj = j >> VoxelWorld.ChunkShift;
+        if (liq[w.g[i]]) chunkLiquid[ci] = true;
+        if (liq[w.g[j]]) MarkLiquid(ci, cj);
         w.MarkDirty(i); w.MarkDirty(j);
     }
 
@@ -206,7 +273,10 @@ public class CellOperations
     {
         w.newMass[i] -= f;
         w.newMass[j] += f;
-        chunkLiquid[j >> VoxelWorld.ChunkShift] = true;
+
+        int ci = i >> VoxelWorld.ChunkShift;
+        int cj = j >> VoxelWorld.ChunkShift;
+        MarkLiquid(ci, cj);
 
         if (w.g[j] == 0)
         {
@@ -214,7 +284,6 @@ public class CellOperations
             w.MarkDirty(j);
         }
 
-        int ci = i >> VoxelWorld.ChunkShift;
         flowAcc[ci] += f;
         if (flowAcc[ci] >= EventEps)
         {
@@ -222,14 +291,23 @@ public class CellOperations
             w.MarkDirty(i);
         }
 
-        int cj = j >> VoxelWorld.ChunkShift;
         if (cj != ci)
         {
-            flowAcc[cj] += f;
-            if (flowAcc[cj] >= EventEps)
+            int face = w.deferEvents ? w.FaceOf(ci, cj) : -1;
+            if (face >= 0)
             {
-                flowAcc[cj] = 0f;
-                w.MarkDirty(j);
+                // Поток через грань копится в чанке-источнике; применяется в ApplyPending
+                flowOut[ci * 6 + face] += f;
+                flowJ[ci * 6 + face] = j;
+            }
+            else
+            {
+                flowAcc[cj] += f;
+                if (flowAcc[cj] >= EventEps)
+                {
+                    flowAcc[cj] = 0f;
+                    w.MarkDirty(j);
+                }
             }
         }
     }
@@ -251,7 +329,7 @@ public class CellOperations
         w.newMass[j] += w.newMass[i];
         w.newMass[i] = 0f;
         w.g[i] = 0;
-        chunkLiquid[j >> VoxelWorld.ChunkShift] = true;
+        MarkLiquid(i >> VoxelWorld.ChunkShift, j >> VoxelWorld.ChunkShift);
         w.MarkDirty(i); w.MarkDirty(j);
     }
 

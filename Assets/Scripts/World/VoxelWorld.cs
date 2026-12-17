@@ -42,6 +42,12 @@ public class VoxelWorld
     // Все 26 соседей: индекс (dx+1) + (dy+1)*3 + (dz+1)*9 (или -1)
     readonly int[] nb26;
 
+    // Отложенные события. Внутри тика чанк пишет только свои флаги; просьбы к соседям
+    // копятся в масках своего чанка и применяются в ApplyPendingFlags (фаза 5 контракта)
+    public bool deferEvents;
+    readonly uint[] pendFace;
+    readonly uint[] pendWake;
+
     public VoxelWorld(int sx, int sy, int sz)
     {
         this.sx = sx; this.sy = sy; this.sz = sz;
@@ -64,6 +70,8 @@ public class VoxelWorld
         chunkLoaded = new bool[chunkCount];
         flowSet = new int[chunkCount];
         flowMark = new bool[chunkCount];
+        pendFace = new uint[chunkCount];
+        pendWake = new uint[chunkCount];
         for (int c = 0; c < chunkCount; c++) { chunkActive[c] = true; chunkMul[c] = 1; chunkLoaded[c] = true; }
 
         nb = new int[chunkCount * 6];
@@ -134,8 +142,34 @@ public class VoxelWorld
         y = (cy << ChunkBits) + ((l >> (2 * ChunkBits)) & ChunkMask);
     }
 
+    // Сосед чанка по грани f (0..5: -x, +x, -z, +z, -y, +y) или -1
+    public int Neighbor(int chunk, int f) { return nb[chunk * 6 + f]; }
+
+    // Номер грани, по которой чанк b соседствует с чанком a, или -1
+    public int FaceOf(int a, int b)
+    {
+        int k = a * 6;
+        for (int f = 0; f < 6; f++) if (nb[k + f] == b) return f;
+        return -1;
+    }
+
+    void FaceDirty(int c, int f)
+    {
+        if (deferEvents) { pendFace[c] |= 1u << f; return; }
+        int n = nb[c * 6 + f];
+        if (n >= 0) chunkDirty[n] = true;
+    }
+
+    void WakeNb(int c, int k)
+    {
+        if (deferEvents) { pendWake[c] |= 1u << k; return; }
+        int n = nb26[c * 27 + k];
+        if (n >= 0) { chunkSleep[n] = false; chunkQuiet[n] = 0; }
+    }
+
     // Запись в клетку: пометка для рендера, событие и пробуждение чанка;
-    // на границе чанка пробуждаются и соседи (включая диагональных)
+    // на границе чанка пробуждаются и соседи (включая диагональных).
+    // В режиме deferEvents флаги соседей только запоминаются в масках чанка
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void MarkDirty(int i)
     {
@@ -155,12 +189,12 @@ public class VoxelWorld
         int az = lz == 0 ? 0 : (lz == ChunkMask ? 2 : 1);
         if (ax == 1 && ay == 1 && az == 1) return;
 
-        if (ax == 0) { int n = nb[c * 6]; if (n >= 0) chunkDirty[n] = true; }
-        else if (ax == 2) { int n = nb[c * 6 + 1]; if (n >= 0) chunkDirty[n] = true; }
-        if (az == 0) { int n = nb[c * 6 + 2]; if (n >= 0) chunkDirty[n] = true; }
-        else if (az == 2) { int n = nb[c * 6 + 3]; if (n >= 0) chunkDirty[n] = true; }
-        if (ay == 0) { int n = nb[c * 6 + 4]; if (n >= 0) chunkDirty[n] = true; }
-        else if (ay == 2) { int n = nb[c * 6 + 5]; if (n >= 0) chunkDirty[n] = true; }
+        if (ax == 0) FaceDirty(c, 0);
+        else if (ax == 2) FaceDirty(c, 1);
+        if (az == 0) FaceDirty(c, 2);
+        else if (az == 2) FaceDirty(c, 3);
+        if (ay == 0) FaceDirty(c, 4);
+        else if (ay == 2) FaceDirty(c, 5);
 
         int xa = ax == 1 ? 1 : 2;
         int ya = ay == 1 ? 1 : 2;
@@ -175,7 +209,36 @@ public class VoxelWorld
                 {
                     int oz = d == 0 ? 1 : az;
                     if (ox == 1 && oy == 1 && oz == 1) continue;
-                    int n = nb26[c * 27 + ox + oy * 3 + oz * 9];
+                    WakeNb(c, ox + oy * 3 + oz * 9);
+                }
+            }
+        }
+    }
+
+    // Применить накопленные просьбы к соседям (серийно, после параллельной фазы)
+    public void ApplyPendingFlags()
+    {
+        for (int c = 0; c < chunkCount; c++)
+        {
+            uint pf = pendFace[c];
+            if (pf != 0)
+            {
+                pendFace[c] = 0;
+                for (int f = 0; f < 6; f++)
+                {
+                    if ((pf & (1u << f)) == 0) continue;
+                    int n = nb[c * 6 + f];
+                    if (n >= 0) chunkDirty[n] = true;
+                }
+            }
+            uint pw = pendWake[c];
+            if (pw != 0)
+            {
+                pendWake[c] = 0;
+                for (int k = 0; k < 27; k++)
+                {
+                    if ((pw & (1u << k)) == 0) continue;
+                    int n = nb26[c * 27 + k];
                     if (n >= 0) { chunkSleep[n] = false; chunkQuiet[n] = 0; }
                 }
             }
@@ -198,6 +261,8 @@ public class VoxelWorld
         Array.Clear(mass, 0, mass.Length);
         Array.Clear(newMass, 0, newMass.Length);
         Array.Clear(moved, 0, moved.Length);
+        Array.Clear(pendFace, 0, pendFace.Length);
+        Array.Clear(pendWake, 0, pendWake.Length);
         MarkAllDirty();
         WakeAll();
     }
