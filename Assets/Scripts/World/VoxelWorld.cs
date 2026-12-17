@@ -1,0 +1,259 @@
+using System;
+using System.Runtime.CompilerServices;
+
+public class VoxelWorld
+{
+    public const int ChunkBits = 5;
+    public const int ChunkSize = 1 << ChunkBits;
+    public const int ChunkMask = ChunkSize - 1;
+    public const int ChunkShift = 3 * ChunkBits;
+    public const int ChunkVolume = 1 << ChunkShift;
+
+    public readonly int sx, sy, sz;
+    public readonly int ncx, ncy, ncz;
+    public readonly int chunkCount;
+
+    public readonly byte[] g;
+    public float[] mass;
+    public float[] newMass;
+    public readonly bool[] moved;
+
+    // Признак изменения чанка для рендера (MeshDirty)
+    public readonly bool[] chunkDirty;
+    // Уровень симуляции: считать ли чанк в этом тике и сколько тиков он «пропустил»
+    public readonly bool[] chunkActive;
+    public readonly byte[] chunkMul;
+    // Сон чанка: спит, счётчик тихих тиков, было ли изменение в текущем тике
+    public readonly bool[] chunkSleep;
+    public readonly int[] chunkQuiet;
+    public readonly bool[] chunkEvent;
+    // Загружен ли чанк в мир. Выгруженный: данные лежат в складе, в мире пусто, не считается и не рисуется
+    public readonly bool[] chunkLoaded;
+    // Растёт при каждой загрузке и выгрузке колонки (планировщик пересчитывает замороженные колонки)
+    public int loadVersion;
+
+    // Чанки, затронутые потоком жидкости в этом тике: активные и их соседи по граням
+    public readonly int[] flowSet;
+    public int flowSetCount;
+    readonly bool[] flowMark;
+
+    // Соседние чанки по граням: -x, +x, -z, +z, -y, +y (или -1)
+    readonly int[] nb;
+    // Все 26 соседей: индекс (dx+1) + (dy+1)*3 + (dz+1)*9 (или -1)
+    readonly int[] nb26;
+
+    public VoxelWorld(int sx, int sy, int sz)
+    {
+        this.sx = sx; this.sy = sy; this.sz = sz;
+        ncx = (sx + ChunkMask) >> ChunkBits;
+        ncy = (sy + ChunkMask) >> ChunkBits;
+        ncz = (sz + ChunkMask) >> ChunkBits;
+        chunkCount = ncx * ncy * ncz;
+        int len = chunkCount << ChunkShift;
+        g = new byte[len];
+        mass = new float[len];
+        newMass = new float[len];
+        moved = new bool[len];
+
+        chunkDirty = new bool[chunkCount];
+        chunkActive = new bool[chunkCount];
+        chunkMul = new byte[chunkCount];
+        chunkSleep = new bool[chunkCount];
+        chunkQuiet = new int[chunkCount];
+        chunkEvent = new bool[chunkCount];
+        chunkLoaded = new bool[chunkCount];
+        flowSet = new int[chunkCount];
+        flowMark = new bool[chunkCount];
+        for (int c = 0; c < chunkCount; c++) { chunkActive[c] = true; chunkMul[c] = 1; chunkLoaded[c] = true; }
+
+        nb = new int[chunkCount * 6];
+        nb26 = new int[chunkCount * 27];
+        int layer = ncx * ncz;
+        for (int c = 0; c < chunkCount; c++)
+        {
+            int cx, cy, cz;
+            ChunkCoords(c, out cx, out cy, out cz);
+            nb[c * 6 + 0] = cx > 0 ? c - 1 : -1;
+            nb[c * 6 + 1] = cx < ncx - 1 ? c + 1 : -1;
+            nb[c * 6 + 2] = cz > 0 ? c - ncx : -1;
+            nb[c * 6 + 3] = cz < ncz - 1 ? c + ncx : -1;
+            nb[c * 6 + 4] = cy > 0 ? c - layer : -1;
+            nb[c * 6 + 5] = cy < ncy - 1 ? c + layer : -1;
+
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int qx = cx + dx, qy = cy + dy, qz = cz + dz;
+                        int idx = (dx + 1) + (dy + 1) * 3 + (dz + 1) * 9;
+                        if (qx < 0 || qy < 0 || qz < 0 || qx >= ncx || qy >= ncy || qz >= ncz)
+                            nb26[c * 27 + idx] = -1;
+                        else
+                            nb26[c * 27 + idx] = (qy * ncz + qz) * ncx + qx;
+                    }
+        }
+        MarkAllDirty();
+    }
+
+    public int Length { get { return g.Length; } }
+
+    // Номер чанка в старших битах, локальный индекс (y, z, x по 5 бит) в младших 15
+    public int Idx(int x, int y, int z)
+    {
+        int chunk = (((y >> ChunkBits) * ncz + (z >> ChunkBits)) * ncx) + (x >> ChunkBits);
+        return (chunk << ChunkShift)
+             | ((y & ChunkMask) << (2 * ChunkBits))
+             | ((z & ChunkMask) << ChunkBits)
+             | (x & ChunkMask);
+    }
+
+    public bool In(int x, int y, int z)
+    {
+        return x >= 0 && y >= 0 && z >= 0 && x < sx && y < sy && z < sz;
+    }
+
+    public int ChunkOf(int i) { return i >> ChunkShift; }
+
+    public int ChunkBase(int chunk) { return chunk << ChunkShift; }
+
+    public void ChunkCoords(int chunk, out int cx, out int cy, out int cz)
+    {
+        cx = chunk % ncx;
+        int t = chunk / ncx;
+        cz = t % ncz;
+        cy = t / ncz;
+    }
+
+    public void Coords(int i, out int x, out int y, out int z)
+    {
+        int cx, cy, cz;
+        ChunkCoords(i >> ChunkShift, out cx, out cy, out cz);
+        int l = i & (ChunkVolume - 1);
+        x = (cx << ChunkBits) + (l & ChunkMask);
+        z = (cz << ChunkBits) + ((l >> ChunkBits) & ChunkMask);
+        y = (cy << ChunkBits) + ((l >> (2 * ChunkBits)) & ChunkMask);
+    }
+
+    // Запись в клетку: пометка для рендера, событие и пробуждение чанка;
+    // на границе чанка пробуждаются и соседи (включая диагональных)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void MarkDirty(int i)
+    {
+        int c = i >> ChunkShift;
+        chunkDirty[c] = true;
+        chunkEvent[c] = true;
+        chunkSleep[c] = false;
+        chunkQuiet[c] = 0;
+
+        int l = i & (ChunkVolume - 1);
+        int lx = l & ChunkMask;
+        int lz = (l >> ChunkBits) & ChunkMask;
+        int ly = l >> (2 * ChunkBits);
+
+        int ax = lx == 0 ? 0 : (lx == ChunkMask ? 2 : 1);
+        int ay = ly == 0 ? 0 : (ly == ChunkMask ? 2 : 1);
+        int az = lz == 0 ? 0 : (lz == ChunkMask ? 2 : 1);
+        if (ax == 1 && ay == 1 && az == 1) return;
+
+        if (ax == 0) { int n = nb[c * 6]; if (n >= 0) chunkDirty[n] = true; }
+        else if (ax == 2) { int n = nb[c * 6 + 1]; if (n >= 0) chunkDirty[n] = true; }
+        if (az == 0) { int n = nb[c * 6 + 2]; if (n >= 0) chunkDirty[n] = true; }
+        else if (az == 2) { int n = nb[c * 6 + 3]; if (n >= 0) chunkDirty[n] = true; }
+        if (ay == 0) { int n = nb[c * 6 + 4]; if (n >= 0) chunkDirty[n] = true; }
+        else if (ay == 2) { int n = nb[c * 6 + 5]; if (n >= 0) chunkDirty[n] = true; }
+
+        int xa = ax == 1 ? 1 : 2;
+        int ya = ay == 1 ? 1 : 2;
+        int za = az == 1 ? 1 : 2;
+        for (int a = 0; a < xa; a++)
+        {
+            int ox = a == 0 ? 1 : ax;
+            for (int b = 0; b < ya; b++)
+            {
+                int oy = b == 0 ? 1 : ay;
+                for (int d = 0; d < za; d++)
+                {
+                    int oz = d == 0 ? 1 : az;
+                    if (ox == 1 && oy == 1 && oz == 1) continue;
+                    int n = nb26[c * 27 + ox + oy * 3 + oz * 9];
+                    if (n >= 0) { chunkSleep[n] = false; chunkQuiet[n] = 0; }
+                }
+            }
+        }
+    }
+
+    public void MarkAllDirty()
+    {
+        for (int c = 0; c < chunkDirty.Length; c++) chunkDirty[c] = true;
+    }
+
+    public void WakeAll()
+    {
+        for (int c = 0; c < chunkCount; c++) { chunkSleep[c] = false; chunkQuiet[c] = 0; }
+    }
+
+    public void Clear()
+    {
+        Array.Clear(g, 0, g.Length);
+        Array.Clear(mass, 0, mass.Length);
+        Array.Clear(newMass, 0, newMass.Length);
+        Array.Clear(moved, 0, moved.Length);
+        MarkAllDirty();
+        WakeAll();
+    }
+
+    public void ClearMoved() { Array.Clear(moved, 0, moved.Length); }
+
+    public void CopyMassToBuffer() { Array.Copy(mass, newMass, mass.Length); }
+
+    public void SwapMassBuffers()
+    {
+        var t = mass; mass = newMass; newMass = t;
+    }
+
+    // ---- Поток жидкости только по затронутым чанкам ----
+
+    void AddFlow(int c)
+    {
+        if (flowMark[c]) return;
+        flowMark[c] = true;
+        flowSet[flowSetCount++] = c;
+    }
+
+    // Активные чанки и их соседи по граням (масса переносится только между соседними клетками)
+    public void BuildFlowSet()
+    {
+        flowSetCount = 0;
+        Array.Clear(flowMark, 0, flowMark.Length);
+        for (int c = 0; c < chunkCount; c++)
+        {
+            if (!chunkActive[c]) continue;
+            AddFlow(c);
+            for (int f = 0; f < 6; f++)
+            {
+                int n = nb[c * 6 + f];
+                if (n >= 0) AddFlow(n);
+            }
+        }
+    }
+
+    // mass -> newMass для чанков набора
+    public void CopyMassForSet()
+    {
+        for (int k = 0; k < flowSetCount; k++)
+        {
+            int b = flowSet[k] << ChunkShift;
+            Array.Copy(mass, b, newMass, b, ChunkVolume);
+        }
+    }
+
+    // newMass -> mass для чанков набора (замена обмена буферов)
+    public void CommitMassForSet()
+    {
+        for (int k = 0; k < flowSetCount; k++)
+        {
+            int b = flowSet[k] << ChunkShift;
+            Array.Copy(newMass, b, mass, b, ChunkVolume);
+        }
+    }
+}
