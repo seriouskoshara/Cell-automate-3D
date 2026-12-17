@@ -50,6 +50,20 @@ public class WorldController : MonoBehaviour
     [Tooltip("Y: на сколько колонок радиус выгрузки больше радиуса загрузки")]
     public int unloadMargin = 2;
 
+    [Header("Liquid step rate (adaptive)")]
+    [Tooltip("Включено: частота шагов воды подбирается по измеренной стоимости; чем больше воды, тем реже шаги. Выключено: один шаг воды за тик")]
+    public bool adaptiveLiquid = true;
+    [Tooltip("Максимальная (стандартная) частота шагов воды, 1/с")]
+    public float liquidRateMax = 60f;
+    [Tooltip("Минимальная частота шагов воды, 1/с (не меньше значения, при котором чанк не успевает заснуть)")]
+    public float liquidRateMin = 5f;
+    [Tooltip("Доля бюджета тика, которую можно тратить на воду (0.05 ... 1)")]
+    [Range(0.05f, 1f)] public float liquidShare = 0.25f;
+    [Tooltip("Масштабировать перенос воды за шаг, чтобы скорость растекания не зависела от частоты шагов")]
+    public bool liquidSpeedComp = true;
+    [Tooltip("Максимальный множитель переноса за шаг при редких шагах")]
+    public float liquidSpeedMax = 2f;
+
     [Header("Liquids (mass based)")]
     public float minMass = 0.03f;
     public float maxCompress = 0.02f;
@@ -201,6 +215,14 @@ public class WorldController : MonoBehaviour
         sim.borderRing = ring;
         sim.ceilingVent = ventAtCeiling;
 
+        sim.stepsPerSecond = stepsPerSecond;
+        sim.adaptiveLiquid = adaptiveLiquid;
+        sim.liquidRateMax = liquidRateMax;
+        sim.liquidRateMin = liquidRateMin;
+        sim.liquidShare = liquidShare;
+        sim.liquidSpeedComp = liquidSpeedComp;
+        sim.liquidSpeedMax = liquidSpeedMax;
+
         ctx.minMass = minMass;
         ctx.maxCompress = maxCompress;
         ctx.minFlow = minFlow;
@@ -331,6 +353,8 @@ public class WorldController : MonoBehaviour
                 + (sim.sleepingChunks > 0 ? " (спит " + sim.sleepingChunks + ")" : "");
         if (store != null && store.StoredCount > 0)
             chunks += " | выгружено колонок: " + store.StoredCount;
+        if (sim != null && sim.adaptiveLiquid)
+            chunks += " | вода: " + sim.liquidRate.ToString("F0") + " шаг/с (Flow " + sim.flowMs.ToString("F1") + " мс)";
         st.seedLabel = "Seed мира: " + currentSeed + (randomSeed ? " (случайный)" : " (фиксированный)") + chunks;
 
         ui.Draw(st, library, reg, ops);

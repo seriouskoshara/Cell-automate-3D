@@ -108,6 +108,10 @@ public class AllTests : MonoBehaviour
         try { RingTests(sb); }
         catch (Exception e) { sb.AppendLine("ОШИБКА ТЕСТА " + e.GetType().Name + ": " + e.Message); }
         sb.AppendLine();
+        sb.AppendLine("=== Адаптивная частота воды ===");
+        try { AdaptiveTests(sb); }
+        catch (Exception e) { sb.AppendLine("ОШИБКА ТЕСТА " + e.GetType().Name + ": " + e.Message); }
+        sb.AppendLine();
         sb.AppendLine("=== Замер производительности (PerfBench) ===");
         try { PerfBench.Run(sb, library, reg, stepsPerSecond, seed, idWater); }
         catch (Exception e) { sb.AppendLine("ОШИБКА ТЕСТА " + e.GetType().Name + ": " + e.Message); }
@@ -607,6 +611,40 @@ public class AllTests : MonoBehaviour
             e.sim.Step();
             viol += RingViolations(e.w, st, ring, ref maxCx);
         }
+    }
+
+    // ---------- адаптивная частота воды ----------
+    // Частота зависит от измеренного времени, поэтому проверяются инварианты, а не точные значения:
+    // масса сохраняется (невязка в допуске) и частота лежит в пределах [нижняя граница, liquidRateMax]
+    void AdaptiveTests(StringBuilder sb)
+    {
+        var e = ColumnWorld();
+        e.sim.stepsPerSecond = stepsPerSecond;
+        e.sim.adaptiveLiquid = true;
+        e.sim.liquidRateMax = 60f;
+        e.sim.liquidRateMin = 5f;
+        e.sim.liquidShare = 0.25f;
+        e.sim.liquidSpeedComp = true;
+        e.sim.liquidSpeedMax = 2f;
+
+        float m0 = LiquidMass(e);
+        float rLow = float.MaxValue, rHigh = 0f;
+        for (int t = 0; t < 600; t++)
+        {
+            e.sim.Step();
+            if (e.sim.liquidRate < rLow) rLow = e.sim.liquidRate;
+            if (e.sim.liquidRate > rHigh) rHigh = e.sim.liquidRate;
+        }
+        float m1 = LiquidMass(e);
+        float resid = m0 - m1 - e.ops.removedMass;
+        float pct = m0 > 0f ? Mathf.Abs(resid) / m0 * 100f : 0f;
+        float lo = Mathf.Max(e.sim.liquidRateMin, stepsPerSecond * 2f / Mathf.Max(2, e.sim.sleepAfter));
+        bool inRange = rLow >= lo - 0.001f && rHigh <= e.sim.liquidRateMax + 0.001f;
+        bool ok = pct <= 0.01f && inRange;
+        sb.AppendLine("A1 Адаптивная вода, столб 600 тиков: масса " + m0.ToString("F3") + " -> " + m1.ToString("F3")
+            + ", отсечено " + e.ops.removedMass.ToString("F3") + ", невязка " + resid.ToString("F4")
+            + ", частота воды " + rLow.ToString("F1") + " ... " + rHigh.ToString("F1") + " шаг/с (допустимо " + lo.ToString("F1") + " ... "
+            + e.sim.liquidRateMax.ToString("F1") + "), Flow " + e.sim.flowMs.ToString("F2") + " мс => " + (ok ? "PASS" : "FAIL"));
     }
 
     void RingTests(StringBuilder sb)

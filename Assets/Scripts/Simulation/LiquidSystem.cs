@@ -16,6 +16,9 @@ public class LiquidSystem
     const int ZS = 1 << VoxelWorld.ChunkBits;
     const int YS = 1 << (2 * VoxelWorld.ChunkBits);
 
+    // Номер вызова Flow: соль генератора чанка (за один тик Flow может вызываться несколько раз)
+    int flowCount;
+
     public LiquidSystem(SimContext ctx) { c = ctx; }
 
     // Обмен целой клеткой: плотная жидкость тонет в более лёгкой
@@ -91,6 +94,9 @@ public class LiquidSystem
         int n = c.reg.n;
         float minFlow = c.minFlow;
         float gDamp = c.flowDamping, gMin = c.minMass;
+        float fs = c.flowScale;
+
+        flowCount++;
 
         long f0 = PerfStats.Now();
 
@@ -102,21 +108,30 @@ public class LiquidSystem
         long f1 = PerfStats.Now();
         PerfStats.phFlowCopy += f1 - f0;
 
-        for (int y = 0; y < w.sy; y++)
+        for (int chunk = 0; chunk < w.chunkCount; chunk++)
         {
-            int cy = y >> VoxelWorld.ChunkBits;
-            int ly = y & Mask;
-            for (int z = 0; z < w.sz; z++)
+            if (!w.chunkActive[chunk] || !hasLiquid[chunk]) continue;
+
+            // Генератор чанка: зависит только от seed мира, номера вызова Flow и номера чанка
+            c.rnd.Seed(flowCount * 2 + 1, chunk);
+
+            int cx, cy, cz;
+            w.ChunkCoords(chunk, out cx, out cy, out cz);
+            int x0 = cx << VoxelWorld.ChunkBits;
+            int y0 = cy << VoxelWorld.ChunkBits;
+            int z0 = cz << VoxelWorld.ChunkBits;
+            int x1 = x0 + VoxelWorld.ChunkSize;
+            if (x1 > w.sx) x1 = w.sx;
+
+            for (int ly = 0; ly < VoxelWorld.ChunkSize; ly++)
             {
-                int cz = z >> VoxelWorld.ChunkBits;
-                int lz = z & Mask;
-                for (int cx = 0; cx < w.ncx; cx++)
+                int y = y0 + ly;
+                if (y >= w.sy) break;
+
+                for (int lz = 0; lz < VoxelWorld.ChunkSize; lz++)
                 {
-                    int chunk = (cy * w.ncz + cz) * w.ncx + cx;
-                    if (!w.chunkActive[chunk] || !hasLiquid[chunk]) continue;
-                    int x0 = cx << VoxelWorld.ChunkBits;
-                    int x1 = x0 + VoxelWorld.ChunkSize;
-                    if (x1 > w.sx) x1 = w.sx;
+                    int z = z0 + lz;
+                    if (z >= w.sz) break;
 
                     // Индекс первой клетки строки в чанке
                     int rowBase = (chunk << VoxelWorld.ChunkShift) | (ly * YS) | (lz * ZS);
@@ -141,6 +156,7 @@ public class LiquidSystem
                                 float below = mass[j];
                                 float f = Stable(rem + below) - below;
                                 if (f > minFlow) f *= damp;
+                                f *= fs;
                                 f = Mathf.Clamp(f, 0f, Mathf.Min(1f, rem));
                                 if (f >= MinTransfer) { c.ops.Transfer(i, j, m, f); rem -= f; }
                             }
@@ -159,7 +175,7 @@ public class LiquidSystem
                             if (!CanFlow(m, j)) continue;
                             float f = (rem - mass[j]) * 0.25f;
                             if (f > minFlow) f *= damp;
-                            f = Mathf.Clamp(f * vf, 0f, rem);
+                            f = Mathf.Clamp(f * vf * fs, 0f, rem);
                             if (f >= MinTransfer) { c.ops.Transfer(i, j, m, f); rem -= f; }
                             if (rem <= 0f) break;
                         }
@@ -172,6 +188,7 @@ public class LiquidSystem
                             {
                                 float f = rem - Stable(rem + mass[j]);
                                 if (f > minFlow) f *= damp;
+                                f *= fs;
                                 f = Mathf.Clamp(f, 0f, rem);
                                 if (f >= MinTransfer) { c.ops.Transfer(i, j, m, f); rem -= f; }
                             }

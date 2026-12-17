@@ -19,19 +19,60 @@ public class CellOperations
     // Накопленная масса потока по чанку с последнего события (затухает в NormalizeMass)
     public readonly float[] flowAcc;
 
+    // Счётчики массы по чанкам: запись идёт в чанк клетки, чтение суммирует по всем чанкам.
     // Диагностика для теста T05: масса, отсечённая порогом minMass
-    public float removedMass;
-    public int removedCells;
-
+    readonly float[] cRemovedMass;
+    readonly int[] cRemovedCells;
     // Учёт массы воды: создана из ничего / уничтожена
-    public float createdMass;
-    public float destroyedMass;
+    readonly float[] cCreatedMass;
+    readonly float[] cDestroyedMass;
+
+    public float removedMass
+    {
+        get { return SumF(cRemovedMass); }
+        set { SetF(cRemovedMass, value); }
+    }
+
+    public int removedCells
+    {
+        get { int s = 0; for (int k = 0; k < cRemovedCells.Length; k++) s += cRemovedCells[k]; return s; }
+        set { Array.Clear(cRemovedCells, 0, cRemovedCells.Length); if (cRemovedCells.Length > 0) cRemovedCells[0] = value; }
+    }
+
+    public float createdMass
+    {
+        get { return SumF(cCreatedMass); }
+        set { SetF(cCreatedMass, value); }
+    }
+
+    public float destroyedMass
+    {
+        get { return SumF(cDestroyedMass); }
+        set { SetF(cDestroyedMass, value); }
+    }
+
+    static float SumF(float[] a)
+    {
+        double s = 0.0;
+        for (int k = 0; k < a.Length; k++) s += a[k];
+        return (float)s;
+    }
+
+    static void SetF(float[] a, float value)
+    {
+        Array.Clear(a, 0, a.Length);
+        if (a.Length > 0) a[0] = value;
+    }
 
     public CellOperations(VoxelWorld world)
     {
         w = world;
         chunkLiquid = new bool[w.chunkCount];
         flowAcc = new float[w.chunkCount];
+        cRemovedMass = new float[w.chunkCount];
+        cRemovedCells = new int[w.chunkCount];
+        cCreatedMass = new float[w.chunkCount];
+        cDestroyedMass = new float[w.chunkCount];
         for (int c = 0; c < chunkLiquid.Length; c++) chunkLiquid[c] = true;
     }
 
@@ -58,8 +99,10 @@ public class CellOperations
 
     public void ResetCounters()
     {
-        removedMass = 0f; removedCells = 0;
-        createdMass = 0f; destroyedMass = 0f;
+        Array.Clear(cRemovedMass, 0, cRemovedMass.Length);
+        Array.Clear(cRemovedCells, 0, cRemovedCells.Length);
+        Array.Clear(cCreatedMass, 0, cCreatedMass.Length);
+        Array.Clear(cDestroyedMass, 0, cDestroyedMass.Length);
     }
 
     // Создать: материал + явная масса для жидкости
@@ -74,7 +117,7 @@ public class CellOperations
     // Удалить: материал и масса (потерянная масса воды учитывается)
     public void Clear(int i)
     {
-        if (w.mass[i] > 0f && Holds(w.g[i])) destroyedMass += w.mass[i];
+        if (w.mass[i] > 0f && Holds(w.g[i])) cDestroyedMass[i >> VoxelWorld.ChunkShift] += w.mass[i];
         w.g[i] = 0;
         w.mass[i] = 0f;
         w.MarkDirty(i);
@@ -86,14 +129,15 @@ public class CellOperations
     {
         if (m == 0) { Clear(i); return; }
 
+        int ch = i >> VoxelWorld.ChunkShift;
         byte old = w.g[i];
         float carried = Holds(old) ? w.mass[i] : 0f;
 
         if (liq[m])
         {
             if (carried > 0f) w.mass[i] = carried;
-            else { w.mass[i] = 1f; createdMass += 1f; }
-            chunkLiquid[i >> VoxelWorld.ChunkShift] = true;
+            else { w.mass[i] = 1f; cCreatedMass[ch] += 1f; }
+            chunkLiquid[ch] = true;
         }
         else if (car[m])
         {
@@ -101,7 +145,7 @@ public class CellOperations
         }
         else
         {
-            if (carried > 0f) destroyedMass += carried;
+            if (carried > 0f) cDestroyedMass[ch] += carried;
             w.mass[i] = 0f;
         }
         w.g[i] = m;
@@ -144,7 +188,7 @@ public class CellOperations
                 if (liq[m])
                 {
                     any = true;
-                    if (mass[i] <= 0f) { mass[i] = 1f; createdMass += 1f; w.MarkDirty(i); }
+                    if (mass[i] <= 0f) { mass[i] = 1f; cCreatedMass[ch] += 1f; w.MarkDirty(i); }
                 }
                 else if (!car[m])
                 {
@@ -195,7 +239,7 @@ public class CellOperations
     public void RemoveEmpty(int i)
     {
         float v = w.newMass[i];
-        if (v > 0f) removedMass += v;
+        if (v > 0f) cRemovedMass[i >> VoxelWorld.ChunkShift] += v;
         w.g[i] = 0;
         w.newMass[i] = 0f;
         w.MarkDirty(i);
@@ -214,8 +258,9 @@ public class CellOperations
     // Удалить малый остаток жидкости (с учётом потерянной массы)
     public void RemoveResidue(int i)
     {
-        removedMass += w.newMass[i];
-        removedCells++;
+        int ch = i >> VoxelWorld.ChunkShift;
+        cRemovedMass[ch] += w.newMass[i];
+        cRemovedCells[ch]++;
         w.g[i] = 0;
         w.newMass[i] = 0f;
         w.MarkDirty(i);

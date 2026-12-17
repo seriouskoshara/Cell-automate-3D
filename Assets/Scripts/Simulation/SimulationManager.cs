@@ -10,6 +10,10 @@ public class SimulationManager
     readonly SimScheduler sched;
     int tick;
 
+    // Чанки в порядке цветных проходов: сначала все чанки цвета 0, затем 1 ... 7
+    // color(c) = (cx & 1) | ((cy & 1) << 1) | ((cz & 1) << 2)
+    readonly int[] colorOrder;
+
     // Уровни симуляции: включаются только при заданной точке отсчёта
     public bool useLevels;
     public int fullRadius = 1;
@@ -21,6 +25,20 @@ public class SimulationManager
     public int borderRing = 1;
     // Газы и эффекты в верхнем ряду мира исчезают (чтобы не копились под потолком)
     public bool ceilingVent;
+
+    // Адаптивная частота шагов воды (Flow). Выключена: один Flow за тик, как раньше (детерминированно).
+    // Включена: частота = liquidShare * 1000 / flowMs шагов в секунду, в пределах [liquidRateMin, liquidRateMax];
+    // flowMs - измеренное сглаженное время одного Flow, поэтому чем больше воды, тем реже шаги
+    public bool adaptiveLiquid;
+    public float stepsPerSecond = 30f;
+    public float liquidRateMax = 60f;
+    public float liquidRateMin = 5f;
+    public float liquidShare = 0.25f;
+    public bool liquidSpeedComp = true;
+    public float liquidSpeedMax = 2f;
+    public float liquidRate;
+    public float flowMs;
+    float liquidAcc;
 
     public int activeChunks;
     public int sleepingChunks;
@@ -35,12 +53,65 @@ public class SimulationManager
         liquid = new LiquidSystem(ctx);
         gas = new GasSystem(ctx);
         sched = new SimScheduler(ctx);
+
+        var w = ctx.w;
+        colorOrder = new int[w.chunkCount];
+        int n = 0;
+        for (int col = 0; col < 8; col++)
+        {
+            for (int ch = 0; ch < w.chunkCount; ch++)
+            {
+                int cx, cy, cz;
+                w.ChunkCoords(ch, out cx, out cy, out cz);
+                int cc = (cx & 1) | ((cy & 1) << 1) | ((cz & 1) << 2);
+                if (cc == col) colorOrder[n++] = ch;
+            }
+        }
     }
 
     public void SetFocus(int x, int y, int z)
     {
         fx = x; fy = y; fz = z;
         hasFocus = true;
+    }
+
+    // Шаги воды за тик: накопитель шагов по текущей частоте воды
+    void RunLiquid()
+    {
+        float sps = Math.Max(1f, stepsPerSecond);
+        if (!adaptiveLiquid)
+        {
+            c.flowScale = 1f;
+            liquidRate = sps;
+            liquid.Flow();
+            return;
+        }
+
+        float rateMax = Math.Max(1f, liquidRateMax);
+        // Чанк не должен заснуть между шагами воды: шаг не реже, чем раз в sleepAfter / 2 тиков
+        float guardMin = sps * 2f / Math.Max(2, sleepAfter);
+        float rateMin = Math.Min(rateMax, Math.Max(liquidRateMin, guardMin));
+        float allowed = flowMs > 0.0001f ? liquidShare * 1000f / flowMs : rateMax;
+        liquidRate = Math.Min(rateMax, Math.Max(rateMin, allowed));
+
+        liquidAcc += liquidRate / sps;
+        int maxSub = Math.Max(1, (int)Math.Ceiling(rateMax / sps));
+        int n = (int)liquidAcc;
+        if (n > maxSub) n = maxSub;
+        liquidAcc -= n;
+        if (liquidAcc > 1f) liquidAcc = 1f;
+
+        // Один Flow при sps шагах в секунду соответствует прежнему поведению: множитель 1
+        c.flowScale = liquidSpeedComp ? Math.Max(0.25f, Math.Min(liquidSpeedMax, sps / liquidRate)) : 1f;
+
+        for (int k = 0; k < n; k++)
+        {
+            long t0 = PerfStats.Now();
+            liquid.Flow();
+            float ms = (float)PerfStats.ToMs(PerfStats.Now() - t0);
+            flowMs = flowMs <= 0f ? ms : flowMs * 0.8f + ms * 0.2f;
+        }
+        c.flowScale = 1f;
     }
 
     public void Step()
@@ -71,30 +142,42 @@ public class SimulationManager
         long p2 = PerfStats.Now();
         PerfStats.phNorm += p2 - p1;
 
-        for (int y = 0; y < w.sy; y++)
+        const int CB = VoxelWorld.ChunkBits;
+        const int CS = VoxelWorld.ChunkSize;
+
+        for (int k = 0; k < colorOrder.Length; k++)
         {
-            int cy = y >> VoxelWorld.ChunkBits;
-            for (int zi = 0; zi < w.sz; zi++)
+            int chunk = colorOrder[k];
+            if (!w.chunkActive[chunk]) continue;
+
+            int mul = w.chunkMul[chunk];
+            c.stepMul = mul;
+
+            // Генератор чанка: зависит только от seed мира, тика и номера чанка
+            c.rnd.Seed(tick * 2, chunk);
+
+            int cx, cy, cz;
+            w.ChunkCoords(chunk, out cx, out cy, out cz);
+            int x0 = cx << CB;
+            int y0 = cy << CB;
+            int z0 = cz << CB;
+            int x1 = x0 + CS;
+            if (x1 > w.sx) x1 = w.sx;
+            int cnt = x1 - x0;
+
+            for (int ly = 0; ly < CS; ly++)
             {
-                int z = flip ? zi : w.sz - 1 - zi;
-                int cz = z >> VoxelWorld.ChunkBits;
-                for (int cxi = 0; cxi < w.ncx; cxi++)
+                int y = y0 + ly;
+                if (y >= w.sy) break;
+
+                for (int lzi = 0; lzi < CS; lzi++)
                 {
-                    int cx = flip ? w.ncx - 1 - cxi : cxi;
-                    int chunk = (cy * w.ncz + cz) * w.ncx + cx;
-                    if (!w.chunkActive[chunk]) continue;
-                    int mul = w.chunkMul[chunk];
-                    c.stepMul = mul;
+                    int lz = flip ? lzi : CS - 1 - lzi;
+                    int z = z0 + lz;
+                    if (z >= w.sz) continue;
 
-                    int x0 = cx << VoxelWorld.ChunkBits;
-                    int x1 = x0 + VoxelWorld.ChunkSize;
-                    if (x1 > w.sx) x1 = w.sx;
-                    int cnt = x1 - x0;
-
-                    // Индекс первой клетки строки внутри чанка; клетки строки идут подряд (то же значение, что w.Idx)
-                    int rowBase = (chunk << VoxelWorld.ChunkShift)
-                                | ((y & VoxelWorld.ChunkMask) << (2 * VoxelWorld.ChunkBits))
-                                | ((z & VoxelWorld.ChunkMask) << VoxelWorld.ChunkBits);
+                    // Индекс первой клетки строки внутри чанка
+                    int rowBase = (chunk << VoxelWorld.ChunkShift) | (ly << (2 * CB)) | (lz << CB);
 
                     for (int xi = 0; xi < cnt; xi++)
                     {
@@ -146,7 +229,7 @@ public class SimulationManager
         PerfStats.phMain += p3 - p2;
 
         c.stepMul = 1;
-        liquid.Flow();
+        RunLiquid();
 
         long p4 = PerfStats.Now();
         PerfStats.phFlow += p4 - p3;

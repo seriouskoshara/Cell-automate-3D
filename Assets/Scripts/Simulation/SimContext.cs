@@ -12,6 +12,10 @@ public class SimContext
     public float minFlow = 0.01f;
     public float flowDamping = 0.5f;
 
+    // Множитель переноса воды за один шаг Flow. 1 — как раньше; при адаптивной частоте воды
+    // задаётся SimulationManager, чтобы скорость растекания не зависела от числа шагов в секунду
+    public float flowScale = 1f;
+
     // Сколько тиков представляет один расчёт текущего чанка (1 - обычный режим)
     public int stepMul = 1;
 

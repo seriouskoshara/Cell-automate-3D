@@ -106,6 +106,55 @@ public static class PerfBench
             + " => " + (avg <= budget ? "в бюджете" : "ВЫШЕ БЮДЖЕТА") + " (" + budget.ToString("F1") + " мс)" + phases);
     }
 
+    static void FloodSmall(E e, byte idWater)
+    {
+        for (int y = 30; y < 36; y++)
+            for (int z = 50; z < 62; z++)
+                for (int x = 50; x < 62; x++)
+                {
+                    int i = e.w.Idx(x, y, z);
+                    if (e.w.g[i] == 0) e.ops.Create(i, idWater, 1f);
+                }
+        e.w.WakeAll();
+    }
+
+    // Адаптивная частота воды: частота зависит от измеренного времени, поэтому выводится среднее по замеру
+    static void TickAdaptive(StringBuilder sb, string name, E e, float sps, int warm, int measure, double budget)
+    {
+        e.sim.useSleep = true;
+        e.sim.useLevels = true;
+        e.sim.fullRadius = 1;
+        e.sim.reducedPeriod = 4;
+        e.sim.SetFocus(SX / 2, 20, SZ / 2);
+        e.sim.stepsPerSecond = sps;
+        e.sim.adaptiveLiquid = true;
+        e.sim.liquidRateMax = 60f;
+        e.sim.liquidRateMin = 5f;
+        e.sim.liquidShare = 0.25f;
+        e.sim.liquidSpeedComp = true;
+        e.sim.liquidSpeedMax = 2f;
+
+        for (int t = 0; t < warm; t++) e.sim.Step();
+
+        PerfStats.Reset();
+        var times = new List<double>();
+        double rateSum = 0;
+        for (int t = 0; t < measure; t++)
+        {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            e.sim.Step();
+            times.Add(Ms(t0));
+            rateSum += e.sim.liquidRate;
+        }
+        double avg;
+        string st = Stat(times, out avg);
+        double model = e.sim.flowMs > 0.0001f ? e.sim.liquidShare * 1000.0 / e.sim.flowMs : e.sim.liquidRateMax;
+        sb.AppendLine(name + ": тик " + st + "; частота воды в среднем " + (rateSum / measure).ToString("F1") + " шаг/с (последняя "
+            + e.sim.liquidRate.ToString("F1") + "), Flow " + e.sim.flowMs.ToString("F2") + " мс, модель phi*1000/T_flow = "
+            + model.ToString("F1") + " шаг/с; Flow за тик " + (PerfStats.ToMs(PerfStats.phFlow) / measure).ToString("F2") + " мс"
+            + " => " + (avg <= budget ? "в бюджете" : "ВЫШЕ БЮДЖЕТА") + " (" + budget.ToString("F1") + " мс)");
+    }
+
     public static void Run(StringBuilder sb, MaterialLibrary lib, MaterialRegistry reg, float stepsPerSecond, int seed, byte idWater)
     {
         double budget = 1000.0 / Math.Max(1f, stepsPerSecond);
@@ -132,6 +181,12 @@ public static class PerfBench
 
         var e6 = Make(reg, seed); Terrain(e6, lib, seed); Flood(e6, idWater);
         Tick(sb, "B6 Потоп 40x20x40, сон + уровни (Full 1 чанк, период 4)", e6, true, true, 0, 60, budget);
+
+        var e7 = Make(reg, seed); Terrain(e7, lib, seed); Flood(e7, idWater);
+        TickAdaptive(sb, "B11 Потоп 40x20x40, сон + уровни, адаптивная вода", e7, stepsPerSecond, 60, 120, budget);
+
+        var e8 = Make(reg, seed); Terrain(e8, lib, seed); FloodSmall(e8, idWater);
+        TickAdaptive(sb, "B12 Малый объём воды 12x6x12, адаптивная вода", e8, stepsPerSecond, 60, 120, budget);
 
         // --- Подготовка рендера (CPU) ---
         var er = Make(reg, seed); Terrain(er, lib, seed);
