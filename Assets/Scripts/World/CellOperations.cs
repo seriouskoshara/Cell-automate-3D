@@ -42,7 +42,7 @@ public class CellOperations
     readonly int[] faceList;
     readonly int[] faceCnt;
 
-    // Счётчики массы по чанкам: запись идёт в чанк клетки, чтение суммирует по всем чанкам.
+    // Счётчики массы по чанкам: запись идёт в чанк-источник (обрабатывающий клетку), чтение суммирует по всем чанкам.
     // Диагностика для теста T05: масса, отсечённая порогом minMass
     readonly float[] cRemovedMass;
     readonly int[] cRemovedCells;
@@ -359,17 +359,29 @@ public class CellOperations
     // Удалить: материал и масса (потерянная масса воды учитывается)
     public void Clear(int i)
     {
-        if (w.mass[i] > 0f && Holds(w.g[i])) cDestroyedMass[i >> VoxelWorld.ChunkShift] += w.mass[i];
+        Clear(i, i >> VoxelWorld.ChunkShift);
+    }
+
+    // То же, когда клетку обрабатывает чанк owner (пометка и счётчик идут в owner)
+    public void Clear(int i, int owner)
+    {
+        if (w.mass[i] > 0f && Holds(w.g[i])) cDestroyedMass[owner] += w.mass[i];
         w.g[i] = 0;
         w.mass[i] = 0f;
-        w.MarkDirty(i);
+        w.MarkDirtyFrom(owner, i);
     }
 
     // Превратить: масса воды сохраняется при переходах жидкость <-> лёд/пар.
     // Если запомненной массы нет, жидкость получает 1 (учитывается в createdMass).
     public void Transform(int i, byte m)
     {
-        if (m == 0) { Clear(i); return; }
+        Transform(i, m, i >> VoxelWorld.ChunkShift);
+    }
+
+    // То же, когда клетку обрабатывает чанк owner (клетка i может лежать в соседнем чанке)
+    public void Transform(int i, byte m, int owner)
+    {
+        if (m == 0) { Clear(i, owner); return; }
 
         int ch = i >> VoxelWorld.ChunkShift;
         byte old = w.g[i];
@@ -378,8 +390,8 @@ public class CellOperations
         if (liq[m])
         {
             if (carried > 0f) w.mass[i] = carried;
-            else { w.mass[i] = 1f; cCreatedMass[ch] += 1f; }
-            chunkLiquid[ch] = true;
+            else { w.mass[i] = 1f; cCreatedMass[owner] += 1f; }
+            MarkLiquid(owner, ch);
         }
         else if (car[m])
         {
@@ -387,11 +399,11 @@ public class CellOperations
         }
         else
         {
-            if (carried > 0f) cDestroyedMass[ch] += carried;
+            if (carried > 0f) cDestroyedMass[owner] += carried;
             w.mass[i] = 0f;
         }
         w.g[i] = m;
-        w.MarkDirty(i);
+        w.MarkDirtyFrom(owner, i);
     }
 
     // Обменять: материал вместе с его массой
@@ -404,7 +416,7 @@ public class CellOperations
         int cj = j >> VoxelWorld.ChunkShift;
         if (liq[w.g[i]]) chunkLiquid[ci] = true;
         if (liq[w.g[j]]) MarkLiquid(ci, cj);
-        w.MarkDirty(i); w.MarkDirty(j);
+        w.MarkDirty(i); w.MarkDirtyFrom(ci, j);
     }
 
     // Подготовка тика (только активные чанки): у жидкости без массы масса 1,

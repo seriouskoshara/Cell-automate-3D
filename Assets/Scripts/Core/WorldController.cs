@@ -1,8 +1,10 @@
 using System;
+using System.Threading.Tasks;
 using UnityEngine;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
+
 
 public class WorldController : MonoBehaviour
 {
@@ -12,19 +14,26 @@ public class WorldController : MonoBehaviour
     public int sz = 128;
     public float voxelSize = 0.25f;
 
+
     [Header("World")]
     public int seed = 12345;
     public bool randomSeed = false;
 
+
     [Header("Generation")]
     public GenSettings gen = new GenSettings();
+
 
     [Header("Sky")]
     public bool ventAtCeiling = true;
 
+
     [Header("Simulation")]
     public float stepsPerSecond = 30f;
     public int brush = 3;
+    [Tooltip("Считать тики в фоновом потоке (главный поток не ждёт симуляцию)")]
+    public bool simInBackground = true;
+
 
     [Header("Simulation levels (around player)")]
     public bool simLevels = true;
@@ -32,6 +41,7 @@ public class WorldController : MonoBehaviour
     public int reducedPeriod = 4;
     public bool simSleep = true;
     public int sleepAfter = 20;
+
 
     [Header("Radius tied to camera")]
     public bool simRadiusAuto = true;
@@ -41,6 +51,7 @@ public class WorldController : MonoBehaviour
     public float maxCameraDist = 120f;
     public float lockCameraDist = 0f;
 
+
     [Header("Column streaming (unload far columns)")]
     public bool streamColumns = false;
     [Tooltip("Радиус загрузки в колонках (колонка = 32 клетки по X и Z)")]
@@ -49,6 +60,7 @@ public class WorldController : MonoBehaviour
     public int borderRing = 1;
     [Tooltip("Y: на сколько колонок радиус выгрузки больше радиуса загрузки")]
     public int unloadMargin = 2;
+
 
     [Header("Liquid step rate (adaptive)")]
     [Tooltip("Включено: частота шагов воды подбирается по измеренной стоимости; чем больше воды, тем реже шаги. Выключено: один шаг воды за тик")]
@@ -64,22 +76,27 @@ public class WorldController : MonoBehaviour
     [Tooltip("Максимальный множитель переноса за шаг при редких шагах")]
     public float liquidSpeedMax = 2f;
 
+
     [Header("Liquids (mass based)")]
     public float minMass = 0.03f;
     public float maxCompress = 0.02f;
     public float minFlow = 0.01f;
     public float flowDamping = 0.5f;
 
+
     [Header("Materials")]
     public MaterialLibrary library;
+
 
     [Header("Look")]
     public float heightShade = 1.5f;
     public bool shadows = true;
     public float uiScale = 1f;
 
+
     [Header("Player")]
     public bool playerEnabled = true;
+
 
     VoxelWorld w;
     CellOperations ops;
@@ -96,12 +113,25 @@ public class WorldController : MonoBehaviour
     ColumnStore store;
     ColumnStreamer streamer;
 
+
     float acc;
     bool paused;
     byte selected = 1;
     int currentSeed;
     bool ready;
     int effRadius = 1;
+
+
+    // Фоновый тик
+    Task simTask;
+    long tkTicks;
+    long tkMax;
+    int tkSteps;
+    Exception tkError;
+    float waitMs;
+    bool pendingTables;
+    bool pendingRegen;
+
 
     void Start()
     {
@@ -114,7 +144,9 @@ public class WorldController : MonoBehaviour
         if (maxFullRadius < minFullRadius) maxFullRadius = minFullRadius;
         if (gen == null) gen = new GenSettings();
 
+
         library = MaterialRegistry.Prepare(library);
+
 
         w = new VoxelWorld(sx, sy, sz);
         ops = new CellOperations(w);
@@ -130,10 +162,13 @@ public class WorldController : MonoBehaviour
         ui = new SandboxUI();
         st = new SandboxState();
 
+
         RebuildTables();
         foreach (var msg in reg.warnings) Debug.LogWarning("[MaterialRegistry] " + msg);
 
+
         if (playerEnabled) player = new PlayerController(w, reg);
+
 
         if (FindFirstObjectByType<Light>() == null)
         {
@@ -144,9 +179,84 @@ public class WorldController : MonoBehaviour
             lg.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
         }
 
+
         BuildWorld();
         ready = true;
     }
+
+
+    void OnDisable()
+    {
+        JoinSimulation();
+    }
+
+
+    void OnDestroy()
+    {
+        JoinSimulation();
+    }
+
+
+    // Ждёт окончания фонового тика. Можно вызывать снаружи (например, из тестов) перед обращением к миру.
+    public void JoinSimulation()
+    {
+        if (simTask == null) return;
+
+
+        long w0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { simTask.Wait(); }
+        catch (Exception e) { if (tkError == null) tkError = e; }
+        long w1 = System.Diagnostics.Stopwatch.GetTimestamp();
+        float cur = (float)((w1 - w0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+        waitMs = waitMs * 0.9f + cur * 0.1f;
+
+
+        PerfStats.simTicks += tkTicks;
+        if (tkMax > PerfStats.simMaxTicks) PerfStats.simMaxTicks = tkMax;
+        PerfStats.simSteps += tkSteps;
+
+
+        simTask = null;
+
+
+        if (tkError != null)
+        {
+            Debug.LogException(tkError);
+            tkError = null;
+        }
+    }
+
+
+    void LaunchSimulation(int steps)
+    {
+        tkTicks = 0;
+        tkMax = 0;
+        tkSteps = 0;
+        tkError = null;
+
+
+        var s = sim;
+        simTask = Task.Run(() =>
+        {
+            try
+            {
+                for (int i = 0; i < steps; i++)
+                {
+                    long s0 = PerfStats.Now();
+                    s.Step();
+                    long sd = PerfStats.Now() - s0;
+                    tkTicks += sd;
+                    if (sd > tkMax) tkMax = sd;
+                    tkSteps++;
+                }
+            }
+            catch (Exception e)
+            {
+                tkError = e;
+            }
+        });
+    }
+
 
     void RebuildTables()
     {
@@ -155,6 +265,7 @@ public class WorldController : MonoBehaviour
         vr.Refresh(library);
         w.WakeAll();
     }
+
 
     void BuildWorld()
     {
@@ -168,19 +279,40 @@ public class WorldController : MonoBehaviour
         if (player != null) player.Respawn(voxelSize);
     }
 
+
     void Update()
     {
         if (!ready) return;
+
+
+        // Всё, что трогает мир, выполняется только когда фоновый тик закончен
+        JoinSimulation();
+
+
+        if (pendingTables)
+        {
+            pendingTables = false;
+            RebuildTables();
+        }
+        if (pendingRegen)
+        {
+            pendingRegen = false;
+            BuildWorld();
+        }
+
 
         // Ограничения камеры задаются в Inspector, применяются самой камерой
         camCtl.lockDist = lockCameraDist;
         if (maxCameraDist > 0f) camCtl.maxDist = maxCameraDist;
 
+
         long t0 = PerfStats.Now();
         HandleInput();
         PerfStats.inputTicks += PerfStats.Now() - t0;
 
+
         camCtl.ApplyLimits();
+
 
         // Радиус Full в чанках из видимой области камеры (камера кэширует расчёт сама)
         effRadius = simRadiusAuto
@@ -188,7 +320,9 @@ public class WorldController : MonoBehaviour
                           minFullRadius, maxFullRadius)
             : fullRadius;
 
+
         int ring = Mathf.Max(1, borderRing);
+
 
         if (player != null)
         {
@@ -196,6 +330,7 @@ public class WorldController : MonoBehaviour
             int fx, fy, fz;
             player.CellPos(voxelSize, out fx, out fy, out fz);
             sim.SetFocus(fx, fy, fz);
+
 
             if (streamColumns)
             {
@@ -207,6 +342,7 @@ public class WorldController : MonoBehaviour
         }
         if (!streamColumns && store.StoredCount > 0) store.LoadAll();
 
+
         sim.useLevels = simLevels && player != null;
         sim.fullRadius = effRadius;
         sim.reducedPeriod = reducedPeriod;
@@ -214,6 +350,7 @@ public class WorldController : MonoBehaviour
         sim.sleepAfter = sleepAfter;
         sim.borderRing = ring;
         sim.ceilingVent = ventAtCeiling;
+
 
         sim.stepsPerSecond = stepsPerSecond;
         sim.adaptiveLiquid = adaptiveLiquid;
@@ -223,17 +360,32 @@ public class WorldController : MonoBehaviour
         sim.liquidSpeedComp = liquidSpeedComp;
         sim.liquidSpeedMax = liquidSpeedMax;
 
+
         ctx.minMass = minMass;
         ctx.maxCompress = maxCompress;
         ctx.minFlow = minFlow;
         ctx.flowDamping = flowDamping;
 
+
+        // Сколько тиков накопилось (не больше 4 за кадр, как раньше)
+        int due = 0;
         if (!paused)
         {
             acc += Time.deltaTime;
             float dt = 1f / stepsPerSecond;
-            int guard = 0;
-            while (acc >= dt && guard++ < 4)
+            while (acc >= dt && due < 4)
+            {
+                acc -= dt;
+                due++;
+            }
+            if (acc > dt) acc = 0f;
+        }
+
+
+        // Режим без фонового потока: тики считаются здесь же, как раньше
+        if (due > 0 && !simInBackground)
+        {
+            for (int i = 0; i < due; i++)
             {
                 long s0 = PerfStats.Now();
                 sim.Step();
@@ -241,19 +393,25 @@ public class WorldController : MonoBehaviour
                 PerfStats.simTicks += sd;
                 if (sd > PerfStats.simMaxTicks) PerfStats.simMaxTicks = sd;
                 PerfStats.simSteps++;
-                acc -= dt;
             }
-            if (acc > dt) acc = 0f;
+            due = 0;
         }
+
 
         vr.voxelSize = voxelSize;
         vr.heightShade = heightShade;
         vr.shadows = shadows;
 
+
         long r0 = PerfStats.Now();
         vr.Render();
         PerfStats.renderTicks += PerfStats.Now() - r0;
+
+
+        // Тики запускаются в самом конце, после рендера: мир дальше меняет только фоновый поток
+        if (due > 0) LaunchSimulation(due);
     }
+
 
     void LateUpdate()
     {
@@ -261,6 +419,7 @@ public class WorldController : MonoBehaviour
         if (player != null) camCtl.Follow(player.CameraTarget(), voxelSize);
         else camCtl.Apply(sx, sz, voxelSize);
     }
+
 
     void HandleInput()
     {
@@ -270,6 +429,7 @@ public class WorldController : MonoBehaviour
         int sel = 0, br = 0, cyc = 0;
         bool pause = false, regen = false;
         bool typing = GUIUtility.keyboardControl != 0;
+
 
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current; var ms = Mouse.current;
@@ -324,9 +484,11 @@ public class WorldController : MonoBehaviour
         if (pause) paused = !paused;
         if (regen) BuildWorld();
 
+
         if (!over && (lmb || rmb))
             vb.Paint(camCtl.cam, mpos, lmb ? selected : (byte)0, brush, voxelSize);
     }
+
 
     void OnGUI()
     {
@@ -335,9 +497,11 @@ public class WorldController : MonoBehaviour
         PerfStats.guiTicks += PerfStats.Now() - t0;
     }
 
+
     void DrawGui()
     {
         if (!ready || library == null || reg.kind == null) return;
+
 
         st.paused = paused;
         st.stepsPerSecond = stepsPerSecond;
@@ -355,9 +519,13 @@ public class WorldController : MonoBehaviour
             chunks += " | выгружено колонок: " + store.StoredCount;
         if (sim != null && sim.adaptiveLiquid)
             chunks += " | вода: " + sim.liquidRate.ToString("F0") + " шаг/с (Flow " + sim.flowMs.ToString("F1") + " мс)";
+        if (simInBackground)
+            chunks += " | ждём тик: " + waitMs.ToString("F1") + " мс";
         st.seedLabel = "Seed мира: " + currentSeed + (randomSeed ? " (случайный)" : " (фиксированный)") + chunks;
 
+
         ui.Draw(st, library, reg, ops);
+
 
         paused = st.paused;
         stepsPerSecond = st.stepsPerSecond;
@@ -366,7 +534,9 @@ public class WorldController : MonoBehaviour
         minMass = st.minMass;
         selected = st.selected;
 
-        if (ui.tablesChanged) RebuildTables();
-        if (ui.regenRequested) BuildWorld();
+
+        // Изменения мира из GUI откладываются до следующего Update (после ожидания фонового тика)
+        if (ui.tablesChanged) pendingTables = true;
+        if (ui.regenRequested) pendingRegen = true;
     }
 }

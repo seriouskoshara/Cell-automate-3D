@@ -9,6 +9,12 @@ public class SimRandom
         s = seed | 1u;
     }
 
+    // Новый генератор с тем же seed мира (для воркера). Состояние чанка задаётся через Seed
+    public SimRandom Fork()
+    {
+        return new SimRandom(baseSeed);
+    }
+
     // Состояние генератора для чанка: hash(seed мира, salt тика и прохода, номер чанка).
     // Результат не зависит от порядка обработки других чанков.
     public void Seed(int salt, int id)

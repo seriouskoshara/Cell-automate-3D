@@ -20,6 +20,9 @@ public class LiquidSystem
     // Номер вызова Flow: соль генератора чанка (за один тик Flow может вызываться несколько раз)
     int flowCount;
 
+    // Метка времени после копирования массы (для замера фазы обхода)
+    long flowT1;
+
     public LiquidSystem(SimContext ctx) { c = ctx; }
 
     // Обмен целой клеткой: плотная жидкость тонет в более лёгкой
@@ -96,20 +99,21 @@ public class LiquidSystem
         return -1;
     }
 
+    // Один шаг воды: подготовка, обход всех чанков, завершение
     public void Flow()
     {
+        int salt = BeginFlow();
+        int chunkCount = c.w.chunkCount;
+        for (int chunk = 0; chunk < chunkCount; chunk++)
+            FlowChunk(chunk, salt);
+        EndFlow();
+    }
+
+    // Подготовка шага: номер вызова, набор затронутых чанков, копия массы.
+    // Возвращает соль генератора для FlowChunk
+    public int BeginFlow()
+    {
         var w = c.w;
-        var ops = c.ops;
-        var g = w.g;
-        var kind = c.reg.kind;
-        var visc = c.reg.visc;
-        var dampOf = c.reg.dampOf;
-        var minOf = c.reg.minMassOf;
-        var hasLiquid = ops.chunkLiquid;
-        int n = c.reg.n;
-        float minFlow = c.minFlow;
-        float gDamp = c.flowDamping, gMin = c.minMass;
-        float fs = c.flowScale;
 
         flowCount++;
 
@@ -118,129 +122,158 @@ public class LiquidSystem
         // Копируем массу только в чанках, которых может коснуться поток
         w.BuildFlowSet();
         w.CopyMassForSet();
+
+        flowT1 = PerfStats.Now();
+        PerfStats.phFlowCopy += flowT1 - f0;
+
+        return flowCount * 2 + 1;
+    }
+
+    // Обход одного чанка. Пишет только данные своего чанка: newMass, заявки, буферы граней,
+    // flowAcc, chunkLiquid и пометки. Чтение соседей - только g, mass, moved.
+    // Может выполняться на другом потоке со своим SimContext (свой генератор и flowScale)
+    public void FlowChunk(int chunk, int salt)
+    {
+        var w = c.w;
+        var ops = c.ops;
+        if (!w.chunkActive[chunk] || !ops.chunkLiquid[chunk]) return;
+
+        var g = w.g;
+        var kind = c.reg.kind;
+        var visc = c.reg.visc;
+        var dampOf = c.reg.dampOf;
+        int n = c.reg.n;
+        float minFlow = c.minFlow;
+        float gDamp = c.flowDamping;
+        float fs = c.flowScale;
         float[] mass = w.mass;
 
-        long f1 = PerfStats.Now();
-        PerfStats.phFlowCopy += f1 - f0;
+        // Генератор чанка: зависит только от seed мира, номера вызова Flow и номера чанка
+        c.rnd.Seed(salt, chunk);
 
-        for (int chunk = 0; chunk < w.chunkCount; chunk++)
+        int cx, cy, cz;
+        w.ChunkCoords(chunk, out cx, out cy, out cz);
+        int x0 = cx << VoxelWorld.ChunkBits;
+        int y0 = cy << VoxelWorld.ChunkBits;
+        int z0 = cz << VoxelWorld.ChunkBits;
+        int x1 = x0 + VoxelWorld.ChunkSize;
+        if (x1 > w.sx) x1 = w.sx;
+
+        for (int ly = 0; ly < VoxelWorld.ChunkSize; ly++)
         {
-            if (!w.chunkActive[chunk] || !hasLiquid[chunk]) continue;
+            int y = y0 + ly;
+            if (y >= w.sy) break;
 
-            // Генератор чанка: зависит только от seed мира, номера вызова Flow и номера чанка
-            c.rnd.Seed(flowCount * 2 + 1, chunk);
-
-            int cx, cy, cz;
-            w.ChunkCoords(chunk, out cx, out cy, out cz);
-            int x0 = cx << VoxelWorld.ChunkBits;
-            int y0 = cy << VoxelWorld.ChunkBits;
-            int z0 = cz << VoxelWorld.ChunkBits;
-            int x1 = x0 + VoxelWorld.ChunkSize;
-            if (x1 > w.sx) x1 = w.sx;
-
-            for (int ly = 0; ly < VoxelWorld.ChunkSize; ly++)
+            for (int lz = 0; lz < VoxelWorld.ChunkSize; lz++)
             {
-                int y = y0 + ly;
-                if (y >= w.sy) break;
+                int z = z0 + lz;
+                if (z >= w.sz) break;
 
-                for (int lz = 0; lz < VoxelWorld.ChunkSize; lz++)
+                // Индекс первой клетки строки в чанке
+                int rowBase = (chunk << VoxelWorld.ChunkShift) | (ly * YS) | (lz * ZS);
+
+                for (int x = x0; x < x1; x++)
                 {
-                    int z = z0 + lz;
-                    if (z >= w.sz) break;
+                    int lx = x - x0;
+                    int i = rowBase | lx;
+                    byte m = g[i];
+                    if (m == 0 || m >= n || kind[m] != MatKind.Liquid || w.moved[i]) continue;
 
-                    // Индекс первой клетки строки в чанке
-                    int rowBase = (chunk << VoxelWorld.ChunkShift) | (ly * YS) | (lz * ZS);
+                    float rem = mass[i];
+                    if (rem <= 0f) continue;
+                    float vf = 1f - visc[m];
+                    float damp = dampOf[m] > 0f ? dampOf[m] : gDamp;
 
-                    for (int x = x0; x < x1; x++)
+                    // Вниз
+                    if (y > 0)
                     {
-                        int lx = x - x0;
-                        int i = rowBase | lx;
-                        byte m = g[i];
-                        if (m == 0 || m >= n || kind[m] != MatKind.Liquid || w.moved[i]) continue;
-
-                        float rem = mass[i];
-                        if (rem <= 0f) continue;
-                        float vf = 1f - visc[m];
-                        float damp = dampOf[m] > 0f ? dampOf[m] : gDamp;
-
-                        // Вниз
-                        if (y > 0)
+                        bool local = ly > 0;
+                        int j = local ? i - YS : w.Idx(x, y - 1, z);
+                        if (local ? CanFlowLocal(m, j) : CanFlow(m, j))
                         {
-                            bool local = ly > 0;
-                            int j = local ? i - YS : w.Idx(x, y - 1, z);
-                            if (local ? CanFlowLocal(m, j) : CanFlow(m, j))
-                            {
-                                float below = mass[j];
-                                float f = Stable(rem + below) - below;
-                                if (f > minFlow) f *= damp;
-                                f *= fs;
-                                f = Mathf.Clamp(f, 0f, Mathf.Min(1f, rem));
-                                if (f >= MinTransfer)
-                                {
-                                    if (local) ops.TransferLocal(i, j, m, f);
-                                    else ops.TransferOut(i, chunk, 4, lz * CS + lx, j, m, f);
-                                    rem -= f;
-                                }
-                            }
-                        }
-                        if (rem <= 0f) continue;
-
-                        // В стороны, в случайном порядке
-                        int s = c.rnd.Ri(4);
-                        for (int k = 0; k < 4; k++)
-                        {
-                            int d = (s + k) & 3;
-                            int dx = Dirs.DX[d], dz = Dirs.DZ[d];
-                            int nx = x + dx, nz = z + dz;
-                            if (!w.In(nx, y, nz)) continue;
-                            int nlx = lx + dx, nlz = lz + dz;
-                            bool inChunk = ((nlx | nlz) & ~Mask) == 0;
-                            int j = inChunk ? i + dx + dz * ZS : w.Idx(nx, y, nz);
-                            if (!(inChunk ? CanFlowLocal(m, j) : CanFlow(m, j))) continue;
-                            float f = (rem - mass[j]) * 0.25f;
+                            float below = mass[j];
+                            float f = Stable(rem + below) - below;
                             if (f > minFlow) f *= damp;
-                            f = Mathf.Clamp(f * vf * fs, 0f, rem);
+                            f *= fs;
+                            f = Mathf.Clamp(f, 0f, Mathf.Min(1f, rem));
                             if (f >= MinTransfer)
                             {
-                                if (inChunk) ops.TransferLocal(i, j, m, f);
-                                else
-                                {
-                                    int face = dx < 0 ? 0 : (dx > 0 ? 1 : (dz < 0 ? 2 : 3));
-                                    int kk = dx != 0 ? ly * CS + lz : ly * CS + lx;
-                                    ops.TransferOut(i, chunk, face, kk, j, m, f);
-                                }
+                                if (local) ops.TransferLocal(i, j, m, f);
+                                else ops.TransferOut(i, chunk, 4, lz * CS + lx, j, m, f);
                                 rem -= f;
                             }
-                            if (rem <= 0f) break;
                         }
-                        if (rem <= 0f) continue;
+                    }
+                    if (rem <= 0f) continue;
 
-                        // Вверх
-                        if (y + 1 < w.sy)
+                    // В стороны, в случайном порядке
+                    int s = c.rnd.Ri(4);
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int d = (s + k) & 3;
+                        int dx = Dirs.DX[d], dz = Dirs.DZ[d];
+                        int nx = x + dx, nz = z + dz;
+                        if (!w.In(nx, y, nz)) continue;
+                        int nlx = lx + dx, nlz = lz + dz;
+                        bool inChunk = ((nlx | nlz) & ~Mask) == 0;
+                        int j = inChunk ? i + dx + dz * ZS : w.Idx(nx, y, nz);
+                        if (!(inChunk ? CanFlowLocal(m, j) : CanFlow(m, j))) continue;
+                        float f = (rem - mass[j]) * 0.25f;
+                        if (f > minFlow) f *= damp;
+                        f = Mathf.Clamp(f * vf * fs, 0f, rem);
+                        if (f >= MinTransfer)
                         {
-                            bool local = ly < Mask;
-                            int j = local ? i + YS : w.Idx(x, y + 1, z);
-                            if (local ? CanFlowLocal(m, j) : CanFlow(m, j))
+                            if (inChunk) ops.TransferLocal(i, j, m, f);
+                            else
                             {
-                                float f = rem - Stable(rem + mass[j]);
-                                if (f > minFlow) f *= damp;
-                                f *= fs;
-                                f = Mathf.Clamp(f, 0f, rem);
-                                if (f >= MinTransfer)
-                                {
-                                    if (local) ops.TransferLocal(i, j, m, f);
-                                    else ops.TransferOut(i, chunk, 5, lz * CS + lx, j, m, f);
-                                    rem -= f;
-                                }
+                                int face = dx < 0 ? 0 : (dx > 0 ? 1 : (dz < 0 ? 2 : 3));
+                                int kk = dx != 0 ? ly * CS + lz : ly * CS + lx;
+                                ops.TransferOut(i, chunk, face, kk, j, m, f);
+                            }
+                            rem -= f;
+                        }
+                        if (rem <= 0f) break;
+                    }
+                    if (rem <= 0f) continue;
+
+                    // Вверх
+                    if (y + 1 < w.sy)
+                    {
+                        bool local = ly < Mask;
+                        int j = local ? i + YS : w.Idx(x, y + 1, z);
+                        if (local ? CanFlowLocal(m, j) : CanFlow(m, j))
+                        {
+                            float f = rem - Stable(rem + mass[j]);
+                            if (f > minFlow) f *= damp;
+                            f *= fs;
+                            f = Mathf.Clamp(f, 0f, rem);
+                            if (f >= MinTransfer)
+                            {
+                                if (local) ops.TransferLocal(i, j, m, f);
+                                else ops.TransferOut(i, chunk, 5, lz * CS + lx, j, m, f);
+                                rem -= f;
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    // Завершение шага (серийно): заявки, буферы граней, просьбы к соседям, остатки, возврат массы
+    public void EndFlow()
+    {
+        var w = c.w;
+        var ops = c.ops;
+        var g = w.g;
+        var kind = c.reg.kind;
+        var minOf = c.reg.minMassOf;
+        var hasLiquid = ops.chunkLiquid;
+        int n = c.reg.n;
+        float gMin = c.minMass;
 
         long f2 = PerfStats.Now();
-        PerfStats.phFlowMain += f2 - f1;
+        PerfStats.phFlowMain += f2 - flowT1;
 
         // Применить заявки и буферы граней, затем просьбы чанков к соседям
         // до прохода по остаткам: чанк, получивший воду, должен попасть в обработку остатков

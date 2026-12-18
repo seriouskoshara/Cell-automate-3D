@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 
 public class VoxelWorld
 {
-    public const int ChunkBits = 5;
+    public const int ChunkBits = 4;
     public const int ChunkSize = 1 << ChunkBits;
     public const int ChunkMask = ChunkSize - 1;
     public const int ChunkShift = 3 * ChunkBits;
@@ -48,6 +48,11 @@ public class VoxelWorld
     readonly uint[] pendFace;
     readonly uint[] pendWake;
 
+    // Пометки клеток в чужих чанках: список принадлежит чанку-источнику (тот, что обрабатывает клетку),
+    // применяется серийно в ApplyPendingFlags
+    readonly int[][] xList;
+    readonly int[] xCnt;
+
     public VoxelWorld(int sx, int sy, int sz)
     {
         this.sx = sx; this.sy = sy; this.sz = sz;
@@ -72,6 +77,8 @@ public class VoxelWorld
         flowMark = new bool[chunkCount];
         pendFace = new uint[chunkCount];
         pendWake = new uint[chunkCount];
+        xList = new int[chunkCount][];
+        xCnt = new int[chunkCount];
         for (int c = 0; c < chunkCount; c++) { chunkActive[c] = true; chunkMul[c] = 1; chunkLoaded[c] = true; }
 
         nb = new int[chunkCount * 6];
@@ -215,9 +222,38 @@ public class VoxelWorld
         }
     }
 
+    // Пометка клетки j, когда её обрабатывает чанк owner. Если идёт тик и j лежит в чужом чанке,
+    // пометка запоминается в списке owner и применяется серийно; иначе - обычный MarkDirty
+    public void MarkDirtyFrom(int owner, int j)
+    {
+        if (deferEvents && (j >> ChunkShift) != owner)
+        {
+            int cnt = xCnt[owner];
+            int[] l = xList[owner];
+            if (l == null) { l = new int[64]; xList[owner] = l; }
+            else if (cnt == l.Length) { Array.Resize(ref l, cnt * 2); xList[owner] = l; }
+            l[cnt] = j;
+            xCnt[owner] = cnt + 1;
+            return;
+        }
+        MarkDirty(j);
+    }
+
     // Применить накопленные просьбы к соседям (серийно, после параллельной фазы)
     public void ApplyPendingFlags()
     {
+        bool prevDefer = deferEvents;
+        deferEvents = false;
+        for (int c = 0; c < chunkCount; c++)
+        {
+            int cnt = xCnt[c];
+            if (cnt == 0) continue;
+            int[] l = xList[c];
+            xCnt[c] = 0;
+            for (int t = 0; t < cnt; t++) MarkDirty(l[t]);
+        }
+        deferEvents = prevDefer;
+
         for (int c = 0; c < chunkCount; c++)
         {
             uint pf = pendFace[c];
@@ -263,6 +299,7 @@ public class VoxelWorld
         Array.Clear(moved, 0, moved.Length);
         Array.Clear(pendFace, 0, pendFace.Length);
         Array.Clear(pendWake, 0, pendWake.Length);
+        Array.Clear(xCnt, 0, xCnt.Length);
         MarkAllDirty();
         WakeAll();
     }
