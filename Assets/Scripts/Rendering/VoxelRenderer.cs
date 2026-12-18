@@ -5,6 +5,9 @@ public class VoxelRenderer
     const int S = 8;
     const int BATCH = 1000;
 
+    // Жидкость с массой не меньше этого значения рисуется полной клеткой по высоте
+    const float FullLiquidMass = 0.999f;
+
     class ChunkCache
     {
         public Matrix4x4[][] a;
@@ -125,11 +128,36 @@ public class VoxelRenderer
         w.MarkAllDirty();
     }
 
-    // Медленный путь: проверка с границами мира (для клеток на краю чанка)
+    // Медленный путь: проверка с границами мира (для клеток на краю чанка), вертикальные соседи
     bool Open(int x, int y, int z)
     {
         if (!w.In(x, y, z)) return true;
         return openTab[w.g[w.Idx(x, y, z)]];
+    }
+
+    // Медленный путь для горизонтальных соседей: открытым считается и жидкость, нарисованная ниже полной клетки
+    bool OpenSide(int x, int y, int z)
+    {
+        if (!w.In(x, y, z)) return true;
+        return SideOpen(w.Idx(x, y, z), y);
+    }
+
+    // Сосед j (на высоте y) по горизонтали не закрывает грань: воздух или жидкость ниже полной клетки.
+    // Иначе на ступеньке воды клетка выше соседа не рисовалась, и вместо боковой грани была дыра
+    bool SideOpen(int j, int y)
+    {
+        byte t = w.g[j];
+        if (openTab[t]) return true;
+        if (t >= reg.n || reg.kind[t] != MatKind.Liquid) return false;
+        if (y + 1 < w.sy && w.g[j + (1 << (2 * VoxelWorld.ChunkBits))] == t && InSameChunkAbove(j)) return false;
+        return w.mass[j] < FullLiquidMass;
+    }
+
+    // Клетка над j лежит в том же чанке (индекс j + шаг по Y не выходит за чанк)
+    bool InSameChunkAbove(int j)
+    {
+        int local = j & (VoxelWorld.ChunkVolume - 1);
+        return local + (1 << (2 * VoxelWorld.ChunkBits)) < VoxelWorld.ChunkVolume;
     }
 
     static float Hash(int x, int y, int z)
@@ -302,14 +330,16 @@ public class VoxelRenderer
                     bool exposed;
                     if (rowInner && lx > 0 && lx < ex - 1)
                     {
-                        exposed = openTab[g[i + 1]] || openTab[g[i - 1]]
-                               || openTab[g[i + strideZ]] || openTab[g[i - strideZ]]
-                               || openTab[g[i + strideY]] || openTab[g[i - strideY]];
+                        // Все шесть соседей в этом же чанке; сверху и снизу вертикальные, по сторонам горизонтальные
+                        exposed = openTab[g[i + strideY]] || openTab[g[i - strideY]]
+                               || SideOpen(i + 1, y) || SideOpen(i - 1, y)
+                               || SideOpen(i + strideZ, y) || SideOpen(i - strideZ, y);
                     }
                     else
                     {
-                        exposed = Open(x + 1, y, z) || Open(x - 1, y, z) || Open(x, y + 1, z) ||
-                                  Open(x, y - 1, z) || Open(x, y, z + 1) || Open(x, y, z - 1);
+                        exposed = Open(x, y + 1, z) || Open(x, y - 1, z)
+                               || OpenSide(x + 1, y, z) || OpenSide(x - 1, y, z)
+                               || OpenSide(x, y, z + 1) || OpenSide(x, y, z - 1);
                     }
                     if (!exposed) continue;
 

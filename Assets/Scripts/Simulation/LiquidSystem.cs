@@ -11,6 +11,19 @@ public class LiquidSystem
     // Масса не выше этого значения считается пустой клеткой (шум float)
     const float EmptyEps = 1e-6f;
 
+    // Наибольшее демпфирование бокового потока. Боковой обмен идёт по старой массе (все клетки одновременно),
+    // и без демпфирования шахматное распределение переворачивается каждый шаг и не затухает (замер WaterFrontDump,
+    // 18 декабря 2026). Демпфирование применяется всегда, а не только при f > minFlow, как у тонкой плёнки.
+    // Шахматка затухает при damp * вязкость * множитель шага меньше 1. Чем больше значение, тем быстрее вода успокаивается
+    // (замер WaterSettleSweep, 18 декабря 2026: 0,5 -> 0,85 ускоряет успокоение примерно на 36%).
+    // Поле статическое, чтобы тест WaterSettleSweep мог перебирать значения без пересборки
+    public static float LateralDampMax = 0.85f;
+
+    // Порог бокового потока. Клетка с массой меньше порога не отдаёт воду в стороны (вниз отдаёт всегда),
+    // но принимает воду от соседей, пока не накопит порог. Тонкая плёнка на кромке перестаёт растекаться и мерцать.
+    // Масса не теряется. Погрешность поверхности не больше порога. 0 отключает порог
+    public static float LateralMinMass = 0.03f;
+
     // Шаги локального индекса внутри чанка: x на 1, z на 32, y на 1024
     const int Mask = VoxelWorld.ChunkMask;
     const int CS = VoxelWorld.ChunkSize;
@@ -146,6 +159,8 @@ public class LiquidSystem
         float minFlow = c.minFlow;
         float gDamp = c.flowDamping;
         float fs = c.flowScale;
+        float dampMax = LateralDampMax;
+        float latMin = LateralMinMass;
         float[] mass = w.mass;
 
         // Генератор чанка: зависит только от seed мира, номера вызова Flow и номера чанка
@@ -183,6 +198,7 @@ public class LiquidSystem
                     if (rem <= 0f) continue;
                     float vf = 1f - visc[m];
                     float damp = dampOf[m] > 0f ? dampOf[m] : gDamp;
+                    float latDamp = damp < dampMax ? damp : dampMax;
 
                     // Вниз
                     if (y > 0)
@@ -206,33 +222,36 @@ public class LiquidSystem
                     }
                     if (rem <= 0f) continue;
 
-                    // В стороны, в случайном порядке
-                    int s = c.rnd.Ri(4);
-                    for (int k = 0; k < 4; k++)
+                    // В стороны, в случайном порядке. Клетка с массой меньше порога вбок не отдаёт
+                    if (rem >= latMin)
                     {
-                        int d = (s + k) & 3;
-                        int dx = Dirs.DX[d], dz = Dirs.DZ[d];
-                        int nx = x + dx, nz = z + dz;
-                        if (!w.In(nx, y, nz)) continue;
-                        int nlx = lx + dx, nlz = lz + dz;
-                        bool inChunk = ((nlx | nlz) & ~Mask) == 0;
-                        int j = inChunk ? i + dx + dz * ZS : w.Idx(nx, y, nz);
-                        if (!(inChunk ? CanFlowLocal(m, j) : CanFlow(m, j))) continue;
-                        float f = (rem - mass[j]) * 0.25f;
-                        if (f > minFlow) f *= damp;
-                        f = Mathf.Clamp(f * vf * fs, 0f, rem);
-                        if (f >= MinTransfer)
+                        int s = c.rnd.Ri(4);
+                        for (int k = 0; k < 4; k++)
                         {
-                            if (inChunk) ops.TransferLocal(i, j, m, f);
-                            else
+                            int d = (s + k) & 3;
+                            int dx = Dirs.DX[d], dz = Dirs.DZ[d];
+                            int nx = x + dx, nz = z + dz;
+                            if (!w.In(nx, y, nz)) continue;
+                            int nlx = lx + dx, nlz = lz + dz;
+                            bool inChunk = ((nlx | nlz) & ~Mask) == 0;
+                            int j = inChunk ? i + dx + dz * ZS : w.Idx(nx, y, nz);
+                            if (!(inChunk ? CanFlowLocal(m, j) : CanFlow(m, j))) continue;
+                            // Боковой поток демпфируется всегда: иначе у тонкой плёнки шахматка не затухает
+                            float f = (rem - mass[j]) * 0.25f * latDamp;
+                            f = Mathf.Clamp(f * vf * fs, 0f, rem);
+                            if (f >= MinTransfer)
                             {
-                                int face = dx < 0 ? 0 : (dx > 0 ? 1 : (dz < 0 ? 2 : 3));
-                                int kk = dx != 0 ? ly * CS + lz : ly * CS + lx;
-                                ops.TransferOut(i, chunk, face, kk, j, m, f);
+                                if (inChunk) ops.TransferLocal(i, j, m, f);
+                                else
+                                {
+                                    int face = dx < 0 ? 0 : (dx > 0 ? 1 : (dz < 0 ? 2 : 3));
+                                    int kk = dx != 0 ? ly * CS + lz : ly * CS + lx;
+                                    ops.TransferOut(i, chunk, face, kk, j, m, f);
+                                }
+                                rem -= f;
                             }
-                            rem -= f;
+                            if (rem <= 0f) break;
                         }
-                        if (rem <= 0f) break;
                     }
                     if (rem <= 0f) continue;
 

@@ -18,6 +18,11 @@ public class SimulationManager
     public static bool ParallelEnabled;
     public static int ParallelThreads;
 
+    // Наибольший множитель потока воды, при котором выравнивание устойчиво.
+    // Замер W5 (18 декабря 2026): при множителе 1,5 и 2,0 появляются шахматка и разнос воды, при 1,0 поверхность ровная.
+    // liquidSpeedMax не может поднять множитель выше этого значения
+    public const float MaxStableFlowScale = 1f;
+
     readonly SimContext c;
     readonly ReactionSystem reactions;
     readonly PowderSystem powder;
@@ -216,8 +221,9 @@ public class SimulationManager
         liquidAcc -= n;
         if (liquidAcc > 1f) liquidAcc = 1f;
 
-        // Один Flow при sps шагах в секунду соответствует прежнему поведению: множитель 1
-        c.flowScale = liquidSpeedComp ? Math.Max(0.25f, Math.Min(liquidSpeedMax, sps / liquidRate)) : 1f;
+        // Множитель потока не выше MaxStableFlowScale: при больших значениях выравнивание воды теряет устойчивость
+        float scaleCap = Math.Min(liquidSpeedMax, MaxStableFlowScale);
+        c.flowScale = liquidSpeedComp ? Math.Max(0.25f, Math.Min(scaleCap, sps / liquidRate)) : 1f;
 
         for (int k = 0; k < n; k++)
         {
