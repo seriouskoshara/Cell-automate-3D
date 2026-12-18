@@ -1,0 +1,136 @@
+using System;
+using System.Text;
+using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+// Все тесты одним нажатием (F9). Этот файл только запускает проверки и собирает отчёт.
+// Сами проверки лежат в Assets/Scripts/AllTests: GoldenTests, LevelTests, SleepTests, PlayerTests,
+// ColumnTests, RingTests, AdaptiveTests, PerfBench, TestFixture, SimTestRunner (F5), SimMassTest (F6), ChunkTest (F8).
+// Единый отчёт копируется в буфер обмена и пишется в AllTestsReport.txt
+public class AllTests : MonoBehaviour
+{
+    public MaterialLibrary library;
+    public float stepsPerSecond = 30f;
+
+    public byte idStone = 1;
+    public byte idSand = 3;
+    public byte idWater = 6;
+    public int seed = 777;
+
+    MaterialRegistry reg;
+    readonly StringBuilder captured = new StringBuilder();
+
+    void Update()
+    {
+        bool key = false;
+#if ENABLE_INPUT_SYSTEM
+        var kb = Keyboard.current;
+        if (kb != null && kb.f9Key.wasPressedThisFrame) key = true;
+#else
+        if (Input.GetKeyDown(KeyCode.F9)) key = true;
+#endif
+        if (key) RunAll();
+    }
+
+    void OnGUI()
+    {
+        if (GUI.Button(new Rect(Screen.width - 190, Screen.height - 165, 180, 35), "ALL TESTS (F9)")) RunAll();
+    }
+
+    void OnLog(string condition, string stack, LogType type)
+    {
+        if (type == LogType.Log) captured.AppendLine(condition);
+        else if (type == LogType.Warning) captured.AppendLine("[WARN] " + condition);
+        else captured.AppendLine("[ERROR] " + condition);
+    }
+
+    [ContextMenu("Run All Tests")]
+    public void RunAll()
+    {
+        if (library == null)
+        {
+            var wc = FindFirstObjectByType<WorldController>();
+            if (wc != null) library = wc.library;
+        }
+        library = MaterialRegistry.Prepare(library);
+        reg = new MaterialRegistry();
+        reg.Build(library, stepsPerSecond);
+
+        captured.Length = 0;
+        Application.logMessageReceived += OnLog;
+        try
+        {
+            var a = FindFirstObjectByType<SimTestRunner>();
+            if (a != null) a.RunAll(); else captured.AppendLine("SimTestRunner не найден на сцене");
+            var b = FindFirstObjectByType<SimMassTest>();
+            if (b != null) b.Run(); else captured.AppendLine("SimMassTest не найден на сцене");
+            var c = FindFirstObjectByType<ChunkTest>();
+            if (c != null) c.Run(); else captured.AppendLine("ChunkTest не найден на сцене");
+        }
+        catch (Exception e) { captured.AppendLine("ОШИБКА ЗАПУСКА " + e.GetType().Name + ": " + e.Message); }
+        finally { Application.logMessageReceived -= OnLog; }
+
+        var fix = new TestFixture(reg, seed, idStone, idSand, idWater, stepsPerSecond);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("##### ALL TESTS " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " | Unity " + Application.unityVersion
+            + " | " + (Application.isEditor ? "редактор" : "сборка") + " #####");
+        sb.AppendLine();
+        sb.Append(captured.ToString());
+        sb.AppendLine();
+        sb.AppendLine("=== Контрольные значения (T06 по условию) ===");
+        GoldenTests.Run(sb, captured.ToString());
+        sb.AppendLine();
+        sb.AppendLine("=== Уровни симуляции (4c) ===");
+        try { LevelTests.Run(sb, fix); }
+        catch (Exception e) { sb.AppendLine("ОШИБКА ТЕСТА " + e.GetType().Name + ": " + e.Message); }
+        sb.AppendLine();
+        sb.AppendLine("=== Сон чанков (4c-2) ===");
+        try { SleepTests.Run(sb, fix); }
+        catch (Exception e) { sb.AppendLine("ОШИБКА ТЕСТА " + e.GetType().Name + ": " + e.Message); }
+        sb.AppendLine();
+        sb.AppendLine("=== Персонаж (4c-0) ===");
+        try { PlayerTests.Run(sb, fix); }
+        catch (Exception e) { sb.AppendLine("ОШИБКА ТЕСТА " + e.GetType().Name + ": " + e.Message); }
+        sb.AppendLine();
+        sb.AppendLine("=== Колонки: пул и склад (4d-1) ===");
+        try { ColumnTests.Run(sb, fix); }
+        catch (Exception e) { sb.AppendLine("ОШИБКА ТЕСТА " + e.GetType().Name + ": " + e.Message); }
+        sb.AppendLine();
+        sb.AppendLine("=== Колонки: буферное кольцо и стриминг (4d-2) ===");
+        try { RingTests.Run(sb, fix); }
+        catch (Exception e) { sb.AppendLine("ОШИБКА ТЕСТА " + e.GetType().Name + ": " + e.Message); }
+        sb.AppendLine();
+        sb.AppendLine("=== Адаптивная частота воды ===");
+        try { AdaptiveTests.Run(sb, fix); }
+        catch (Exception e) { sb.AppendLine("ОШИБКА ТЕСТА " + e.GetType().Name + ": " + e.Message); }
+        sb.AppendLine();
+        sb.AppendLine("=== Замер производительности (PerfBench) ===");
+        try { PerfBench.Run(sb, library, reg, stepsPerSecond, seed, idWater); }
+        catch (Exception e) { sb.AppendLine("ОШИБКА ТЕСТА " + e.GetType().Name + ": " + e.Message); }
+        sb.AppendLine();
+
+        string text = sb.ToString();
+        int pass = Count(text, "PASS"), fail = Count(text, "FAIL"), err = Count(text, "ОШИБКА") + Count(text, "[ERROR]");
+        string summary = ">>> ИТОГ: PASS " + pass + ", FAIL " + fail + ", ошибок " + err
+            + (fail == 0 && err == 0 ? " => ВСЁ В ПОРЯДКЕ" : " => ЕСТЬ ПРОБЛЕМЫ");
+        text += summary + "\n";
+
+        GUIUtility.systemCopyBuffer = text;
+        try
+        {
+            System.IO.File.WriteAllText(System.IO.Path.Combine(Application.persistentDataPath, "AllTestsReport.txt"), text, Encoding.UTF8);
+        }
+        catch (Exception e) { Debug.LogWarning("Не записан отчёт: " + e.Message); }
+        Debug.Log(text + "\n(Отчёт скопирован в буфер обмена)");
+    }
+
+    static int Count(string s, string sub)
+    {
+        int n = 0, i = 0;
+        while ((i = s.IndexOf(sub, i, StringComparison.Ordinal)) >= 0) { n++; i += sub.Length; }
+        return n;
+    }
+}

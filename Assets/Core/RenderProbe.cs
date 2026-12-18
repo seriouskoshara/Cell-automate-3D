@@ -1,0 +1,271 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Unity.Profiling;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+// F8: автоматический замер рендера. Два прохода (тени ВКЛ / ВЫКЛ), по framesToMeasure кадров каждый.
+// Отчёт: экран слева внизу, Console, файл RenderProbeReport.txt в persistentDataPath.
+public class RenderProbe : MonoBehaviour
+{
+    public int warmupFrames = 30;
+    public int framesToMeasure = 300;
+
+    class Res
+    {
+        public string name;
+        public List<float> frames = new List<float>();
+        public int ftN;
+        public double cpuTotal, cpuMain, cpuRender, gpu;
+        public double batches, setPass, draws, tris, verts, casters, gcAlloc;
+        public double renderMs, rebuildMs, flushMs, guiMs, inputMs, cubes, chRebuilt, chTotal;
+    }
+
+    static readonly string[] names = { "Тени ВКЛ", "Тени ВЫКЛ" };
+    static readonly bool[] shadowFlags = { true, false };
+
+    readonly List<Res> results = new List<Res>();
+    readonly FrameTiming[] ft = new FrameTiming[1];
+
+    bool running;
+    int phase;
+    int warm;
+    Res cur;
+    WorldController wc;
+    bool origShadows;
+    string status = "";
+    string lastReport = "";
+
+    ProfilerRecorder rBatches, rSetPass, rDraws, rTris, rVerts, rCasters, rGc;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Create()
+    {
+        if (FindFirstObjectByType<RenderProbe>() != null) return;
+        var go = new GameObject("RenderProbe");
+        DontDestroyOnLoad(go);
+        go.AddComponent<RenderProbe>();
+    }
+
+    static double Val(ProfilerRecorder r)
+    {
+        return r.Valid ? (double)r.LastValue : 0.0;
+    }
+
+    void StartRun()
+    {
+        wc = FindFirstObjectByType<WorldController>();
+        if (wc == null) { status = "RenderProbe: WorldController не найден"; return; }
+
+        origShadows = wc.shadows;
+        results.Clear();
+
+        rBatches = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Batches Count");
+        rSetPass = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count");
+        rDraws = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count");
+        rTris = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count");
+        rVerts = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Vertices Count");
+        rCasters = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Shadow Casters Count");
+        rGc = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
+
+        phase = 0;
+        running = true;
+        BeginPhase();
+    }
+
+    void BeginPhase()
+    {
+        cur = new Res { name = names[phase] };
+        wc.shadows = shadowFlags[phase];
+        warm = 0;
+        status = "Замер: " + cur.name + " (" + (phase + 1) + "/" + names.Length + ")...";
+    }
+
+    void Update()
+    {
+        if (!running) return;
+
+        FrameTimingManager.CaptureFrameTimings();
+
+        if (warm < warmupFrames)
+        {
+            warm++;
+            if (warm == warmupFrames) PerfStats.Reset();
+            return;
+        }
+
+        cur.frames.Add(Time.unscaledDeltaTime * 1000f);
+        cur.batches += Val(rBatches);
+        cur.setPass += Val(rSetPass);
+        cur.draws += Val(rDraws);
+        cur.tris += Val(rTris);
+        cur.verts += Val(rVerts);
+        cur.casters += Val(rCasters);
+        cur.gcAlloc += Val(rGc);
+
+        uint got = FrameTimingManager.GetLatestTimings(1, ft);
+        if (got > 0 && ft[0].cpuFrameTime > 0.0)
+        {
+            cur.ftN++;
+            cur.cpuTotal += ft[0].cpuFrameTime;
+            cur.cpuMain += ft[0].cpuMainThreadFrameTime;
+            cur.cpuRender += ft[0].cpuRenderThreadFrameTime;
+            cur.gpu += ft[0].gpuFrameTime;
+        }
+
+        if (cur.frames.Count >= framesToMeasure) EndPhase();
+    }
+
+    void EndPhase()
+    {
+        int n = cur.frames.Count;
+        cur.batches /= n; cur.setPass /= n; cur.draws /= n; cur.tris /= n;
+        cur.verts /= n; cur.casters /= n; cur.gcAlloc /= n;
+        if (cur.ftN > 0)
+        {
+            cur.cpuTotal /= cur.ftN; cur.cpuMain /= cur.ftN;
+            cur.cpuRender /= cur.ftN; cur.gpu /= cur.ftN;
+        }
+        cur.renderMs = PerfStats.ToMs(PerfStats.renderTicks) / n;
+        cur.rebuildMs = PerfStats.ToMs(PerfStats.rebuildTicks) / n;
+        cur.flushMs = PerfStats.ToMs(PerfStats.flushTicks) / n;
+        cur.guiMs = PerfStats.ToMs(PerfStats.guiTicks) / n;
+        cur.inputMs = PerfStats.ToMs(PerfStats.inputTicks) / n;
+        cur.cubes = (double)PerfStats.cubes / n;
+        cur.chRebuilt = (double)PerfStats.chunksRebuilt / n;
+        cur.chTotal = (double)PerfStats.chunksTotal / n;
+
+        results.Add(cur);
+        phase++;
+        if (phase < names.Length) BeginPhase();
+        else Finish();
+    }
+
+    void Finish()
+    {
+        running = false;
+        wc.shadows = origShadows;
+        Dispose(ref rBatches); Dispose(ref rSetPass); Dispose(ref rDraws); Dispose(ref rTris);
+        Dispose(ref rVerts); Dispose(ref rCasters); Dispose(ref rGc);
+
+        lastReport = BuildReport();
+        status = "Готово. Отчёт: Console и " + Path.Combine(Application.persistentDataPath, "RenderProbeReport.txt");
+        Debug.Log(lastReport);
+        File.AppendAllText(Path.Combine(Application.persistentDataPath, "RenderProbeReport.txt"), lastReport + "\n");
+    }
+
+    static void Dispose(ref ProfilerRecorder r)
+    {
+        if (r.Valid) r.Dispose();
+    }
+
+    static float Median(List<float> l)
+    {
+        var s = new List<float>(l);
+        s.Sort();
+        return s[s.Count / 2];
+    }
+
+    static float P95(List<float> l)
+    {
+        var s = new List<float>(l);
+        s.Sort();
+        return s[Mathf.Min(s.Count - 1, (int)(s.Count * 0.95f))];
+    }
+
+    static float Max(List<float> l)
+    {
+        float m = 0f;
+        foreach (float v in l) if (v > m) m = v;
+        return m;
+    }
+
+    static float Avg(List<float> l)
+    {
+        float s = 0f;
+        foreach (float v in l) s += v;
+        return s / l.Count;
+    }
+
+    static string Verdict(Res r)
+    {
+        if (r.ftN == 0) return "FrameTimingManager не дал данных (нужна сборка или включить Frame Timing Stats)";
+        if (r.gpu > 0.0 && r.gpu >= r.cpuMain && r.gpu >= r.cpuRender) return "упор в GPU";
+        if (r.cpuRender >= r.cpuMain) return "упор в рендер-поток CPU (подготовка и отправка отрисовки)";
+        return "упор в главный поток CPU";
+    }
+
+    string Row(string label, System.Func<Res, string> f)
+    {
+        var sb = new StringBuilder(label.PadRight(34));
+        for (int i = 0; i < results.Count; i++) sb.Append(f(results[i]).PadLeft(16));
+        return sb.ToString();
+    }
+
+    string BuildReport()
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("RenderProbe " + System.DateTime.Now);
+        sb.AppendLine("Режим: " + (Application.isEditor ? "РЕДАКТОР (цифры завышены, лучше сборка)" : "сборка"));
+        sb.AppendLine("Экран: " + Screen.width + "x" + Screen.height + ", vSync " + QualitySettings.vSyncCount
+            + ", targetFrameRate " + Application.targetFrameRate);
+        sb.AppendLine("GPU: " + SystemInfo.graphicsDeviceName + ", CPU: " + SystemInfo.processorType
+            + " x" + SystemInfo.processorCount);
+        var rp = GraphicsSettings.currentRenderPipeline;
+        sb.AppendLine("Render pipeline: " + (rp != null ? rp.name : "Built-in"));
+        sb.AppendLine("Сетка: " + wc.sx + "x" + wc.sy + "x" + wc.sz + ", кадров на проход: " + framesToMeasure
+            + ", simInBackground: " + wc.simInBackground);
+        sb.AppendLine("FrameTimingManager: " + (FrameTimingManager.IsFeatureEnabled() ? "включён" : "выключен"));
+        sb.AppendLine();
+
+        var head = new StringBuilder("".PadRight(34));
+        for (int i = 0; i < results.Count; i++) head.Append(results[i].name.PadLeft(16));
+        sb.AppendLine(head.ToString());
+        sb.AppendLine(Row("Кадр медиана, мс", r => Median(r.frames).ToString("F2")));
+        sb.AppendLine(Row("Кадр среднее, мс", r => Avg(r.frames).ToString("F2")));
+        sb.AppendLine(Row("Кадр p95, мс", r => P95(r.frames).ToString("F2")));
+        sb.AppendLine(Row("Кадр макс, мс", r => Max(r.frames).ToString("F2")));
+        sb.AppendLine(Row("FPS по медиане", r => (1000f / Median(r.frames)).ToString("F1")));
+        sb.AppendLine(Row("CPU кадр (FrameTiming), мс", r => r.cpuTotal.ToString("F2")));
+        sb.AppendLine(Row("  главный поток, мс", r => r.cpuMain.ToString("F2")));
+        sb.AppendLine(Row("  рендер-поток, мс", r => r.cpuRender.ToString("F2")));
+        sb.AppendLine(Row("  GPU, мс (0 = не измерен)", r => r.gpu.ToString("F2")));
+        sb.AppendLine(Row("Рендер VoxelRenderer всего, мс", r => r.renderMs.ToString("F2")));
+        sb.AppendLine(Row("  пересборка чанков, мс", r => r.rebuildMs.ToString("F2")));
+        sb.AppendLine(Row("  вывод (RenderMeshInstanced), мс", r => r.flushMs.ToString("F2")));
+        sb.AppendLine(Row("OnGUI, мс", r => r.guiMs.ToString("F2")));
+        sb.AppendLine(Row("Ввод, мс", r => r.inputMs.ToString("F2")));
+        sb.AppendLine(Row("Кубов за кадр", r => r.cubes.ToString("F0")));
+        sb.AppendLine(Row("Чанков пересобрано за кадр", r => r.chRebuilt.ToString("F2") + "/" + r.chTotal.ToString("F0")));
+        sb.AppendLine(Row("Batches", r => r.batches.ToString("F0")));
+        sb.AppendLine(Row("SetPass calls", r => r.setPass.ToString("F0")));
+        sb.AppendLine(Row("Draw calls", r => r.draws.ToString("F0")));
+        sb.AppendLine(Row("Треугольники", r => r.tris.ToString("F0")));
+        sb.AppendLine(Row("Вершины", r => r.verts.ToString("F0")));
+        sb.AppendLine(Row("Источники теней (casters)", r => r.casters.ToString("F0")));
+        sb.AppendLine(Row("GC alloc за кадр, байт", r => r.gcAlloc.ToString("F0")));
+        sb.AppendLine();
+        for (int i = 0; i < results.Count; i++)
+            sb.AppendLine("Вывод [" + results[i].name + "]: " + Verdict(results[i]));
+        if (results.Count == 2)
+        {
+            float a = Median(results[0].frames), b = Median(results[1].frames);
+            sb.AppendLine("Выигрыш от отключения теней: " + (a - b).ToString("F2") + " мс на кадр ("
+                + (a > 0f ? ((a - b) / a * 100f).ToString("F0") : "0") + "%)");
+        }
+        return sb.ToString();
+    }
+
+    void OnGUI()
+    {
+        Event e = Event.current;
+        if (e != null && e.type == EventType.KeyDown && e.keyCode == KeyCode.F8 && !running)
+            StartRun();
+
+        string t = running ? status : (lastReport.Length > 0 ? status + "\n" + lastReport : status);
+        if (t.Length == 0) t = "F8 - замер рендера (RenderProbe)";
+        GUI.Box(new Rect(10, Screen.height - 420, 720, 410), "");
+        GUI.Label(new Rect(16, Screen.height - 416, 708, 402), t);
+    }
+}

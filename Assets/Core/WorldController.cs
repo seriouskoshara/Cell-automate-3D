@@ -1,0 +1,593 @@
+using System;
+using System.Threading.Tasks;
+using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+
+public class WorldController : MonoBehaviour
+{
+    [Header("Grid")]
+    public int sx = 128;
+    public int sy = 64;
+    public int sz = 128;
+    public float voxelSize = 0.25f;
+
+
+    [Header("World")]
+    public int seed = 12345;
+    public bool randomSeed = false;
+
+
+    [Header("Generation")]
+    public GenSettings gen = new GenSettings();
+
+
+    [Header("Sky")]
+    public bool ventAtCeiling = true;
+
+
+    [Header("Simulation")]
+    public float stepsPerSecond = 30f;
+    public int brush = 3;
+    [Tooltip("Считать тики в фоновом потоке (главный поток не ждёт симуляцию)")]
+    public bool simInBackground = true;
+
+
+    [Header("Simulation levels (around player)")]
+    public bool simLevels = true;
+    public int fullRadius = 1;
+    public int reducedPeriod = 4;
+    public bool simSleep = true;
+    public int sleepAfter = 20;
+
+
+    [Header("Radius tied to camera")]
+    public bool simRadiusAuto = true;
+    public float autoRadiusScale = 0.8f;
+    public int minFullRadius = 1;
+    public int maxFullRadius = 6;
+    public float maxCameraDist = 120f;
+    public float lockCameraDist = 0f;
+
+
+    [Header("Column streaming (unload far columns)")]
+    public bool streamColumns = false;
+    [Tooltip("Радиус загрузки в колонках (колонка = 32 клетки по X и Z)")]
+    public int streamLoadRadius = 6;
+    [Tooltip("X: буферное кольцо в чанках вокруг выгруженных колонок (замороженные, минимум 1)")]
+    public int borderRing = 1;
+    [Tooltip("Y: на сколько колонок радиус выгрузки больше радиуса загрузки")]
+    public int unloadMargin = 2;
+
+
+    [Header("Liquid step rate (adaptive)")]
+    [Tooltip("Включено: частота шагов воды подбирается по измеренной стоимости; чем больше воды, тем реже шаги. Выключено: один шаг воды за тик")]
+    public bool adaptiveLiquid = true;
+    [Tooltip("Максимальная (стандартная) частота шагов воды, 1/с")]
+    public float liquidRateMax = 60f;
+    [Tooltip("Минимальная частота шагов воды, 1/с (не меньше значения, при котором чанк не успевает заснуть)")]
+    public float liquidRateMin = 5f;
+    [Tooltip("Доля бюджета тика, которую можно тратить на воду (0.05 ... 1)")]
+    [Range(0.05f, 1f)] public float liquidShare = 0.25f;
+    [Tooltip("Масштабировать перенос воды за шаг, чтобы скорость растекания не зависела от частоты шагов")]
+    public bool liquidSpeedComp = true;
+    [Tooltip("Максимальный множитель переноса за шаг при редких шагах")]
+    public float liquidSpeedMax = 2f;
+
+
+    [Header("Liquids (mass based)")]
+    public float minMass = 0.03f;
+    public float maxCompress = 0.02f;
+    public float minFlow = 0.01f;
+    public float flowDamping = 0.5f;
+
+
+    [Header("Materials")]
+    public MaterialLibrary library;
+
+
+    [Header("Look")]
+    public float heightShade = 1.5f;
+    public bool shadows = true;
+    public float uiScale = 1f;
+
+
+    [Header("Player")]
+    public bool playerEnabled = true;
+
+
+    // [Э8] Частицы и стрельба
+    [Header("Particles and shooting")]
+    public bool shooterEnabled = true;
+    public int maxParticles = 6000;
+
+
+    // [Э9] Хуки для воксельных тел: вызываются вокруг шагов тика (в фоновом потоке, если simInBackground)
+    public Action simBeforeSteps;
+    public Action simAfterSteps;
+
+
+    VoxelWorld w;
+    CellOperations ops;
+    MaterialRegistry reg;
+    SimRandom rnd;
+    SimContext ctx;
+    SimulationManager sim;
+    VoxelRenderer vr;
+    CameraController camCtl;
+    VoxelBrush vb;
+    SandboxUI ui;
+    SandboxState st;
+    PlayerController player;
+    ColumnStore store;
+    ColumnStreamer streamer;
+    FreeParticles fp;       // [Э8]
+    Shooter shooter;        // [Э8]
+    bool pointerOverUI;     // [Э8]
+
+
+    float acc;
+    bool paused;
+    byte selected = 1;
+    int currentSeed;
+    bool ready;
+    int effRadius = 1;
+
+
+    // Фоновый тик
+    Task simTask;
+    long tkTicks;
+    long tkMax;
+    int tkSteps;
+    Exception tkError;
+    float waitMs;
+    bool pendingTables;
+    bool pendingRegen;
+
+
+    void Start()
+    {
+        if (minMass <= 0f) minMass = 0.03f;
+        if (maxCompress <= 0f) maxCompress = 0.02f;
+        if (minFlow <= 0f) minFlow = 0.01f;
+        if (flowDamping <= 0f) flowDamping = 0.5f;
+        if (autoRadiusScale <= 0f) autoRadiusScale = 0.8f;
+        if (minFullRadius < 0) minFullRadius = 0;
+        if (maxFullRadius < minFullRadius) maxFullRadius = minFullRadius;
+        if (gen == null) gen = new GenSettings();
+
+
+        library = MaterialRegistry.Prepare(library);
+
+
+        w = new VoxelWorld(sx, sy, sz);
+        ops = new CellOperations(w);
+        reg = new MaterialRegistry();
+        rnd = new SimRandom((uint)Environment.TickCount);
+        ctx = new SimContext(w, ops, reg, rnd);
+        sim = new SimulationManager(ctx);
+        store = new ColumnStore(w);
+        streamer = new ColumnStreamer(w, store);
+        vr = new VoxelRenderer(w, reg);
+        vb = new VoxelBrush(w, ops, reg);
+        camCtl = new CameraController();
+        ui = new SandboxUI();
+        st = new SandboxState();
+
+
+        RebuildTables();
+        foreach (var msg in reg.warnings) Debug.LogWarning("[MaterialRegistry] " + msg);
+
+
+        if (playerEnabled) player = new PlayerController(w, reg);
+
+
+        // [Э8]
+        fp = new FreeParticles(w, ops, reg, maxParticles);
+        fp.SetLibrary(library);   // [Э8б]
+        if (player != null && shooterEnabled) shooter = new Shooter(w, reg, fp, player, camCtl);
+
+
+        if (FindFirstObjectByType<Light>() == null)
+        {
+            var lg = new GameObject("Sun");
+            var l = lg.AddComponent<Light>();
+            l.type = LightType.Directional;
+            l.shadows = LightShadows.Soft;
+            lg.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+        }
+
+
+        BuildWorld();
+        ready = true;
+    }
+
+
+    void OnDisable()
+    {
+        JoinSimulation();
+    }
+
+
+    void OnDestroy()
+    {
+        JoinSimulation();
+    }
+
+
+    // Ждёт окончания фонового тика. Можно вызывать снаружи (например, из тестов) перед обращением к миру.
+    public void JoinSimulation()
+    {
+        if (simTask == null) return;
+
+
+        long w0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { simTask.Wait(); }
+        catch (Exception e) { if (tkError == null) tkError = e; }
+        long w1 = System.Diagnostics.Stopwatch.GetTimestamp();
+        float cur = (float)((w1 - w0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+        waitMs = waitMs * 0.9f + cur * 0.1f;
+
+
+        PerfStats.simTicks += tkTicks;
+        if (tkMax > PerfStats.simMaxTicks) PerfStats.simMaxTicks = tkMax;
+        PerfStats.simSteps += tkSteps;
+
+
+        simTask = null;
+
+
+        if (tkError != null)
+        {
+            Debug.LogException(tkError);
+            tkError = null;
+        }
+    }
+
+
+    void LaunchSimulation(int steps)
+    {
+        tkTicks = 0;
+        tkMax = 0;
+        tkSteps = 0;
+        tkError = null;
+
+
+        var s = sim;
+        var hb = simBeforeSteps;   // [Э9]
+        var ha = simAfterSteps;    // [Э9]
+        simTask = Task.Run(() =>
+        {
+            try
+            {
+                if (hb != null) hb();   // [Э9]
+                for (int i = 0; i < steps; i++)
+                {
+                    long s0 = PerfStats.Now();
+                    s.Step();
+                    long sd = PerfStats.Now() - s0;
+                    tkTicks += sd;
+                    if (sd > tkMax) tkMax = sd;
+                    tkSteps++;
+                }
+            }
+            catch (Exception e)
+            {
+                tkError = e;
+            }
+            finally
+            {
+                // [Э9] Что бы ни случилось, штампы тел снимаются
+                try { if (ha != null) ha(); }
+                catch (Exception e2) { if (tkError == null) tkError = e2; }
+            }
+        });
+    }
+
+
+    void RebuildTables()
+    {
+        reg.Build(library, stepsPerSecond);
+        ops.SetKinds(reg.kind);
+        vr.Refresh(library);
+        if (fp != null) fp.SetLibrary(library);   // [Э8б]
+        w.WakeAll();
+    }
+
+
+    void BuildWorld()
+    {
+        // Перед генерацией все колонки возвращаются в мир
+        store.LoadAll();
+        currentSeed = randomSeed ? (Environment.TickCount & 0x7FFFFFFF) : seed;
+        WorldGenerator.Generate(w, ops, library, currentSeed, gen);
+        ops.removedMass = 0f;
+        ops.removedCells = 0;
+        if (fp != null) { fp.Clear(); fp.ResetStats(); }   // [Э8]
+        w.WakeAll();
+        if (player != null) player.Respawn(voxelSize);
+    }
+
+
+    void Update()
+    {
+        if (!ready) return;
+
+
+        // Всё, что трогает мир, выполняется только когда фоновый тик закончен
+        JoinSimulation();
+
+
+        if (pendingTables)
+        {
+            pendingTables = false;
+            RebuildTables();
+        }
+        if (pendingRegen)
+        {
+            pendingRegen = false;
+            BuildWorld();
+        }
+
+
+        // Ограничения камеры задаются в Inspector, применяются самой камерой
+        camCtl.lockDist = lockCameraDist;
+        if (maxCameraDist > 0f) camCtl.maxDist = maxCameraDist;
+
+
+        long t0 = PerfStats.Now();
+        HandleInput();
+        PerfStats.inputTicks += PerfStats.Now() - t0;
+
+
+        camCtl.ApplyLimits();
+
+
+        // Радиус Full в чанках из видимой области камеры (камера кэширует расчёт сама)
+        effRadius = simRadiusAuto
+            ? Mathf.Clamp(Mathf.CeilToInt(camCtl.VisibleRadiusCells(voxelSize) * autoRadiusScale / VoxelWorld.ChunkSize),
+                          minFullRadius, maxFullRadius)
+            : fullRadius;
+
+
+        int ring = Mathf.Max(1, borderRing);
+
+
+        if (player != null)
+        {
+            player.Tick(Time.deltaTime, camCtl.yaw, voxelSize);
+            int fx, fy, fz;
+            player.CellPos(voxelSize, out fx, out fy, out fz);
+            sim.SetFocus(fx, fy, fz);
+
+
+            // [Э8] Стрельба
+            if (shooter != null) shooter.Update(Time.deltaTime, voxelSize, pointerOverUI);
+
+
+            if (streamColumns)
+            {
+                // Радиус загрузки не меньше зоны Full плюс кольцо плюс один чанк запаса
+                streamer.loadRadius = Mathf.Max(streamLoadRadius, effRadius + ring + 1);
+                streamer.unloadMargin = Mathf.Max(0, unloadMargin);
+                streamer.Update(fx >> VoxelWorld.ChunkBits, fz >> VoxelWorld.ChunkBits);
+            }
+        }
+        if (!streamColumns && store.StoredCount > 0) store.LoadAll();
+
+
+        // [Э8] Частицы летят, пока фоновый тик не запущен
+        if (fp != null && !paused) fp.Step(Time.deltaTime);
+
+
+        sim.useLevels = simLevels && player != null;
+        sim.fullRadius = effRadius;
+        sim.reducedPeriod = reducedPeriod;
+        sim.useSleep = simSleep;
+        sim.sleepAfter = sleepAfter;
+        sim.borderRing = ring;
+        sim.ceilingVent = ventAtCeiling;
+
+
+        sim.stepsPerSecond = stepsPerSecond;
+        sim.adaptiveLiquid = adaptiveLiquid;
+        sim.liquidRateMax = liquidRateMax;
+        sim.liquidRateMin = liquidRateMin;
+        sim.liquidShare = liquidShare;
+        sim.liquidSpeedComp = liquidSpeedComp;
+        sim.liquidSpeedMax = liquidSpeedMax;
+
+
+        ctx.minMass = minMass;
+        ctx.maxCompress = maxCompress;
+        ctx.minFlow = minFlow;
+        ctx.flowDamping = flowDamping;
+
+
+        // Сколько тиков накопилось (не больше 4 за кадр, как раньше)
+        int due = 0;
+        if (!paused)
+        {
+            acc += Time.deltaTime;
+            float dt = 1f / stepsPerSecond;
+            while (acc >= dt && due < 4)
+            {
+                acc -= dt;
+                due++;
+            }
+            if (acc > dt) acc = 0f;
+        }
+
+
+        // Режим без фонового потока: тики считаются здесь же, как раньше
+        if (due > 0 && !simInBackground)
+        {
+            if (simBeforeSteps != null) simBeforeSteps();   // [Э9]
+            for (int i = 0; i < due; i++)
+            {
+                long s0 = PerfStats.Now();
+                sim.Step();
+                long sd = PerfStats.Now() - s0;
+                PerfStats.simTicks += sd;
+                if (sd > PerfStats.simMaxTicks) PerfStats.simMaxTicks = sd;
+                PerfStats.simSteps++;
+            }
+            if (simAfterSteps != null) simAfterSteps();     // [Э9]
+            due = 0;
+        }
+
+
+        vr.voxelSize = voxelSize;
+        vr.heightShade = heightShade;
+        vr.shadows = shadows;
+
+
+        long r0 = PerfStats.Now();
+        vr.Render();
+        if (fp != null) fp.Render(voxelSize);   // [Э8]
+        PerfStats.renderTicks += PerfStats.Now() - r0;
+
+
+        // Тики запускаются в самом конце, после рендера: мир дальше меняет только фоновый поток
+        if (due > 0) LaunchSimulation(due);
+    }
+
+
+    void LateUpdate()
+    {
+        if (!ready) return;
+        if (player != null) camCtl.Follow(player.CameraTarget(), voxelSize);
+        else camCtl.Apply(sx, sz, voxelSize);
+    }
+
+
+    void HandleInput()
+    {
+        int n = reg.n;
+        int rot = 0; float scroll = 0f; bool lmb = false, rmb = false;
+        Vector2 mpos = Vector2.zero;
+        int sel = 0, br = 0, cyc = 0;
+        bool pause = false, regen = false;
+        bool typing = GUIUtility.keyboardControl != 0;
+
+
+#if ENABLE_INPUT_SYSTEM
+        var kb = Keyboard.current; var ms = Mouse.current;
+        if (kb == null || ms == null) return;
+        if (!typing)
+        {
+            if (kb.qKey.isPressed) rot -= 1;
+            if (kb.eKey.isPressed) rot += 1;
+            for (int k = 0; k < 9; k++)
+                if (kb[Key.Digit1 + k].wasPressedThisFrame) sel = k + 1;
+            if (kb.digit0Key.wasPressedThisFrame) sel = 10;
+            if (kb.zKey.wasPressedThisFrame) cyc = -1;
+            if (kb.xKey.wasPressedThisFrame) cyc = 1;
+            if (kb.leftBracketKey.wasPressedThisFrame) br = -1;
+            if (kb.rightBracketKey.wasPressedThisFrame) br = 1;
+            pause = kb.spaceKey.wasPressedThisFrame;
+            regen = kb.rKey.wasPressedThisFrame;
+        }
+        scroll = ms.scroll.ReadValue().y * 0.01f;
+        lmb = ms.leftButton.isPressed; rmb = ms.rightButton.isPressed;
+        mpos = ms.position.ReadValue();
+#else
+        if (!typing)
+        {
+            if (Input.GetKey(KeyCode.Q)) rot -= 1;
+            if (Input.GetKey(KeyCode.E)) rot += 1;
+            for (int k = 0; k < 9; k++)
+                if (Input.GetKeyDown(KeyCode.Alpha1 + k)) sel = k + 1;
+            if (Input.GetKeyDown(KeyCode.Alpha0)) sel = 10;
+            if (Input.GetKeyDown(KeyCode.Z)) cyc = -1;
+            if (Input.GetKeyDown(KeyCode.X)) cyc = 1;
+            if (Input.GetKeyDown(KeyCode.LeftBracket)) br = -1;
+            if (Input.GetKeyDown(KeyCode.RightBracket)) br = 1;
+            pause = Input.GetKeyDown(KeyCode.Space);
+            regen = Input.GetKeyDown(KeyCode.R);
+        }
+        scroll = Input.mouseScrollDelta.y;
+        lmb = Input.GetMouseButton(0); rmb = Input.GetMouseButton(1);
+        mpos = Input.mousePosition;
+#endif
+        bool over = ui.OverUI(mpos, uiScale);
+        pointerOverUI = over;   // [Э8]
+        camCtl.Rotate(rot, Time.deltaTime);
+        if (!over) camCtl.Zoom(scroll);
+        if (sel > 0 && sel < n) selected = (byte)sel;
+        if (cyc != 0 && n > 1)
+        {
+            int cur = selected - 1 + cyc;
+            cur = ((cur % (n - 1)) + (n - 1)) % (n - 1);
+            selected = (byte)(cur + 1);
+        }
+        brush = Mathf.Clamp(brush + br, 1, 10);
+        if (pause) paused = !paused;
+        if (regen) BuildWorld();
+
+
+        // [Э8] В режиме стрельбы кисть отключена
+        bool shooting = shooter != null && shooter.active;
+        if (!over && !shooting && (lmb || rmb))
+            vb.Paint(camCtl.cam, mpos, lmb ? selected : (byte)0, brush, voxelSize);
+    }
+
+
+    void OnGUI()
+    {
+        long t0 = PerfStats.Now();
+        DrawGui();
+        PerfStats.guiTicks += PerfStats.Now() - t0;
+    }
+
+
+    void DrawGui()
+    {
+        if (!ready || library == null || reg.kind == null) return;
+
+
+        st.paused = paused;
+        st.stepsPerSecond = stepsPerSecond;
+        st.brush = brush;
+        st.flowDamping = flowDamping;
+        st.minMass = minMass;
+        st.selected = selected;
+        st.uiScale = uiScale;
+        string chunks = "";
+        if (sim != null && (sim.useLevels || sim.useSleep))
+            chunks = " | R=" + effRadius + (simRadiusAuto ? " (авто)" : "")
+                + " | активных чанков: " + sim.activeChunks + "/" + w.chunkCount
+                + (sim.sleepingChunks > 0 ? " (спит " + sim.sleepingChunks + ")" : "");
+        if (store != null && store.StoredCount > 0)
+            chunks += " | выгружено колонок: " + store.StoredCount;
+        if (sim != null && sim.adaptiveLiquid)
+            chunks += " | вода: " + sim.liquidRate.ToString("F0") + " шаг/с (Flow " + sim.flowMs.ToString("F1") + " мс)";
+        if (simInBackground)
+            chunks += " | ждём тик: " + waitMs.ToString("F1") + " мс";
+        // [Э8]
+        if (fp != null)
+            chunks += " | частиц: " + fp.count + " (масса " + fp.InFlightMass().ToString("F2")
+                + ", села " + fp.landedCount + ", потеряно " + fp.lostMass.ToString("F3") + ")";
+        if (shooter != null)
+            chunks += " | " + shooter.Label;
+        st.seedLabel = "Seed мира: " + currentSeed + (randomSeed ? " (случайный)" : " (фиксированный)") + chunks;
+
+
+        ui.Draw(st, library, reg, ops);
+
+
+        paused = st.paused;
+        stepsPerSecond = st.stepsPerSecond;
+        brush = st.brush;
+        flowDamping = st.flowDamping;
+        minMass = st.minMass;
+        selected = st.selected;
+
+
+        // Изменения мира из GUI откладываются до следующего Update (после ожидания фонового тика)
+        if (ui.tablesChanged) pendingTables = true;
+        if (ui.regenRequested) pendingRegen = true;
+    }
+}
