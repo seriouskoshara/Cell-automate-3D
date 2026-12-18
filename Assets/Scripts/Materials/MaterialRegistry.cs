@@ -87,6 +87,9 @@ public class MaterialRegistry
             ids[nm] = i;
         }
 
+        // [прочность] значения из MatDef перекрывают таблицу по умолчанию
+        MaterialStrength.ClearCustom();
+
         for (int i = 0; i < n; i++)
         {
             var d = mt[i];
@@ -100,6 +103,9 @@ public class MaterialRegistry
             lifeCh[i] = d.lifetime > 0f ? 1f / (d.lifetime * stepsPerSecond) : 0f;
             minMassOf[i] = Mathf.Max(0f, d.minMass);
             dampOf[i] = Mathf.Clamp01(d.flowDamping);
+
+            // [прочность]
+            MaterialStrength.SetCustom(d.name, d.indestructible ? float.PositiveInfinity : d.strength);
 
             if (d.kind != MatKind.Liquid && (d.minMass > 0f || d.flowDamping > 0f))
                 warnings.Add("\"" + d.name + "\": параметры жидкости заданы у нежидкого материала, они игнорируются.");

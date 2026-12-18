@@ -32,6 +32,10 @@ public class VoxelRenderer
     // При включённых тенях область отсечения расширяется в сторону источника света.
     public bool cullChunks = true;
 
+    // Параллельная пересборка грязных чанков. rebuildThreads: 0 = автоматически (не более 8)
+    public bool parallelRebuild = true;
+    public int rebuildThreads = 0;
+
     // Поля оставлены для совместимости с WorldController (в этой версии рендера не используются)
     public int rebuildBudget = 4;
     public float rebuildMs = 6f;
@@ -46,8 +50,14 @@ public class VoxelRenderer
     Light sun;
     int sunSearchFrame = -1000;
 
-    // Таблица "клетка не закрывает соседа" по ID материала (заполняется в начале каждой пересборки)
+    // Таблица "клетка не закрывает соседа" по ID материала.
+    // Заполняется один раз перед пересборкой, во время пересборки только читается
     readonly bool[] openTab = new bool[256];
+
+    // Список чанков для пересборки в этом кадре и параллельное тело цикла
+    readonly int[] dirtyList;
+    readonly System.Action<int> rebuildBody;
+    readonly System.Threading.Tasks.ParallelOptions popt = new System.Threading.Tasks.ParallelOptions();
 
     public VoxelRenderer(VoxelWorld world, MaterialRegistry registry)
     {
@@ -56,6 +66,9 @@ public class VoxelRenderer
         var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
         cube = tmp.GetComponent<MeshFilter>().sharedMesh;
         Object.Destroy(tmp);
+
+        dirtyList = new int[w.chunkCount];
+        rebuildBody = k => Rebuild(dirtyList[k]);
     }
 
     // Вызывать после каждой перестройки таблиц реестра
@@ -234,9 +247,17 @@ public class VoxelRenderer
         }
     }
 
+    // Таблица "клетка не закрывает соседа": заполняется один раз перед пересборкой
+    void FillOpenTab()
+    {
+        var size = reg.size;
+        int n = reg.n;
+        for (int q = 0; q < 256; q++) openTab[q] = q == 0 || (q < n && size[q] < 1f);
+    }
+
     // Пересобрать кэш матриц одного чанка.
-    // Результат тот же, что у прежней версии, но внутренние клетки чанка проверяют соседей по смещению индекса
-    // без проверки границ мира, а матрица собирается напрямую (поворота нет), без Matrix4x4.TRS.
+    // Можно вызывать из разных потоков для разных чанков: пишет только в cc[chunk],
+    // читает мир, реестр и openTab (последний не меняется во время пересборки).
     void Rebuild(int chunk)
     {
         var cache = cc[chunk];
@@ -250,8 +271,7 @@ public class VoxelRenderer
         int n = reg.n;
         int sx = w.sx, sy = w.sy, sz = w.sz;
         float vs = voxelSize;
-
-        for (int q = 0; q < 256; q++) openTab[q] = q == 0 || (q < n && size[q] < 1f);
+        float hs = heightShade;
 
         int cx, cy, cz;
         w.ChunkCoords(chunk, out cx, out cy, out cz);
@@ -294,7 +314,7 @@ public class VoxelRenderer
                     if (!exposed) continue;
 
                     float noise = Hash(x, y, z);
-                    float t = 0.5f + (noise - 0.5f) * vari[m] + ((y / (float)sy) - 0.3f) * heightShade;
+                    float t = 0.5f + (noise - 0.5f) * vari[m] + ((y / (float)sy) - 0.3f) * hs;
                     int s = Mathf.Clamp(Mathf.RoundToInt(t * (S - 1)), 0, S - 1);
                     int k = m * S + s;
 
@@ -341,18 +361,27 @@ public class VoxelRenderer
 
         // Пересобираем только видимые грязные чанки; невидимые остаются грязными до появления в кадре
         long t0 = PerfStats.Now();
-        int rebuilt = 0;
+        int dn = 0;
         for (int c = 0; c < w.chunkCount; c++)
+            if (w.chunkDirty[c] && visible[c]) dirtyList[dn++] = c;
+
+        if (dn > 0)
         {
-            if (w.chunkDirty[c] && visible[c])
+            FillOpenTab();
+            if (parallelRebuild && dn >= 4)
             {
-                Rebuild(c);
-                w.chunkDirty[c] = false;
-                rebuilt++;
+                int thr = rebuildThreads > 0 ? rebuildThreads : Mathf.Min(8, System.Environment.ProcessorCount);
+                popt.MaxDegreeOfParallelism = Mathf.Max(1, thr);
+                System.Threading.Tasks.Parallel.For(0, dn, popt, rebuildBody);
             }
+            else
+            {
+                for (int k = 0; k < dn; k++) Rebuild(dirtyList[k]);
+            }
+            for (int k = 0; k < dn; k++) w.chunkDirty[dirtyList[k]] = false;
         }
         PerfStats.rebuildTicks += PerfStats.Now() - t0;
-        PerfStats.chunksRebuilt += rebuilt;
+        PerfStats.chunksRebuilt += dn;
         PerfStats.chunksTotal += w.chunkCount;
 
         int keys = mats.Length;

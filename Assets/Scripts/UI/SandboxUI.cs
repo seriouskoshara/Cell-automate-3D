@@ -138,6 +138,13 @@ public class SandboxUI
             d.flowDamping = Slider("Течение", d.flowDamping, 0f, 1f);
             d.minMass = Slider("Мин. масса", d.minMass, 0f, 0.15f);
         }
+        // [прочность]
+        if (d.kind == MatKind.Solid)
+        {
+            GUILayout.Label("Прочность: 0 = по умолчанию из таблицы (Stone 25, Wood 8 ...)");
+            d.strength = Slider("Прочность", d.strength, 0f, 60f);
+            d.indestructible = GUILayout.Toggle(d.indestructible, " Неразрушаем");
+        }
         d.lifetime = Slider("Время жизни, с", d.lifetime, 0f, 30f);
         GUILayout.BeginHorizontal();
         GUILayout.Label("Затем в:", GUILayout.Width(110));

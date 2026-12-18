@@ -98,6 +98,12 @@ public class WorldController : MonoBehaviour
     public bool playerEnabled = true;
 
 
+    // [Э8] Частицы и стрельба
+    [Header("Particles and shooting")]
+    public bool shooterEnabled = true;
+    public int maxParticles = 6000;
+
+
     VoxelWorld w;
     CellOperations ops;
     MaterialRegistry reg;
@@ -112,6 +118,9 @@ public class WorldController : MonoBehaviour
     PlayerController player;
     ColumnStore store;
     ColumnStreamer streamer;
+    FreeParticles fp;       // [Э8]
+    Shooter shooter;        // [Э8]
+    bool pointerOverUI;     // [Э8]
 
 
     float acc;
@@ -168,6 +177,12 @@ public class WorldController : MonoBehaviour
 
 
         if (playerEnabled) player = new PlayerController(w, reg);
+
+
+        // [Э8]
+        fp = new FreeParticles(w, ops, reg, maxParticles);
+        fp.SetLibrary(library);   // [Э8б]
+        if (player != null && shooterEnabled) shooter = new Shooter(w, reg, fp, player, camCtl);
 
 
         if (FindFirstObjectByType<Light>() == null)
@@ -263,6 +278,7 @@ public class WorldController : MonoBehaviour
         reg.Build(library, stepsPerSecond);
         ops.SetKinds(reg.kind);
         vr.Refresh(library);
+        if (fp != null) fp.SetLibrary(library);   // [Э8б]
         w.WakeAll();
     }
 
@@ -275,6 +291,7 @@ public class WorldController : MonoBehaviour
         WorldGenerator.Generate(w, ops, library, currentSeed, gen);
         ops.removedMass = 0f;
         ops.removedCells = 0;
+        if (fp != null) { fp.Clear(); fp.ResetStats(); }   // [Э8]
         w.WakeAll();
         if (player != null) player.Respawn(voxelSize);
     }
@@ -332,6 +349,10 @@ public class WorldController : MonoBehaviour
             sim.SetFocus(fx, fy, fz);
 
 
+            // [Э8] Стрельба
+            if (shooter != null) shooter.Update(Time.deltaTime, voxelSize, pointerOverUI);
+
+
             if (streamColumns)
             {
                 // Радиус загрузки не меньше зоны Full плюс кольцо плюс один чанк запаса
@@ -341,6 +362,10 @@ public class WorldController : MonoBehaviour
             }
         }
         if (!streamColumns && store.StoredCount > 0) store.LoadAll();
+
+
+        // [Э8] Частицы летят, пока фоновый тик не запущен
+        if (fp != null && !paused) fp.Step(Time.deltaTime);
 
 
         sim.useLevels = simLevels && player != null;
@@ -405,6 +430,7 @@ public class WorldController : MonoBehaviour
 
         long r0 = PerfStats.Now();
         vr.Render();
+        if (fp != null) fp.Render(voxelSize);   // [Э8]
         PerfStats.renderTicks += PerfStats.Now() - r0;
 
 
@@ -471,6 +497,7 @@ public class WorldController : MonoBehaviour
         mpos = Input.mousePosition;
 #endif
         bool over = ui.OverUI(mpos, uiScale);
+        pointerOverUI = over;   // [Э8]
         camCtl.Rotate(rot, Time.deltaTime);
         if (!over) camCtl.Zoom(scroll);
         if (sel > 0 && sel < n) selected = (byte)sel;
@@ -485,7 +512,9 @@ public class WorldController : MonoBehaviour
         if (regen) BuildWorld();
 
 
-        if (!over && (lmb || rmb))
+        // [Э8] В режиме стрельбы кисть отключена
+        bool shooting = shooter != null && shooter.active;
+        if (!over && !shooting && (lmb || rmb))
             vb.Paint(camCtl.cam, mpos, lmb ? selected : (byte)0, brush, voxelSize);
     }
 
@@ -521,6 +550,12 @@ public class WorldController : MonoBehaviour
             chunks += " | вода: " + sim.liquidRate.ToString("F0") + " шаг/с (Flow " + sim.flowMs.ToString("F1") + " мс)";
         if (simInBackground)
             chunks += " | ждём тик: " + waitMs.ToString("F1") + " мс";
+        // [Э8]
+        if (fp != null)
+            chunks += " | частиц: " + fp.count + " (масса " + fp.InFlightMass().ToString("F2")
+                + ", села " + fp.landedCount + ", потеряно " + fp.lostMass.ToString("F3") + ")";
+        if (shooter != null)
+            chunks += " | " + shooter.Label;
         st.seedLabel = "Seed мира: " + currentSeed + (randomSeed ? " (случайный)" : " (фиксированный)") + chunks;
 
 
