@@ -60,5 +60,8 @@ public class VoxelBrush
                         ops.Create(i, mat, 1f);
                     }
                 }
+
+        // Стёрли часть мира: проверить опоры вокруг
+        if (mat == 0) BodyManager.CheckSupport(cx, cy, cz, r, 0f, Vector3.zero);
     }
 }

@@ -104,6 +104,11 @@ public class WorldController : MonoBehaviour
     public int maxParticles = 6000;
 
 
+    // [Э9] Хуки для воксельных тел: вызываются вокруг шагов тика (в фоновом потоке, если simInBackground)
+    public Action simBeforeSteps;
+    public Action simAfterSteps;
+
+
     VoxelWorld w;
     CellOperations ops;
     MaterialRegistry reg;
@@ -251,10 +256,13 @@ public class WorldController : MonoBehaviour
 
 
         var s = sim;
+        var hb = simBeforeSteps;   // [Э9]
+        var ha = simAfterSteps;    // [Э9]
         simTask = Task.Run(() =>
         {
             try
             {
+                if (hb != null) hb();   // [Э9]
                 for (int i = 0; i < steps; i++)
                 {
                     long s0 = PerfStats.Now();
@@ -268,6 +276,12 @@ public class WorldController : MonoBehaviour
             catch (Exception e)
             {
                 tkError = e;
+            }
+            finally
+            {
+                // [Э9] Что бы ни случилось, штампы тел снимаются
+                try { if (ha != null) ha(); }
+                catch (Exception e2) { if (tkError == null) tkError = e2; }
             }
         });
     }
@@ -410,6 +424,7 @@ public class WorldController : MonoBehaviour
         // Режим без фонового потока: тики считаются здесь же, как раньше
         if (due > 0 && !simInBackground)
         {
+            if (simBeforeSteps != null) simBeforeSteps();   // [Э9]
             for (int i = 0; i < due; i++)
             {
                 long s0 = PerfStats.Now();
@@ -419,6 +434,7 @@ public class WorldController : MonoBehaviour
                 if (sd > PerfStats.simMaxTicks) PerfStats.simMaxTicks = sd;
                 PerfStats.simSteps++;
             }
+            if (simAfterSteps != null) simAfterSteps();     // [Э9]
             due = 0;
         }
 

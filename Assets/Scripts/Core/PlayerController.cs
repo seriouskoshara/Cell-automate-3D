@@ -15,6 +15,11 @@ public class PlayerController
     bool grounded;
     bool inWater;
 
+    // Толчок тела: клетка тела, в которую упёрся персонаж за этот шаг
+    bool pushFound;
+    int pushX, pushY, pushZ;
+    Vector3 pushDir;
+
     public float height = 1.5f;
     public float radius = 0.3f;
     public float walkSpeed = 5f;
@@ -52,6 +57,7 @@ public class PlayerController
     {
         if (x < 0 || z < 0 || y < 0 || x >= w.sx || z >= w.sz) return true;
         if (y >= w.sy) return false;
+        if (BodyManager.IsBodyCell(x, y, z)) return true;
         byte id = w.g[w.Idx(x, y, z)];
         if (id == 0 || id >= reg.n) return false;
         var k = reg.kind[id];
@@ -78,6 +84,23 @@ public class PlayerController
             for (int z = z0; z <= z1; z++)
                 for (int x = x0; x <= x1; x++)
                     if (SolidCell(x, y, z)) return true;
+        return false;
+    }
+
+    // Первая клетка тела в объёме персонажа в точке p
+    bool FindBodyCell(Vector3 p, float vs, out int bx, out int by, out int bz)
+    {
+        bx = by = bz = 0;
+        int x0 = Mathf.FloorToInt((p.x - radius) / vs);
+        int x1 = Mathf.FloorToInt((p.x + radius - 0.0001f) / vs);
+        int y0 = Mathf.FloorToInt(p.y / vs + Eps);
+        int y1 = Mathf.FloorToInt((p.y + height - 0.0001f) / vs);
+        int z0 = Mathf.FloorToInt((p.z - radius) / vs);
+        int z1 = Mathf.FloorToInt((p.z + radius - 0.0001f) / vs);
+        for (int y = y0; y <= y1; y++)
+            for (int z = z0; z <= z1; z++)
+                for (int x = x0; x <= x1; x++)
+                    if (BodyManager.IsBodyCell(x, y, z)) { bx = x; by = y; bz = z; return true; }
         return false;
     }
 
@@ -160,6 +183,7 @@ public class PlayerController
     public void Step(float dt, float yaw, float vs, float mx, float mz, bool jump)
     {
         dt = Mathf.Min(dt, 0.05f);
+        pushFound = false;
 
         if (Blocked(pos, vs)) Unstuck(vs);
 
@@ -181,6 +205,8 @@ public class PlayerController
             MoveHoriz(dx, vs);
             MoveHoriz(dz, vs);
         }
+
+        if (pushFound) BodyManager.PushFromPlayer(pushX, pushY, pushZ, pushDir);
 
         if (inWater)
         {
@@ -209,6 +235,18 @@ public class PlayerController
         if (d.sqrMagnitude < 1e-12f) return;
         Vector3 np = pos + d;
         if (!Blocked(np, vs)) { pos = np; return; }
+
+        if (!pushFound)
+        {
+            int bx, by, bz;
+            if (FindBodyCell(np, vs, out bx, out by, out bz))
+            {
+                pushFound = true;
+                pushX = bx; pushY = by; pushZ = bz;
+                pushDir = d.normalized;
+            }
+        }
+
         if (grounded || inWater)
         {
             Vector3 sp = np;

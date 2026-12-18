@@ -5,12 +5,16 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 #endif
 
-// Воксельные тела на PhysX.
-// Тело - произвольный набор вокселей (у каждого свой материал), создаётся из заготовки или вырезается из мира.
+// Воксельные тела на PhysX по схеме Noita.
+// На время тика воксели тел записываются в мировую сетку как обычные клетки (внутри фонового потока),
+// после тика снимаются. Клетка, у которой за тик изменился материал (сгорела, растаяла), выбывает из тела,
+// и тело пересчитывается по связности (может разделиться).
 // B - ящик из spawnMaterial, V - ящик из spawnMaterial2, C - вырезать связный кусок твёрдого под курсором,
 // N - убрать все тела.
+// Вытеснение сыпучего - BodyDisplace.cs, вода и плавучесть - BodyWater.cs (тот же класс);
+// жидкость вытесняет сама симуляция (CellOperations).
 [DefaultExecutionOrder(-100)]
-public class BodyManager : MonoBehaviour
+public partial class BodyManager : MonoBehaviour
 {
     [Header("Заготовка")]
     public int spawnSize = 6;
@@ -22,17 +26,14 @@ public class BodyManager : MonoBehaviour
     public float cutRadius = 6f;
     public int maxCutCells = 4000;
 
+    [Header("Раскол")]
+    [Tooltip("Обломки мельче этого числа вокселей исчезают")]
+    public int minPieceCells = 3;
+
     [Header("Гало коллайдеров")]
     public float haloMargin = 0.75f;
     public int maxHaloBoxes = 2000;
     public int maxHaloCells = 200000;
-
-    [Header("Вытеснение и вода")]
-    public bool displaceLiquid = true;
-    public bool displacePowder = true;
-    public int maxSearchCells = 200;
-    public float buoyancyScale = 1f;
-    public float waterDrag = 3f;
 
     [Header("Прочее")]
     public int maxBodies = 64;
@@ -47,19 +48,37 @@ public class BodyManager : MonoBehaviour
         public float radius;
         public byte[] gid;
         public Matrix4x4[][] gm;
+
+        // Воксели тела: сетка nx*ny*nz (ID материала, 0 - пусто) и масса воды у клеток, которые её несут
+        public byte[] vox;
+        public float[] vm;
+        public int nx, ny, nz;
+
+        // Только заполненные воксели
         public Vector3[] pts;
         public byte[] ptsMat;
+        public int[] ptsVox;
         public int[] cellIdx;
-        public readonly List<Vector3> bPos = new List<Vector3>();
-        public readonly List<float> bForce = new List<float>();
+        public int[] last;
+
+        // Вода у тела (заполняет ComputeBuoyancy в BodyWater.cs): высота воды в мировых координатах
+        // (-бесконечность - воды нет, +бесконечность - тело целиком под водой), плотность жидкости, погружённая доля
+        public float waterY = float.NegativeInfinity;
+        public float fluidDens;
         public float subFrac;
+
         public int haloSig;
     }
 
-    struct Fluid
+    struct Stamp
     {
-        public float f;
-        public byte id;
+        public int cell;
+        public byte mat;
+        public float mass;
+        public Body body;
+        public int k;
+        public int vi;
+        public byte state;   // 0 - не штамповался, 1 - в сетке, 2 - клетка изменилась (воксель потерян)
     }
 
     static readonly int[] DX = { 0, 1, -1, 0, 0, 0 };
@@ -92,13 +111,18 @@ public class BodyManager : MonoBehaviour
     bool[] usedBuf;
     int[] boxBuf;
 
+    // След тел в сетке (заполняется CollectFootprint, используется вытеснением и водой)
     readonly HashSet<int> fp = new HashSet<int>();
     readonly List<int> fpList = new List<int>();
-    readonly Dictionary<int, Fluid> fluid = new Dictionary<int, Fluid>();
-    readonly Queue<int> fluidQ = new Queue<int>();
     readonly List<int> bfsQ = new List<int>();
     readonly HashSet<int> bfsSeen = new HashSet<int>();
-    int displacedCells;
+
+    // Штампы вокселей на время тика
+    Stamp[] st = new Stamp[4096];
+    int stCount;
+    int stampedNow;
+    int lostTotal;
+    readonly HashSet<Body> lostBodies = new HashSet<Body>();
 
     string status = "";
 
@@ -143,6 +167,9 @@ public class BodyManager : MonoBehaviour
         var hrb = haloGo.AddComponent<Rigidbody>();
         hrb.isKinematic = true;
         hrb.useGravity = false;
+
+        wc.simBeforeSteps = StampAll;
+        wc.simAfterSteps = UnstampAll;
         return true;
     }
 
@@ -265,9 +292,10 @@ public class BodyManager : MonoBehaviour
         return nb;
     }
 
-    // Создать тело из набора вокселей: vox[(y*nz+z)*nx+x] - ID материала (0 - пусто).
-    // center - мировая позиция центра габаритов
-    Body CreateBody(byte[] vox, int nx, int ny, int nz, Vector3 center)
+    // Создать тело из набора вокселей: vox[(y*nz+z)*nx+x] - ID материала (0 - пусто), vm - масса воды у клеток.
+    // pos, rot - положение и поворот центра габаритов; vel, ang - линейная и угловая скорость
+    Body CreateBody(byte[] vox, float[] vm, int nx, int ny, int nz,
+                    Vector3 pos, Quaternion rot, Vector3 vel, Vector3 ang)
     {
         float vs = wc.voxelSize;
         int total = nx * ny * nz;
@@ -282,10 +310,13 @@ public class BodyManager : MonoBehaviour
 
         var b = new Body();
         b.vs = vs;
+        b.vox = vox;
+        b.vm = vm;
+        b.nx = nx; b.ny = ny; b.nz = nz;
         b.radius = 0.5f * Mathf.Sqrt(nx * nx + ny * ny + nz * nz) * vs;
 
         b.go = new GameObject("Body");
-        b.go.transform.position = center;
+        b.go.transform.SetPositionAndRotation(pos, rot);
         b.rb = b.go.AddComponent<Rigidbody>();
         b.rb.interpolation = RigidbodyInterpolation.Interpolate;
         b.rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
@@ -307,7 +338,10 @@ public class BodyManager : MonoBehaviour
 
         b.pts = new Vector3[count];
         b.ptsMat = new byte[count];
+        b.ptsVox = new int[count];
         b.cellIdx = new int[count];
+        b.last = new int[count];
+        for (int i = 0; i < count; i++) b.last[i] = -1;
 
         var lists = new Dictionary<byte, List<Matrix4x4>>();
         float vol = vs * vs * vs;
@@ -327,6 +361,7 @@ public class BodyManager : MonoBehaviour
                                          (z + 0.5f - nz * 0.5f) * vs);
                     b.pts[pi] = lp;
                     b.ptsMat[pi] = id;
+                    b.ptsVox[pi] = i;
                     pi++;
 
                     float mm = Mathf.Max(reg.dens[id], 0.1f) * vol * massScale;
@@ -358,6 +393,8 @@ public class BodyManager : MonoBehaviour
         b.rb.mass = Mathf.Max(0.2f, msum);
         b.rb.automaticCenterOfMass = false;
         b.rb.centerOfMass = com / Mathf.Max(msum, 1e-6f);
+        b.rb.linearVelocity = vel;
+        b.rb.angularVelocity = ang;
 
         bodies.Add(b);
         return b;
@@ -368,10 +405,56 @@ public class BodyManager : MonoBehaviour
     {
         var vox = new byte[s * s * s];
         for (int i = 0; i < vox.Length; i++) vox[i] = m;
-        CreateBody(vox, s, s, s, pos);
+        CreateBody(vox, new float[vox.Length], s, s, s, pos, Quaternion.identity, Vector3.zero, Vector3.zero);
     }
 
-    // Вырезать из мира связный кусок твёрдого вокруг клетки (x, y, z) и сделать из него тело
+    // Вырезать клетки cells (индексы сетки) из мира и сделать из них тело. false - не вышло, мир не тронут
+    bool Detach(List<int> cells)
+    {
+        if (cells.Count == 0 || bodies.Count >= maxBodies) return false;
+
+        int minx = int.MaxValue, miny = int.MaxValue, minz = int.MaxValue;
+        int maxx = int.MinValue, maxy = int.MinValue, maxz = int.MinValue;
+        for (int q = 0; q < cells.Count; q++)
+        {
+            int x, y, z;
+            w.Coords(cells[q], out x, out y, out z);
+            if (x < minx) minx = x; if (x > maxx) maxx = x;
+            if (y < miny) miny = y; if (y > maxy) maxy = y;
+            if (z < minz) minz = z; if (z > maxz) maxz = z;
+        }
+        int bx = maxx - minx + 1, by = maxy - miny + 1, bz = maxz - minz + 1;
+        var vox = new byte[bx * by * bz];
+        var vm = new float[bx * by * bz];
+        for (int q = 0; q < cells.Count; q++)
+        {
+            int i = cells[q];
+            int x, y, z;
+            w.Coords(i, out x, out y, out z);
+            int vi = ((y - miny) * bz + (z - minz)) * bx + (x - minx);
+            vox[vi] = w.g[i];
+            vm[vi] = w.mass[i];
+        }
+
+        float vs = wc.voxelSize;
+        Vector3 center = new Vector3((minx + maxx + 1) * 0.5f * vs,
+                                     (miny + maxy + 1) * 0.5f * vs,
+                                     (minz + maxz + 1) * 0.5f * vs);
+
+        var body = CreateBody(vox, vm, bx, by, bz, center, Quaternion.identity, Vector3.zero, Vector3.zero);
+        if (body == null) return false;
+
+        for (int q = 0; q < cells.Count; q++)
+        {
+            int i = cells[q];
+            w.g[i] = 0;
+            w.mass[i] = 0f;
+            w.MarkDirty(i);
+        }
+        return true;
+    }
+
+    // Вырезать из мира связный кусок твёрдого вокруг клетки (sx0, sy0, sz0)
     void Cut(int sx0, int sy0, int sz0)
     {
         int start = w.Idx(sx0, sy0, sz0);
@@ -407,48 +490,211 @@ public class BodyManager : MonoBehaviour
             }
         }
 
-        int minx = int.MaxValue, miny = int.MaxValue, minz = int.MaxValue;
-        int maxx = int.MinValue, maxy = int.MinValue, maxz = int.MinValue;
-        for (int q = 0; q < bfsQ.Count; q++)
+        int n = bfsQ.Count;
+        if (Detach(bfsQ)) status = "C: вырезано клеток: " + n;
+    }
+
+    // ---- Раскол: пересчёт связных частей тела после потери вокселей ----
+
+    void Reshape(Body b)
+    {
+        int nx = b.nx, ny = b.ny, nz = b.nz;
+        int total = nx * ny * nz;
+        float vs = b.vs;
+        var tr = b.go.transform;
+        var seen = new bool[total];
+        var q = new List<int>();
+
+        for (int s = 0; s < total; s++)
         {
-            int x, y, z;
-            w.Coords(bfsQ[q], out x, out y, out z);
-            if (x < minx) minx = x; if (x > maxx) maxx = x;
-            if (y < miny) miny = y; if (y > maxy) maxy = y;
-            if (z < minz) minz = z; if (z > maxz) maxz = z;
-        }
-        int bx = maxx - minx + 1, by = maxy - miny + 1, bz = maxz - minz + 1;
-        var vox = new byte[bx * by * bz];
-        for (int q = 0; q < bfsQ.Count; q++)
-        {
-            int i = bfsQ[q];
-            int x, y, z;
-            w.Coords(i, out x, out y, out z);
-            vox[((y - miny) * bz + (z - minz)) * bx + (x - minx)] = w.g[i];
+            if (b.vox[s] == 0 || seen[s]) continue;
+
+            q.Clear();
+            q.Add(s);
+            seen[s] = true;
+            int head = 0;
+            while (head < q.Count)
+            {
+                int i = q[head++];
+                int x = i % nx;
+                int t = i / nx;
+                int z = t % nz;
+                int y = t / nz;
+                for (int d = 0; d < 6; d++)
+                {
+                    int xx = x + (d == 1 ? 1 : (d == 2 ? -1 : 0));
+                    int yy = y + (d == 0 ? 1 : (d == 5 ? -1 : 0));
+                    int zz = z + (d == 3 ? 1 : (d == 4 ? -1 : 0));
+                    if (xx < 0 || yy < 0 || zz < 0 || xx >= nx || yy >= ny || zz >= nz) continue;
+                    int j = (yy * nz + zz) * nx + xx;
+                    if (b.vox[j] == 0 || seen[j]) continue;
+                    seen[j] = true;
+                    q.Add(j);
+                }
+            }
+
+            if (q.Count < minPieceCells) continue;
+
+            int mnx = int.MaxValue, mny = int.MaxValue, mnz = int.MaxValue;
+            int mxx = int.MinValue, mxy = int.MinValue, mxz = int.MinValue;
+            for (int k = 0; k < q.Count; k++)
+            {
+                int i = q[k];
+                int x = i % nx;
+                int t = i / nx;
+                int z = t % nz;
+                int y = t / nz;
+                if (x < mnx) mnx = x; if (x > mxx) mxx = x;
+                if (y < mny) mny = y; if (y > mxy) mxy = y;
+                if (z < mnz) mnz = z; if (z > mxz) mxz = z;
+            }
+            int bx = mxx - mnx + 1, by = mxy - mny + 1, bz = mxz - mnz + 1;
+            var sub = new byte[bx * by * bz];
+            var subm = new float[bx * by * bz];
+            for (int k = 0; k < q.Count; k++)
+            {
+                int i = q[k];
+                int x = i % nx;
+                int t = i / nx;
+                int z = t % nz;
+                int y = t / nz;
+                int si = ((y - mny) * bz + (z - mnz)) * bx + (x - mnx);
+                sub[si] = b.vox[i];
+                subm[si] = b.vm[i];
+            }
+
+            Vector3 localCenter = new Vector3(
+                ((mnx + mxx + 1) * 0.5f - nx * 0.5f) * vs,
+                ((mny + mxy + 1) * 0.5f - ny * 0.5f) * vs,
+                ((mnz + mxz + 1) * 0.5f - nz * 0.5f) * vs);
+            Vector3 worldCenter = tr.TransformPoint(localCenter);
+            CreateBody(sub, subm, bx, by, bz, worldCenter, tr.rotation,
+                       b.rb.GetPointVelocity(worldCenter), b.rb.angularVelocity);
         }
 
-        float vs = wc.voxelSize;
-        Vector3 center = new Vector3((minx + maxx + 1) * 0.5f * vs,
-                                     (miny + maxy + 1) * 0.5f * vs,
-                                     (minz + maxz + 1) * 0.5f * vs);
+        Destroy(b.go);
+        b.go = null;
+        bodies.Remove(b);
+    }
 
-        var body = CreateBody(vox, bx, by, bz, center);
-        if (body == null) return;
-
-        for (int q = 0; q < bfsQ.Count; q++)
+    // Воксели, потерянные за прошедший тик, удаляются из тел; затронутые тела пересчитываются
+    void ProcessLost()
+    {
+        if (stCount == 0) return;
+        lostBodies.Clear();
+        for (int e = 0; e < stCount; e++)
         {
-            int i = bfsQ[q];
-            w.g[i] = 0;
-            w.mass[i] = 0f;
-            w.MarkDirty(i);
+            if (st[e].state != 2) continue;
+            var b = st[e].body;
+            if (b == null || b.go == null || b.vox == null) continue;
+            int vi = st[e].vi;
+            if (b.vox[vi] == 0) continue;
+            b.vox[vi] = 0;
+            b.vm[vi] = 0f;
+            lostBodies.Add(b);
+            lostTotal++;
         }
-        status = "C: вырезано клеток: " + bfsQ.Count;
+        stCount = 0;
+        foreach (var b in lostBodies)
+            if (b.go != null) Reshape(b);
+        lostBodies.Clear();
+    }
+
+    // ---- Штамповка вокселей в сетку на время тика (вызывается из WorldController в потоке тика) ----
+
+    void StampAll()
+    {
+        int cnt = 0;
+        int budget = evictPerTick;
+        for (int e = 0; e < stCount; e++)
+        {
+            int i = st[e].cell;
+            var b = st[e].body;
+            int k = st[e].k;
+            int old = b.last[k];
+
+            // Жидкость в клетке вытесняет сама симуляция (не больше evictPerTick клеток за тик)
+            byte gi = i >= 0 ? w.g[i] : (byte)0;
+            if (i >= 0 && gi != 0 && budget > 0 && isLiq[gi])
+            {
+                ops.EvictLiquid(i, -1, i >> VoxelWorld.ChunkShift);
+                budget--;
+                gi = w.g[i];
+            }
+
+            if (i >= 0 && gi == 0)
+            {
+                if (old != i)
+                {
+                    if (old >= 0) w.MarkDirty(old);
+                    w.MarkDirty(i);
+                }
+                w.g[i] = st[e].mat;
+                w.mass[i] = st[e].mass;
+                st[e].state = 1;
+                b.last[k] = i;
+                cnt++;
+            }
+            else
+            {
+                st[e].state = 0;
+                if (old >= 0 && old != i) w.MarkDirty(old);
+                b.last[k] = -1;
+            }
+        }
+        stampedNow = cnt;
+    }
+
+    void UnstampAll()
+    {
+        for (int e = 0; e < stCount; e++)
+        {
+            if (st[e].state != 1) continue;
+            int i = st[e].cell;
+            if (w.g[i] == st[e].mat)
+            {
+                w.g[i] = 0;
+                w.mass[i] = 0f;
+            }
+            else
+            {
+                st[e].state = 2;
+            }
+        }
+    }
+
+    // Список штампов на этот кадр (главный поток, после вытеснения)
+    void BuildStamps()
+    {
+        stCount = 0;
+        foreach (var b in bodies)
+        {
+            if (b.go == null) continue;
+            int n = b.pts.Length;
+            if (stCount + n > st.Length) System.Array.Resize(ref st, Mathf.Max(st.Length * 2, stCount + n));
+            for (int k = 0; k < n; k++)
+            {
+                int vi = b.ptsVox[k];
+                st[stCount] = new Stamp
+                {
+                    cell = b.cellIdx[k],
+                    mat = b.ptsMat[k],
+                    mass = b.vm[vi],
+                    body = b,
+                    k = k,
+                    vi = vi,
+                    state = 0
+                };
+                stCount++;
+            }
+        }
     }
 
     void ClearBodies()
     {
         foreach (var b in bodies) if (b.go != null) Destroy(b.go);
         bodies.Clear();
+        stCount = 0;
     }
 
     bool RayGrid(Ray ray, out Vector3 hit)
@@ -511,7 +757,7 @@ public class BodyManager : MonoBehaviour
         }
     }
 
-    // ---- След тел в сетке, вода вокруг, выталкивающая сила, вытеснение ----
+    // ---- След тел в сетке ----
 
     void CollectFootprint()
     {
@@ -534,199 +780,6 @@ public class BodyManager : MonoBehaviour
                 b.cellIdx[k] = i;
                 if (fp.Add(i)) fpList.Add(i);
             }
-        }
-    }
-
-    void ComputeFluid()
-    {
-        fluid.Clear();
-        fluidQ.Clear();
-        for (int q = 0; q < fpList.Count; q++)
-        {
-            int i = fpList[q];
-            int x, y, z;
-            w.Coords(i, out x, out y, out z);
-            float f = 0f;
-            byte id = 0;
-            byte gi = w.g[i];
-            if (isLiq[gi]) { f = Mathf.Min(1f, w.mass[i]); id = gi; }
-            for (int d = 1; d <= 4; d++)
-            {
-                int nx = x + DX[d], nz = z + DZ[d];
-                if (!w.In(nx, y, nz)) continue;
-                int j = w.Idx(nx, y, nz);
-                if (fp.Contains(j)) continue;
-                byte gj = w.g[j];
-                if (isLiq[gj])
-                {
-                    float fj = Mathf.Min(1f, w.mass[j]);
-                    if (fj > f) { f = fj; id = gj; }
-                }
-            }
-            if (f > 0.001f)
-            {
-                fluid[i] = new Fluid { f = f, id = id };
-                fluidQ.Enqueue(i);
-            }
-        }
-
-        while (fluidQ.Count > 0)
-        {
-            int i = fluidQ.Dequeue();
-            Fluid fi = fluid[i];
-            int x, y, z;
-            w.Coords(i, out x, out y, out z);
-            for (int d = 1; d <= 4; d++)
-            {
-                int nx = x + DX[d], nz = z + DZ[d];
-                if (!w.In(nx, y, nz)) continue;
-                int j = w.Idx(nx, y, nz);
-                if (!fp.Contains(j)) continue;
-                Fluid fj;
-                if (fluid.TryGetValue(j, out fj) && fj.f >= fi.f) continue;
-                fluid[j] = fi;
-                fluidQ.Enqueue(j);
-            }
-        }
-    }
-
-    void ComputeBuoyancy()
-    {
-        float g = Mathf.Abs(Physics.gravity.y);
-        foreach (var b in bodies)
-        {
-            if (b.go == null) continue;
-            b.bPos.Clear();
-            b.bForce.Clear();
-            float sub = 0f;
-            float vol = b.vs * b.vs * b.vs;
-            for (int k = 0; k < b.pts.Length; k++)
-            {
-                int i = b.cellIdx[k];
-                if (i < 0) continue;
-                Fluid fl;
-                if (!fluid.TryGetValue(i, out fl)) continue;
-                float dens = Mathf.Max(reg.dens[fl.id], 0.1f);
-                b.bPos.Add(b.pts[k]);
-                b.bForce.Add(dens * vol * massScale * g * fl.f * buoyancyScale);
-                sub += fl.f;
-            }
-            b.subFrac = b.pts.Length > 0 ? sub / b.pts.Length : 0f;
-        }
-    }
-
-    void AddLiquid(int j, byte id, float a)
-    {
-        if (w.g[j] == 0) { w.g[j] = id; w.mass[j] = a; }
-        else w.mass[j] += a;
-        ops.chunkLiquid[j >> VoxelWorld.ChunkShift] = true;
-        w.MarkDirty(j);
-    }
-
-    void DisplaceLiquid(int src, byte id)
-    {
-        float amt = w.mass[src];
-        if (amt <= 0f) { w.g[src] = 0; w.mass[src] = 0f; w.MarkDirty(src); return; }
-
-        bfsQ.Clear();
-        bfsSeen.Clear();
-        bfsQ.Add(src);
-        bfsSeen.Add(src);
-        int head = 0;
-        int firstExit = -1;
-        float left = amt;
-
-        while (head < bfsQ.Count && bfsQ.Count < maxSearchCells && left > 1e-5f)
-        {
-            int i = bfsQ[head++];
-            int x, y, z;
-            w.Coords(i, out x, out y, out z);
-            for (int d = 0; d < 6; d++)
-            {
-                int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-                if (!w.In(nx, ny, nz)) continue;
-                int j = w.Idx(nx, ny, nz);
-                if (!bfsSeen.Add(j)) continue;
-                if (fp.Contains(j)) { bfsQ.Add(j); continue; }
-                if (!w.chunkLoaded[j >> VoxelWorld.ChunkShift]) continue;
-
-                byte gj = w.g[j];
-                float cap;
-                if (gj == 0) cap = 1f;
-                else if (gj == id) cap = 1f - w.mass[j];
-                else continue;
-
-                if (firstExit < 0) firstExit = j;
-                if (cap <= 1e-4f) continue;
-
-                float put = Mathf.Min(left, cap);
-                AddLiquid(j, id, put);
-                left -= put;
-                if (left <= 1e-5f) break;
-            }
-        }
-
-        if (left > 1e-5f && firstExit >= 0)
-        {
-            AddLiquid(firstExit, id, left);
-            left = 0f;
-        }
-
-        float moved = amt - left;
-        if (moved > 0f)
-        {
-            w.mass[src] -= moved;
-            if (w.mass[src] <= 1e-5f) { w.g[src] = 0; w.mass[src] = 0f; }
-            w.MarkDirty(src);
-            displacedCells++;
-        }
-    }
-
-    void DisplacePowder(int src, byte id)
-    {
-        bfsQ.Clear();
-        bfsSeen.Clear();
-        bfsQ.Add(src);
-        bfsSeen.Add(src);
-        int head = 0;
-
-        while (head < bfsQ.Count && bfsQ.Count < maxSearchCells)
-        {
-            int i = bfsQ[head++];
-            int x, y, z;
-            w.Coords(i, out x, out y, out z);
-            for (int d = 0; d < 6; d++)
-            {
-                int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-                if (!w.In(nx, ny, nz)) continue;
-                int j = w.Idx(nx, ny, nz);
-                if (!bfsSeen.Add(j)) continue;
-                if (fp.Contains(j)) { bfsQ.Add(j); continue; }
-                if (!w.chunkLoaded[j >> VoxelWorld.ChunkShift]) continue;
-                if (w.g[j] != 0) continue;
-
-                w.g[j] = id;
-                w.mass[j] = 0f;
-                w.g[src] = 0;
-                w.mass[src] = 0f;
-                w.MarkDirty(j);
-                w.MarkDirty(src);
-                displacedCells++;
-                return;
-            }
-        }
-    }
-
-    void DisplaceAll()
-    {
-        displacedCells = 0;
-        for (int q = 0; q < fpList.Count; q++)
-        {
-            int i = fpList[q];
-            byte id = w.g[i];
-            if (id == 0) continue;
-            if (displaceLiquid && isLiq[id]) DisplaceLiquid(i, id);
-            else if (displacePowder && isPow[id]) DisplacePowder(i, id);
         }
     }
 
@@ -827,20 +880,6 @@ public class BodyManager : MonoBehaviour
         }
     }
 
-    void FixedUpdate()
-    {
-        foreach (var b in bodies)
-        {
-            if (b.go == null || b.bPos.Count == 0) continue;
-            var t = b.go.transform;
-            for (int k = 0; k < b.bPos.Count; k++)
-                b.rb.AddForceAtPosition(Vector3.up * b.bForce[k], t.TransformPoint(b.bPos[k]), ForceMode.Force);
-            float d = Mathf.Max(0f, 1f - waterDrag * b.subFrac * Time.fixedDeltaTime);
-            b.rb.linearVelocity *= d;
-            b.rb.angularVelocity *= d;
-        }
-    }
-
     void Update()
     {
         if (!TryInit()) return;
@@ -849,6 +888,7 @@ public class BodyManager : MonoBehaviour
         wc.JoinSimulation();
         RefreshCollidable();
 
+        ProcessLost();
         HandleInput();
 
         for (int i = bodies.Count - 1; i >= 0; i--)
@@ -862,24 +902,32 @@ public class BodyManager : MonoBehaviour
         }
 
         CollectFootprint();
-        ComputeFluid();
-        ComputeBuoyancy();
-        DisplaceAll();
+        BuildCellMap();      // BodyHits.cs
+        ComputeFluid();      // BodyWater.cs
+        ComputeBuoyancy();   // BodyWater.cs
+        DisplaceAll();       // BodyDisplace.cs
 
         BuildHalo();
         RenderBodies();
+        BuildStamps();
     }
 
     void OnGUI()
     {
         if (w == null) return;
-        GUI.Label(new Rect(10, Screen.height - 28, 1200, 24),
-            "B - дерево, V - камень, C - вырезать кусок, N - убрать | тел: " + bodies.Count
-            + " | гало: " + haloUsed + " | вытеснено: " + displacedCells + " | " + status);
+        GUI.Label(new Rect(10, Screen.height - 28, 1400, 24),
+            "B - дерево, V - камень, C - вырезать, N - убрать | тел: " + bodies.Count
+            + " | штамп: " + stampedNow + " | потеряно вокселей: " + lostTotal
+            + " | гало: " + haloUsed + " | вытеснено песка: " + displacedCells + " | " + status);
     }
 
     void OnDestroy()
     {
+        if (wc != null)
+        {
+            wc.simBeforeSteps = null;
+            wc.simAfterSteps = null;
+        }
         ClearBodies();
         if (mats != null) foreach (var m in mats) if (m != null) Destroy(m);
         if (haloGo != null) Destroy(haloGo);

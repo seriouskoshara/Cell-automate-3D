@@ -132,6 +132,22 @@ public class FreeParticles
         return k;
     }
 
+    // [опоры] Превратить клетку i в частицу со скоростью v (обрушение). true - клетка стала частицей и очищена
+    public bool Emit(int i, Vector3 v)
+    {
+        if (count >= cap) return false;
+        byte m = w.g[i];
+        if (m == 0 || m >= reg.n) return false;
+        int x, y, z;
+        w.Coords(i, out x, out y, out z);
+        float mass = ops.Carries(m) ? w.mass[i] : 0f;
+        Add(x + 0.5f, y + 0.5f, z + 0.5f, v.x, v.y, v.z, m, mass);
+        w.g[i] = 0;
+        w.mass[i] = 0f;
+        w.MarkDirty(i);
+        return true;
+    }
+
     void Remove(int k)
     {
         int last = count - 1;
@@ -186,6 +202,9 @@ public class FreeParticles
     // impactDir - направление снаряда (может быть нулевым).
     public int Explode(int cx, int cy, int cz, float radius, float power, float debris, Vector3 impactDir)
     {
+        // [тела] Взрыв ломает воксели тел и толкает их
+        BodyManager.Blast(cx, cy, cz, radius, power, impactDir);
+
         int r = Mathf.CeilToInt(radius);
         int made = 0;
         float r2 = radius * radius;
@@ -257,6 +276,9 @@ public class FreeParticles
                 }
             }
         }
+
+        // [опоры] Проверить, не осталось ли рядом твёрдое без опоры
+        BodyManager.CheckSupport(cx, cy, cz, radius, power, impactDir);
         return made;
     }
 
@@ -317,7 +339,9 @@ public class FreeParticles
         }
 
         byte g = w.g[w.Idx(cx, cy, cz)];
-        if (Passable(g))
+
+        // [тела] Воксель тела твёрдый для частицы
+        if (Passable(g) && !BodyManager.IsBodyCell(cx, cy, cz))
         {
             px[k] = x; py[k] = y; pz[k] = z;
             return false;

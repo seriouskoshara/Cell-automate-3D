@@ -1,0 +1,194 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+// Связь тел с остальным миром: карта клеток тел, удары снарядов и взрывов, толчки персонажа.
+// Часть класса BodyManager.
+public partial class BodyManager
+{
+    [Header("Удары и толчки")]
+    [Tooltip("Множитель импульса взрыва (скорость тела = импульс * энергия / масса)")]
+    public float blastImpulse = 30f;
+    [Tooltip("Максимальная прибавка скорости телу от одного взрыва, м/с")]
+    public float blastMaxSpeed = 12f;
+    [Tooltip("Ускорение, с которым персонаж толкает лёгкое тело, м/с^2")]
+    public float pushAccel = 14f;
+    [Tooltip("Масса, до которой тело толкается с полным ускорением; тяжелее - слабее")]
+    public float pushMassRef = 600f;
+
+    public static BodyManager Instance;
+
+    struct CellRef
+    {
+        public Body b;
+        public int k;
+    }
+
+    readonly Dictionary<int, CellRef> cellMap = new Dictionary<int, CellRef>();
+    readonly Dictionary<Body, byte[]> bodyDmg = new Dictionary<Body, byte[]>();
+    readonly List<Body> blastTmp = new List<Body>();
+    readonly List<Body> deadTmp = new List<Body>();
+
+    // Карта клеток сетки, занятых вокселями тел (вызывается из Update после CollectFootprint)
+    void BuildCellMap()
+    {
+        Instance = this;
+        cellMap.Clear();
+        foreach (var b in bodies)
+        {
+            if (b.go == null) continue;
+            for (int k = 0; k < b.pts.Length; k++)
+            {
+                int i = b.cellIdx[k];
+                if (i < 0) continue;
+                cellMap[i] = new CellRef { b = b, k = k };
+            }
+        }
+
+        if (bodyDmg.Count > 0)
+        {
+            deadTmp.Clear();
+            foreach (var kv in bodyDmg)
+                if (kv.Key.go == null) deadTmp.Add(kv.Key);
+            for (int i = 0; i < deadTmp.Count; i++) bodyDmg.Remove(deadTmp[i]);
+            deadTmp.Clear();
+        }
+    }
+
+    // Занята ли клетка вокселем тела (для персонажа, снарядов, частиц)
+    public static bool IsBodyCell(int x, int y, int z)
+    {
+        var m = Instance;
+        if (m == null || m.w == null || m.cellMap.Count == 0) return false;
+        if (!m.w.In(x, y, z)) return false;
+        return m.cellMap.ContainsKey(m.w.Idx(x, y, z));
+    }
+
+    // Взрыв или попадание в точке (клетки сетки): ломает воксели тел и толкает их
+    public static void Blast(int cx, int cy, int cz, float radius, float power, Vector3 dir)
+    {
+        var m = Instance;
+        if (m == null || m.w == null || m.bodies.Count == 0) return;
+        m.BlastImpl(cx, cy, cz, radius, power, dir);
+    }
+
+    // Толчок тела персонажем: клетка тела, в которую упёрся персонаж, и направление движения
+    public static void PushFromPlayer(int x, int y, int z, Vector3 dir)
+    {
+        var m = Instance;
+        if (m == null || m.w == null) return;
+        if (!m.w.In(x, y, z)) return;
+        CellRef r;
+        if (!m.cellMap.TryGetValue(m.w.Idx(x, y, z), out r)) return;
+        var b = r.b;
+        if (b.go == null) return;
+
+        dir.y = 0f;
+        if (dir.sqrMagnitude < 1e-6f) return;
+        dir.Normalize();
+
+        float mass = Mathf.Max(b.rb.mass, 1f);
+        float scale = Mathf.Clamp01(m.pushMassRef / mass);
+        Vector3 pt = new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) * m.wc.voxelSize;
+        b.rb.AddForceAtPosition(dir * (m.pushAccel * scale * mass), pt, ForceMode.Force);
+    }
+
+    void BlastImpl(int cx, int cy, int cz, float radius, float power, Vector3 dir)
+    {
+        float vs = wc.voxelSize;
+        Vector3 c = new Vector3(cx + 0.5f, cy + 0.5f, cz + 0.5f) * vs;
+        float r = Mathf.Max(radius * vs, 1e-4f);
+        Vector3 dn = dir.sqrMagnitude > 1e-6f ? dir.normalized : Vector3.zero;
+
+        var strTab = new float[reg.n];
+        var lib = wc.library;
+        if (lib != null)
+            for (int i = 1; i < reg.n && i < lib.materials.Count; i++)
+                strTab[i] = MaterialStrength.Get(lib.materials[i].name, lib.materials[i].kind);
+
+        blastTmp.Clear();
+        for (int bi = 0; bi < bodies.Count; bi++)
+        {
+            var b = bodies[bi];
+            if (b.go == null) continue;
+            var t = b.go.transform;
+            if ((t.position - c).magnitude > r + b.radius) continue;
+
+            byte[] dm;
+            if (!bodyDmg.TryGetValue(b, out dm) || dm.Length != b.vox.Length)
+            {
+                dm = new byte[b.vox.Length];
+                bodyDmg[b] = dm;
+            }
+
+            bool broke = false;
+            Vector3 hitSum = Vector3.zero;
+            int hitN = 0;
+            for (int k = 0; k < b.pts.Length; k++)
+            {
+                Vector3 p = t.TransformPoint(b.pts[k]);
+                float d = (p - c).magnitude;
+                if (d > r) continue;
+                hitSum += p;
+                hitN++;
+
+                int vi = b.ptsVox[k];
+                if (b.vox[vi] == 0) continue;
+                float e = power * (1f - d / r);
+                if (e <= 0f) continue;
+
+                float s = strTab[b.ptsMat[k]];
+                if (float.IsPositiveInfinity(s)) continue;
+
+                bool kill;
+                if (s <= 0f) kill = true;
+                else
+                {
+                    int add = Mathf.Max(1, Mathf.CeilToInt(e / s * 255f));
+                    int cur = dm[vi] + add;
+                    if (cur >= 255) { dm[vi] = 0; kill = true; }
+                    else { dm[vi] = (byte)cur; kill = false; }
+                }
+
+                if (kill)
+                {
+                    b.vox[vi] = 0;
+                    b.vm[vi] = 0f;
+                    broke = true;
+                    lostTotal++;
+                }
+            }
+            if (hitN == 0) continue;
+
+            // Импульс: часть от центра взрыва, часть по направлению снаряда
+            Vector3 hp = hitSum / hitN;
+            Vector3 radial = hp - c;
+            float hd = radial.magnitude;
+            radial = hd > 1e-4f ? radial / hd : (dn.sqrMagnitude > 0f ? dn : Vector3.up);
+            Vector3 push = radial * 0.5f + dn * 0.5f;
+            push = push.sqrMagnitude > 1e-6f ? push.normalized : radial;
+
+            float fall = 1f - Mathf.Clamp01(hd / r);
+            float dvm = blastImpulse * power * fall / Mathf.Max(b.rb.mass, 1f);
+            dvm = Mathf.Min(dvm, blastMaxSpeed);
+            Vector3 dv = push * dvm;
+
+            b.rb.linearVelocity += dv;
+            Vector3 lever = hp - b.rb.worldCenterOfMass;
+            float l2 = lever.sqrMagnitude;
+            if (l2 > 1e-6f)
+                b.rb.angularVelocity += Vector3.Cross(lever, dv) / Mathf.Max(l2, vs * vs);
+            b.rb.WakeUp();
+
+            if (broke) blastTmp.Add(b);
+        }
+
+        if (blastTmp.Count > 0)
+        {
+            for (int i = 0; i < blastTmp.Count; i++)
+                if (blastTmp[i].go != null) Reshape(blastTmp[i]);
+            blastTmp.Clear();
+            // Старые штампы относятся к разрушенным телам: на этот тик тела в сетку не пишем
+            stCount = 0;
+        }
+    }
+}

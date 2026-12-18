@@ -112,8 +112,9 @@ public class Shooter
         proj.Spawn(start, vel, wp.gravity, wp.radius, wp.power, wp.debris, wp.size, wp.life);
     }
 
-    bool IsSolidCell(int x, int y, int z)
+        bool IsSolidCell(int x, int y, int z)
     {
+        if (BodyManager.IsBodyCell(x, y, z)) return true;
         byte id = w.g[w.Idx(x, y, z)];
         if (id == 0 || id >= reg.n) return false;
         MatKind k = reg.kind[id];

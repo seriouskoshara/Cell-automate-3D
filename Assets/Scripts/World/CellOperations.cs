@@ -50,6 +50,9 @@ public class CellOperations
     readonly float[] cCreatedMass;
     readonly float[] cDestroyedMass;
 
+    // [Э9] Запас сверх нормы, который клетка воды принимает при вытеснении жидкости твёрдым телом или песком
+    public float evictOverfill = 0.25f;
+
     public float removedMass
     {
         get { return SumF(cRemovedMass); }
@@ -417,6 +420,120 @@ public class CellOperations
         if (liq[w.g[i]]) chunkLiquid[ci] = true;
         if (liq[w.g[j]]) MarkLiquid(ci, cj);
         w.MarkDirty(i); w.MarkDirtyFrom(ci, j);
+    }
+
+    // ---- [Э9] Вытеснение жидкости ----
+    // Соседи клетки в порядке: бока, вниз, вверх
+    static readonly int[] EX = { 1, -1, 0, 0, 0, 0 };
+    static readonly int[] EY = { 0, 0, 0, 0, -1, 1 };
+    static readonly int[] EZ = { 0, 0, 1, -1, 0, 0 };
+
+    // Может ли клетка j принять жидкость m и сколько
+    bool EvictTarget(int j, byte m, out float cap)
+    {
+        cap = 0f;
+        if (!w.chunkLoaded[j >> VoxelWorld.ChunkShift]) return false;
+        byte t = w.g[j];
+        if (t == 0) { cap = 1f; return true; }
+        if (t == m) { cap = 1f + evictOverfill - w.mass[j]; return true; }
+        return false;
+    }
+
+    void Deposit(int j, byte m, float a, int owner)
+    {
+        if (w.g[j] == 0) { w.g[j] = m; w.mass[j] = a; }
+        else w.mass[j] += a;
+        MarkLiquid(owner, j >> VoxelWorld.ChunkShift);
+        w.MarkDirtyFrom(owner, j);
+    }
+
+    // Раздать массу amt жидкости m от клетки src её соседям (клетку src не трогает).
+    // Сначала по запасу (бока, вниз, вверх), остаток делится поровну между подходящими соседями и запасной клеткой back.
+    // Масса сохраняется; если принять некуда, она записывается как уничтоженная
+    void SpreadLiquid(int src, byte m, float amt, int back, int owner)
+    {
+        if (amt <= 1e-6f) return;
+        int x, y, z;
+        w.Coords(src, out x, out y, out z);
+        float left = amt;
+        float cap;
+
+        for (int d = 0; d < 6; d++)
+        {
+            int nx = x + EX[d], ny = y + EY[d], nz = z + EZ[d];
+            if (!w.In(nx, ny, nz)) continue;
+            int j = w.Idx(nx, ny, nz);
+            if (j == src) continue;
+            if (!EvictTarget(j, m, out cap) || cap <= 1e-4f) continue;
+            float put = cap < left ? cap : left;
+            Deposit(j, m, put, owner);
+            left -= put;
+            if (left <= 1e-6f) return;
+        }
+
+        int cnt = 0;
+        for (int d = 0; d < 6; d++)
+        {
+            int nx = x + EX[d], ny = y + EY[d], nz = z + EZ[d];
+            if (!w.In(nx, ny, nz)) continue;
+            int j = w.Idx(nx, ny, nz);
+            if (j == src) continue;
+            if (EvictTarget(j, m, out cap)) cnt++;
+        }
+        bool useBack = back >= 0 && back != src && EvictTarget(back, m, out cap);
+        if (useBack) cnt++;
+
+        if (cnt == 0)
+        {
+            cDestroyedMass[owner] += left;
+            return;
+        }
+
+        float each = left / cnt;
+        for (int d = 0; d < 6; d++)
+        {
+            int nx = x + EX[d], ny = y + EY[d], nz = z + EZ[d];
+            if (!w.In(nx, ny, nz)) continue;
+            int j = w.Idx(nx, ny, nz);
+            if (j == src) continue;
+            if (EvictTarget(j, m, out cap)) Deposit(j, m, each, owner);
+        }
+        if (useBack) Deposit(back, m, each, owner);
+    }
+
+    // Освободить клетку src от жидкости (в клетку придёт твёрдое): масса уходит соседям.
+    // back - запасная клетка (или -1), owner - чанк, который обрабатывает клетку
+    public void EvictLiquid(int src, int back, int owner)
+    {
+        byte m = w.g[src];
+        if (m == 0 || !liq[m]) return;
+        float amt = w.mass[src];
+        w.g[src] = 0;
+        w.mass[src] = 0f;
+        w.MarkDirtyFrom(owner, src);
+        SpreadLiquid(src, m, amt, back, owner);
+    }
+
+    // Сыпучее вещество из клетки i опускается в клетку j с жидкостью: жидкость раздаётся соседям j,
+    // а не переезжает в освободившуюся клетку i
+    public void SinkInto(int i, int j)
+    {
+        int ci = i >> VoxelWorld.ChunkShift;
+        byte sand = w.g[i];
+        float sm = w.mass[i];
+        byte lm = w.g[j];
+        float amt = w.mass[j];
+
+        w.g[j] = sand;
+        w.mass[j] = sm;
+        w.g[i] = 0;
+        w.mass[i] = 0f;
+        w.moved[i] = true;
+        w.moved[j] = true;
+        w.MarkDirty(i);
+        w.MarkDirtyFrom(ci, j);
+
+        if (liq[lm]) SpreadLiquid(j, lm, amt, i, ci);
     }
 
     // Подготовка тика (только активные чанки): у жидкости без массы масса 1,

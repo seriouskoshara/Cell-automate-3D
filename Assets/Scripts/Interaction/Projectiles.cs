@@ -97,7 +97,8 @@ public class Projectiles
             if (cx < 0 || cz < 0 || cy < 0 || cx >= w.sx || cz >= w.sz) return true;
             if (cy >= w.sy) { p.pos = np; continue; }
 
-            if (!Passable(w.g[w.Idx(cx, cy, cz)]))
+            // Попадание: вещество мира или воксель тела
+            if (!Passable(w.g[w.Idx(cx, cy, cz)]) || BodyManager.IsBodyCell(cx, cy, cz))
             {
                 fp.Explode(cx, cy, cz, p.radius, p.power, p.debris, p.vel);
                 return true;
