@@ -11,7 +11,7 @@ alwaysApply: true
 
 - Мир, ввод, старт тика: `WorldController`. Сетку менять после `JoinSimulation`. Тик запускается в конце `Update`.
 - Клетки: массивы в `VoxelWorld`, запись через `CellOperations` (`Create`, `Clear`, `Swap`, `Transfer`, `Transform`, `EvictLiquid`).
-- Тик: `SimulationManager`. Порошок — `PowderSystem`. Жидкость — `LiquidSystem` (`StepSwap` в обходе, масса — отдельный `Flow`). Боковой поток всегда режется `LateralDampMax`; клетка легче `LateralMinMass` в стороны не отдаёт. Множитель потока не выше `MaxStableFlowScale`. Газ — `GasSystem`. Реакции — `ReactionSystem`. Распад по времени жизни — в `WalkChunk`. Твёрдое в тике не двигается.
+- Тик: `SimulationManager`. Порошок — `PowderSystem`. Жидкость — `LiquidSystem` (`StepSwap` в обходе, заполнение — отдельный `Flow`). Боковой поток всегда режется `LateralDampMax`; клетка легче `LateralMinMass` в стороны не отдаёт. Множитель потока не выше `MaxStableFlowScale`. Смесь — `LiquidMix`, до 4 компонентов; вес клетки считает `SimContext.CellMass`. Поле `flowRange` поток не читает. Газ — `GasSystem`. Реакции — `ReactionSystem` и карточки `Rule`. Перенос с количеством 0 берёт весь выбранный компонент клетки контакта. Распад по времени жизни — в `WalkChunk`. Твёрдое в тике не двигается.
 - Ландшафт: `VoxelRenderer`. Только кубы сетки: 8 оттенков, шум, высота, `size`, свечение, уровень жидкости. Жидкость ниже полной клетки не закрывает боковую грань (`SideOpen`).
 - Тела: `BodyManager` и части `BodyWater`, `BodyDisplace`, `BodyHits`, `BodySupport`, `BodySand`. Свой объём `vox`. В сетку мира попадают на время тика (`StampAll` / `UnstampAll`). Опоры: `SupportRunner` → `RunSupportPass`. Потеря твёрдой клетки: `SupportEvents.Lost` из `CellOperations.Clear` / `Transform` и из `Detach`.
 - Взрыв, полёт, посадка в сетку, прочность: `FreeParticles`. Посадка пишет через `Create` и опору не перепроверяет.
@@ -22,9 +22,9 @@ alwaysApply: true
 - Температуру и влажность в клетку не добавлять. Горячее, холодное и мокрое — материалы и правила библиотеки.
 - Оружие и открытый мир в этот паспорт не дописывать: это отдельные документы. Сборка оружия ещё не продумана. Окно мира со сдвигом не принято.
 - Вид вокселя (оттенки, `size`, свечение, текстуры) держать в одном месте и вызывать и из сетки, и из тел. Сейчас его нет: вид зашит в `VoxelRenderer`, тела и частицы рисуют себя отдельно.
-- Толчок песка телом — `BodyDisplace`. Погружение тела в песок (пружина, сопротивление) — `BodySand` / `SandRunner`. Вытеснение воды телом — `EvictLiquid`. Плавучесть в воде — `BodyWater`. Это не переносить в `PowderSystem` / `LiquidSystem`, пока нет общего входа.
+- Толчок песка телом — `PowderDisplacement` в `BodyDisplace`. Выходы снаружи всех тел, жидкость выход не закрывает. Погружение тела в песок (пружина, сопротивление) — `BodySand` / `SandRunner`. Вытеснение воды телом — `EvictLiquid`. Плавучесть в воде — `BodyWater`, плотность берётся из местной смеси. Это не переносить в `PowderSystem` / `LiquidSystem`, пока нет общего входа.
 - Новые ссылки на мир не брать reflection-ом. Так уже сделано в `BodyManager` (`w`, `reg`, `ops`, `fp`).
-- Проверки F9 лежат в `Assets/Scripts/AllTests`. Новый файл со статическим `Run` вызывать из `AllTests.RunAll`. Общий мир собирать в `TestFixture`. `AllTests.cs` остаётся в `Core`: это кнопка и клавиша на сцене.
+- Проверки F9 лежат в `Assets/AllTests`. Новый файл со статическим `Run` вызывать из `AllTests.RunAll`. Общий мир собирать в `TestFixture`. `Assets/Scripts/Core/AllTests.cs` остаётся кнопкой и клавишей на сцене.
 
 ## Дыры
 
