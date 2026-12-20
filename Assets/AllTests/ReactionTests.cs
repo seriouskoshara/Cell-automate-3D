@@ -1,0 +1,345 @@
+using System;
+using CellRules;
+using UnityEngine;
+using Env = TestFixture.Env;
+
+public static class ReactionTests
+{
+    static void Check(bool value, string message)
+    {
+        if (!value) throw new InvalidOperationException(message);
+    }
+
+    static TestFixture Fixture(MaterialLibrary lib)
+    {
+        for (int i = 0; i < lib.rules.Count; i++)
+        {
+            string error = RuleBook.Validate(lib, i);
+            Check(error == null, "Карточка " + i + ": " + error);
+        }
+        var reg = new MaterialRegistry();
+        reg.Build(lib, 30);
+        return new TestFixture(reg, 777, 1, 3, 6, 30);
+    }
+
+    public static void Run()
+    {
+        bool parallel = SimulationManager.ParallelEnabled;
+        int threads = SimulationManager.ParallelThreads;
+        var lib = ScriptableObject.CreateInstance<MaterialLibrary>();
+        try
+        {
+            SimulationManager.ParallelEnabled = false;
+            lib.FillDefaults();
+            var json = lib.ExportJson();
+            lib.rules.Clear();
+            lib.ImportJson(json);
+            Check(lib.rules.Count == 13 && lib.materials[15].stateKind == StateKind.Timer, "Библиотека JSON");
+            Burning(lib);
+            Mass(lib);
+            ContactVolume(lib);
+            Mixtures(lib);
+            Cards(lib);
+            Weights(lib);
+            ParallelWorlds(lib);
+        }
+        finally
+        {
+            SimulationManager.ParallelEnabled = parallel;
+            SimulationManager.ParallelThreads = threads;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(lib);
+            else UnityEngine.Object.DestroyImmediate(lib);
+        }
+    }
+
+    static void Burning(MaterialLibrary lib)
+    {
+        lib.rules.Find(r => r.materialX == "Wood" && r.materialY == "Fire").sets[0].weight = 100;
+        var fix = Fixture(lib);
+        var e = fix.Make(2, 1, 1);
+        e.sim.useSleep = true;
+        e.sim.sleepAfter = 1;
+        e.ops.Create(0, 10);
+        e.ops.Create(1, 8);
+        e.sim.Step();
+        int life = e.w.state[1];
+        Check(e.w.g[1] == 15 && life >= 60 && life <= 150, "Поджог и случайный таймер");
+        e.ops.Clear(0);
+        for (int k = life - 1; k > 0; k--)
+        {
+            e.sim.Step();
+            Check(e.w.state[1] == k && !e.w.chunkSleep[0], "Таймер или сон горящего блока");
+        }
+        e.sim.Step();
+        Check(e.w.g[1] == 16 && e.w.state[1] == 0, "Догорание до пепла");
+        e.ops.Create(1, 15); e.w.state[1] = 1;
+        e.ops.Create(0, 6, 0.375f);
+        e.sim.Step();
+        Check(e.w.g[1] == 8 && e.w.state[1] == 0 && e.w.g[0] == 12 && e.w.mass[0] == 0.375f,
+            "Тушение до истечения таймера");
+    }
+
+    static void Mass(MaterialLibrary lib)
+    {
+        foreach (var card in lib.rules) card.sets[0].weight = 100;
+        var e = Fixture(lib).Make(2, 1, 1);
+        e.ops.Create(0, 6, 0.625f);
+        e.ops.Create(1, 3);
+        e.sim.Step();
+        Check(e.w.g[0] == 0 && e.w.g[1] == 4 && e.w.mass[1] == 0.625f, "Впитывание воды");
+        e.ops.Create(0, 10);
+        e.sim.Step();
+        Check(e.w.g[0] == 12 && e.w.mass[0] == 0.625f && e.w.g[1] == 3 && e.w.mass[1] == 0 &&
+            e.ops.createdMass == 0 && e.ops.destroyedMass == 0, "Возврат той же массы в пар");
+    }
+
+    static void ContactVolume(MaterialLibrary lib)
+    {
+        var fix = Fixture(lib);
+        foreach (float volume in new[] { 0.125f, 1f, 1.015625f })
+        {
+            var e = fix.Make(1, 4, 1);
+            e.ops.Create(e.w.Idx(0, 0, 0), 3);
+            e.ops.Create(e.w.Idx(0, 1, 0), 6, volume);
+            e.ops.Create(e.w.Idx(0, 2, 0), 6, 1f);
+            e.ops.Create(e.w.Idx(0, 3, 0), 6, .5f);
+            e.sim.Step();
+            // Поток сверху уже мог снова заполнить клетку контакта.
+            Check(e.w.g[0] == 4 && e.w.mass[0] == volume &&
+                Math.Abs(fix.LiquidMass(e) - 1.5f) < 1e-5f &&
+                e.ops.createdMass == 0 && e.ops.destroyedMass == 0,
+                "Мокрый песок получил ровно весь объём контактной клетки");
+        }
+
+        // Контакт через границу чанка до первого шага потока.
+        var side = fix.Make(18, 1, 1);
+        int dirt = side.w.Idx(15, 0, 0), source = side.w.Idx(16, 0, 0), next = side.w.Idx(17, 0, 0);
+        side.ops.Create(dirt, 2);
+        side.w.SetMixture(source, Mix(7, 6));
+        side.ops.Create(next, 6, 1f);
+        side.sim.adaptiveLiquid = true;
+        side.sim.liquidRateMax = 1;
+        side.sim.Step();
+        Check(side.w.g[dirt] == 5 && side.w.mass[dirt] == .25f &&
+            side.w.g[source] == 7 && side.w.mass[source] == .75f && !side.w.IsMixed(source) &&
+            side.w.g[next] == 6 && side.w.mass[next] == 1f,
+            "Грязь забирает всю воду из смеси, но не масло и не воду соседа");
+    }
+
+    static LiquidMix Mix(byte main, byte minor, float volume = 0.25f)
+    {
+        var mix = LiquidMix.Pure(main, 0.75f);
+        Check(mix.Add(minor, volume), "Сборка смеси");
+        return mix;
+    }
+
+    static void Mixtures(MaterialLibrary lib)
+    {
+        var e = Fixture(lib).Make(2, 1, 1);
+        e.ops.Create(0, 3);
+        e.w.SetMixture(1, Mix(7, 6));
+        e.sim.Step();
+        Check(e.w.g[0] == 4 && e.w.mass[0] == 0.25f && e.w.g[1] == 7 && e.w.mass[1] == 0.75f &&
+            !e.w.IsMixed(1) && e.ops.destroyedMass == 0, "Песок забрал только примесь воды");
+
+        lib.rules.Clear();
+        byte inert = (byte)lib.materials.Count;
+        lib.materials.Add(new MatDef { id = inert, name = "Inert", kind = MatKind.Liquid });
+        var card = new Rule { materialX = "Water", materialY = "Oil" };
+        card.condX.maxMass = 0.25f;
+        card.condY.minMass = card.condY.maxMass = 0.125f;
+        card.sets.Add(new ResultSet { results = {
+            new RuleResult { material = "Oil" },
+            new RuleResult { target = ResultTarget.Y, material = "Air", mass = MassMode.Destroy }
+        } });
+        lib.rules.Add(card);
+        e = Fixture(lib).Make(17, 1, 1);
+        int x = e.w.Idx(16, 0, 0), y = e.w.Idx(15, 0, 0);
+        e.w.SetMixture(x, Mix(inert, 6));
+        e.w.SetMixture(y, Mix(inert, 7, 0.125f));
+        var scheduler = new SimScheduler(e.ctx);
+        scheduler.UpdateSleep(1);
+        Check(!e.w.chunkSleep[0] && !e.w.chunkSleep[1], "Контакт двух примесей через грань допускает сон");
+        // Проверяем доли в самих X/Y до выравнивания потоком.
+        e.sim.adaptiveLiquid = true;
+        e.sim.liquidRateMax = 1;
+        e.sim.Step();
+        Check(e.w.Mixture(x).Amount(7) == 0.25f && e.w.Mixture(x).Amount(inert) == 0.75f &&
+            e.w.g[y] == inert && e.w.mass[y] == 0.75f && e.ops.destroyedMass == 0.125f,
+            "Условия массы и изменение только выбранных долей X/Y");
+
+        card.materialY = "Stone";
+        card.condY = new RuleCond();
+        card.sets[0].results.Clear();
+        card.sets[0].results.Add(new RuleResult { material = "FrozenWater" });
+        var fix = Fixture(lib);
+        e = fix.Make(3, 1, 1);
+        e.ops.Create(0, 1);
+        e.w.SetMixture(1, Mix(7, 6));
+        e.sim.Step();
+        Check(e.w.g[1] == 13 && e.w.mass[1] == 0.25f && e.w.g[2] == 7 && e.w.mass[2] == 0.75f &&
+            e.ops.destroyedMass == 0, "Замёрзла только вода, масло перемещено");
+        e = fix.Make(2, 1, 1);
+        e.ops.Create(0, 1);
+        e.w.SetMixture(1, Mix(7, 6));
+        e.sim.Step();
+        Check(e.w.Mixture(1).Amount(6) == 0.25f && e.w.Mixture(1).Amount(7) == 0.75f &&
+            e.ops.destroyedMass == 0, "Без места для масла замерзание отменяется");
+
+        card.trigger = RuleTrigger.Tick;
+        card.sets[0].results[0].target = ResultTarget.Area;
+        e = Fixture(lib).Make(2, 1, 1);
+        e.w.SetMixture(0, Mix(7, 6));
+        e.sim.Step();
+        Check(e.w.g[0] == 13 && e.w.mass[0] == 0.25f && e.w.g[1] == 7 && e.w.mass[1] == 0.75f,
+            "Area не замораживает повторно вытесненное масло");
+        card.sets[0].results.Clear();
+        card.sets[0].results.Add(new RuleResult { material = "Oil", mass = MassMode.Create, amount = 0.125f });
+        card.sets[0].results.Add(new RuleResult { material = "Air", mass = MassMode.Destroy });
+        e = Fixture(lib).Make(1, 1, 1);
+        e.w.SetMixture(0, Mix(7, 6));
+        e.sim.Step();
+        Check(e.w.g[0] == 7 && e.w.mass[0] == 0.75f && e.ops.createdMass == 0.125f &&
+            e.ops.destroyedMass == 0.375f, "После слияния строка уничтожила только созданную долю");
+
+        card.sets[0].results.Clear();
+        card.sets[0].results.Add(new RuleResult { action = ResultAction.Call, function = "Spawn",
+            material = "FrozenWater", mass = MassMode.Move, amount = 0.125f,
+            args = new[] { 3f, 2f, 3f, (float)Direction.Right } });
+        fix = Fixture(lib);
+        e = fix.Make(4, 1, 1);
+        e.w.SetMixture(0, Mix(7, 6));
+        new SimScheduler(e.ctx).UpdateSleep(1);
+        Check(!e.w.chunkSleep[0], "Таймер примеси не даёт чанку заснуть");
+        e.sim.Step();
+        Check(e.w.g[0] == 7 && e.w.mass[0] == 0.75f && e.w.g[1] == 13 && e.w.mass[1] == 0.125f &&
+            e.w.g[2] == 13 && e.w.mass[2] == 0.125f && e.w.g[3] == 0 &&
+            e.ops.createdMass == 0 && e.ops.destroyedMass == 0, "Отложенный Spawn исчерпал только примесь");
+        e = fix.Make(1, 1, 1);
+        e.w.SetMixture(0, Mix(7, 6, 1e-6f));
+        new SimScheduler(e.ctx).UpdateSleep(1);
+        Check(e.w.chunkSleep[0], "Доля на пороге не запускает карточку");
+        lib.materials.RemoveAt(inert);
+    }
+
+    static void Cards(MaterialLibrary lib)
+    {
+        lib.rules.Clear();
+        var rule = new Rule { materialX = "Wood", materialY = "Stone" };
+        lib.rules.Add(rule);
+        lib.rules.Add(new Rule { materialX = "Stone", materialY = "Wood" });
+        Check(RuleBook.Validate(lib, 1) != null, "Обратный дубль не отклонён");
+        lib.rules.RemoveAt(1);
+        rule.condX.minMass = 0.1f;
+        rule.condX.maxMass = 0.7f;
+        rule.condY.spaces.Add(new SpaceCondition { direction = Direction.Up });
+        rule.condY.stateOp = CmpOp.Eq;
+        rule.condY.stateValue = 7;
+        rule.sets.Add(new ResultSet { weight = 0, results = { new RuleResult { material = "Dirt" } } });
+        var row = new RuleResult { action = ResultAction.Call, function = "Missing" };
+        rule.sets.Add(new ResultSet { results = { row } });
+        Check(RuleBook.Validate(lib, 0) != null, "Неизвестная функция");
+        row.action = ResultAction.SetMaterial; row.material = "BurningWood";
+        row.stateMode = StateSetMode.Set; row.stateMin = 2;
+        rule.sets[0].weight = 1;
+        Check(RuleBook.Validate(lib, 0) != null, "Превышение суммы весов");
+        rule.sets[0].weight = 0;
+        rule.sets[1].results.Add(new RuleResult { action = ResultAction.AddState, stateMin = 4 });
+        rule.sets[1].results.Add(new RuleResult { material = "Dirt", chance = 0 });
+        var e = Fixture(lib).Make(2, 2, 1);
+        row.material = "Dirt"; rule.sets.Clear(); // активный снимок не должен измениться
+        e.ops.Create(0, 1); e.ops.Create(1, 8);
+        e.w.state[0] = 7; e.w.mass[1] = 0.8f;
+        e.sim.Step();
+        Check(e.w.g[1] == 8, "Верхняя граница массы X");
+        e.w.mass[1] = 0.5f;
+        e.ops.Create(e.w.Idx(0, 1, 0), 1);
+        e.sim.Step();
+        Check(e.w.g[1] == 8, "Место над Y занято");
+        e.ops.Clear(e.w.Idx(0, 1, 0));
+        e.sim.Step();
+        Check(e.w.g[1] == 15 && e.w.state[1] == 6, "Условия, набор, порядок строк и снимок");
+    }
+
+    static void Weights(MaterialLibrary lib)
+    {
+        lib.rules.Clear();
+        var card = new Rule { trigger = RuleTrigger.Tick, materialX = "Wood" };
+        card.sets.Add(new ResultSet { weight = 25, results = { new RuleResult { material = "Stone" } } });
+        card.sets.Add(new ResultSet { weight = 35, results = { new RuleResult { material = "Dirt" } } });
+        lib.rules.Add(card);
+        var e = Fixture(lib).Make(16, 1, 16);
+        for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 16; x++) e.ops.Create(e.w.Idx(x, 0, z), 8);
+        e.sim.Step();
+        var seen = new bool[9];
+        for (int i = 0; i < 256; i++)
+        {
+            float roll = RuleBook.Roll(RuleBook.Hash(777, 1, i, 1));
+            int expected = roll < .25f ? 1 : roll < .6f ? 2 : 8;
+            Check(e.w.g[i] == expected, "Выбор набора с остатком до 100%");
+            seen[expected] = true;
+        }
+        Check(seen[1] && seen[2] && seen[8], "Оба набора и пустой исход");
+    }
+
+    static void ParallelWorlds(MaterialLibrary lib)
+    {
+        lib.FillDefaults();
+        lib.rules.Add(new Rule { trigger = RuleTrigger.Tick, materialX = "Dirt",
+            sets = { new ResultSet { results = {
+                new RuleResult { action = ResultAction.Call, function = "Explode",
+                    target = ResultTarget.Area, args = new[] { 4f, 100f, 0f, 1f } }
+            } } } });
+        lib.rules.Add(new Rule { trigger = RuleTrigger.Tick, materialX = "Ice",
+            sets = { new ResultSet { results = {
+                new RuleResult { action = ResultAction.Call, function = "Spawn", material = "Water",
+                    mass = MassMode.Create, amount = 0.25f, args = new[] { 3f, 2f, 3f, (float)Direction.Right } },
+                new RuleResult { material = "Stone" }
+            } } } });
+        var fix = Fixture(lib);
+        var a = Build(fix); var b = Build(fix);
+        double start = TestFixture.SumMass(a.w);
+        SimulationManager.ParallelThreads = 4;
+        for (int tick = 0; tick < 80; tick++)
+        {
+            SimulationManager.ParallelEnabled = false;
+            a.sim.Step();
+            SimulationManager.ParallelEnabled = true;
+            b.sim.Step();
+            for (int i = 0; i < a.w.Length; i++)
+                if (a.w.g[i] != b.w.g[i] || a.w.state[i] != b.w.state[i] || a.w.moved[i] != b.w.moved[i] ||
+                    BitConverter.SingleToInt32Bits(a.w.mass[i]) != BitConverter.SingleToInt32Bits(b.w.mass[i]))
+                    throw new InvalidOperationException($"Расхождение потоков: тик {tick}, клетка {i}");
+            Check(a.ops.createdMass == b.ops.createdMass && a.ops.destroyedMass == b.ops.destroyedMass &&
+                a.ops.removedMass == b.ops.removedMass, "Расхождение счётчиков");
+            double balance = start + a.ops.createdMass - a.ops.destroyedMass - a.ops.removedMass - TestFixture.SumMass(a.w);
+            Check(Math.Abs(balance) < 0.0001 * start, "Баланс массы: " + balance);
+            if (tick == 0)
+            {
+                Check(a.w.g[a.w.Idx(16, 4, 1)] == 0 && a.w.g[a.w.Idx(17, 4, 1)] == 14, "Взрыв через грань и прочность");
+                Check(a.ops.createdMass == 1.5f && a.ops.destroyedMass == 1f, "Поток Spawn и взрыв");
+            }
+        }
+    }
+
+    static Env Build(TestFixture fix)
+    {
+        var e = fix.Make(64, 9, 6);
+        e.sim.useSleep = true;
+        for (int x = 0; x < 64; x += 32)
+        {
+            e.ops.Create(e.w.Idx(x + 15, 4, 1), 2);
+            int wall = e.w.Idx(x + 16, 4, 1);
+            e.ops.Create(wall, 1); e.w.mass[wall] = 0.5f;
+            e.ops.Create(e.w.Idx(x + 17, 4, 1), 14);
+            e.ops.Create(e.w.Idx(x + 15, 8, 5), 9);
+            int fire = e.w.Idx(x + 5, 5, 2);
+            e.ops.Create(fire, 15); e.w.state[fire] = 47;
+            e.ops.Create(e.w.Idx(x + 6, 5, 2), 8);
+            e.ops.Create(e.w.Idx(x + 25, 3, 3), 6, 1f);
+            e.ops.Create(e.w.Idx(x + 25, 5, 3), 3);
+        }
+        return e;
+    }
+}

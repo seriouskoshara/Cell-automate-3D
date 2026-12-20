@@ -90,6 +90,14 @@ public class AllTests : MonoBehaviour
         sb.AppendLine("=== Состояние и карточки реакций ===");
         try { LiquidStateTests.Run(); sb.AppendLine("PASS Слияние, грани и выгрузка состояния жидкости"); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { LiquidStateTests.ConnectedSurface(); sb.AppendLine("PASS Выравнивание через повороты, сон, выгрузка и слив"); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { LiquidMixTests.WalkMaskEquivalence(); sb.AppendLine("PASS Маска основного обхода, песок и смеси, 40 тиков"); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { LiquidMixTests.InertSolidEquivalence(); sb.AppendLine("PASS Инертные блоки, смена правил и распад"); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { LiquidMixTests.ChunkMaterialEquivalence(); sb.AppendLine("PASS Метки чанков, колонки и реакция с примесью через грань"); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { LiquidMixTests.Run(); sb.AppendLine("PASS Смеси: масса, общий уровень, состав, вытеснение и параллельный поток"); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { PowderDisplacementTests.Run(); sb.AppendLine("PASS Вытеснение порошка по периметру тела и закрытые выходы"); }

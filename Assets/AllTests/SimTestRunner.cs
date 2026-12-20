@@ -168,14 +168,15 @@ public class SimTestRunner : MonoBehaviour
     {
         var a = RunScenarioT01();
         var b = RunScenarioT01();
-        int diffG = 0, diffM = 0;
+        int diffG = 0, diffM = 0, diffState = 0;
         for (int i = 0; i < a.w.Length; i++)
         {
             if (a.w.g[i] != b.w.g[i]) diffG++;
+            if (a.w.state[i] != b.w.state[i]) diffState++;
             if (Mathf.Abs(a.w.mass[i] - b.w.mass[i]) > 1e-6f) diffM++;
         }
-        bool ok = diffG == 0 && diffM == 0;
-        rep.AppendLine("T01 " + (ok ? "PASS" : "FAIL") + ": " + ticksT01 + " тиков x2, расхождений ID=" + diffG + ", масс=" + diffM);
+        bool ok = diffG == 0 && diffM == 0 && diffState == 0;
+        rep.AppendLine("T01 " + (ok ? "PASS" : "FAIL") + ": " + ticksT01 + " тиков x2, расхождений ID=" + diffG + ", масс=" + diffM + ", состояний=" + diffState);
     }
 
     Env RunScenarioT01()
@@ -195,9 +196,12 @@ public class SimTestRunner : MonoBehaviour
         var e = Make(3, 3, 3, 1);
         int i = e.w.Idx(1, 1, 1);
         e.ops.Create(i, idWater, 1f); float m1 = e.w.mass[i];
+        e.w.state[i] = 113;
         e.ops.Clear(i); float m2 = e.w.mass[i]; byte g2 = e.w.g[i];
+        bool reset = e.w.state[i] == 0;
+        e.w.state[i] = 47;
         e.ops.Create(i, idWater, 1f); float m3 = e.w.mass[i];
-        bool ok = Mathf.Approximately(m1, 1f) && m2 == 0f && g2 == 0 && Mathf.Approximately(m3, 1f);
+        bool ok = reset && e.w.state[i] == 0 && Mathf.Approximately(m1, 1f) && m2 == 0f && g2 == 0 && Mathf.Approximately(m3, 1f);
         rep.AppendLine("T02 " + (ok ? "PASS" : "FAIL") + ": массы " + m1 + ", " + m2 + ", " + m3);
     }
 
@@ -214,9 +218,10 @@ public class SimTestRunner : MonoBehaviour
         for (int i = 0; i < e.w.Length; i++) e.ops.Create(i, idStone);
         int c = e.w.Idx(1, 1, 1);
         e.ops.Create(c, src);
+        e.w.state[c] = 127;
         e.ops.Transform(c, idWater);
         e.sim.Step();
-        bool ok = e.w.g[c] == idWater && e.w.mass[c] > 0.99f;
+        bool ok = e.w.state[c] == 0 && e.w.g[c] == idWater && e.w.mass[c] > 0.99f;
         return (ok ? "PASS" : "FAIL") + " (материал " + e.w.g[c] + ", масса " + e.w.mass[c].ToString("F3") + ")";
     }
 
@@ -227,8 +232,9 @@ public class SimTestRunner : MonoBehaviour
         int a = e.w.Idx(1, 2, 1), b = e.w.Idx(1, 1, 1);
         e.ops.Create(a, idSand);
         e.ops.Create(b, idWater, 0.4f);
+        e.w.state[a] = 31; e.w.state[b] = 242;
         e.ops.Swap(a, b);
-        bool ok = e.w.g[a] == idWater && Mathf.Approximately(e.w.mass[a], 0.4f)
+        bool ok = e.w.state[a] == 242 && e.w.state[b] == 31 && e.w.g[a] == idWater && Mathf.Approximately(e.w.mass[a], 0.4f)
                && e.w.g[b] == idSand && e.w.mass[b] == 0f;
         rep.AppendLine("T04 " + (ok ? "PASS" : "FAIL") + ": вода сверху масса " + e.w.mass[a] + ", песок снизу масса " + e.w.mass[b]);
     }
@@ -265,21 +271,35 @@ public class SimTestRunner : MonoBehaviour
 
         var e = Make(16, 12, 16, (uint)testSeed);
         Basin(e, 2);
+        // Теперь вода тушит горящую древесину. Сухой очаг отделён от
+        // бассейна камнем; тушение проверяется отдельно в ReactionTests.
         for (int z = 4; z < 8; z++)
-            for (int x = 4; x < 8; x++) e.ops.Create(e.w.Idx(x, 3, z), idWood);
-        for (int z = 4; z < 8; z++)
-            for (int x = 4; x < 8; x++) e.ops.Create(e.w.Idx(x, 4, z), idFire);
+            for (int x = 4; x < 8; x++)
+            {
+                e.ops.Create(e.w.Idx(x, 3, z), idStone);
+                e.ops.Create(e.w.Idx(x, 4, z), idWood);
+            }
         int sandY = 5;
         for (int z = 10; z < 13; z++)
             for (int x = 10; x < 13; x++) e.ops.Create(e.w.Idx(x, sandY, z), idSand);
 
         int wood0 = Count(e, idWood), sand0 = Count(e, idSand);
         int maxSmoke = 0;
-        for (int t = 0; t < 400; t++) { e.sim.Step(); maxSmoke = Mathf.Max(maxSmoke, Count(e, idSmoke)); }
+        for (int t = 0; t < 400; t++)
+        {
+            if (t < 16)
+                for (int z = 4; z < 8; z++)
+                    for (int x = 4; x < 8; x++)
+                    {
+                        int fire = e.w.Idx(x, 5, z);
+                        if (e.w.g[fire] == 0) e.ops.Create(fire, idFire);
+                    }
+            e.sim.Step();
+            maxSmoke = Mathf.Max(maxSmoke, Count(e, idSmoke));
+        }
         int wood1 = Count(e, idWood), wet = Count(e, idWetSand);
         rep.AppendLine("T06 (информационно, вероятностные реакции): дерево " + wood0 + "->" + wood1
             + ", пик дыма " + maxSmoke + ", песок " + sand0 + " -> мокрого песка " + wet);
-        rep.AppendLine("     Строгая проверка с контролируемым выбором соседа требует хука в ReactionSystem и в v0.2 не выполняется.");
     }
 
     int Count(Env e, byte id)

@@ -52,5 +52,47 @@ public static class SleepTests
             if (Mathf.Abs(c1.w.mass[i] - c2.w.mass[i]) > 1e-6f) dm++;
         }
         sb.AppendLine("S4 Два прогона столба со сном: расхождений ID " + dg + ", масс " + dm + " => " + (dg == 0 && dm == 0 ? "PASS" : "FAIL"));
+
+        foreach (float mass in new[] { .25f, .125f })
+        {
+            var drop = fix.Make(32, 32, 1);
+            SlowWater(drop.sim);
+            var w = drop.w;
+            for (int x = 0; x < 32; x++) drop.ops.Create(w.Idx(x, 15, 0), fix.idStone);
+            int src = w.Idx(17, 16, 0), dst = w.Idx(17, 0, 0);
+            drop.ops.Create(src, fix.idWater, mass);
+            for (int t = 0; t < 700; t++) drop.sim.Step();
+            bool asleep = w.chunkSleep[w.ChunkOf(src)] && w.mass[src] == mass;
+            drop.ops.Clear(w.Idx(17, 15, 0));
+            bool awake = !w.chunkSleep[w.ChunkOf(src)];
+            for (int t = 0; t < 32; t++) drop.sim.Step();
+            bool fell = w.g[src] == 0;
+            for (int t = 0; t < 1300; t++) drop.sim.Step();
+            bool ok = asleep && awake && fell && w.g[dst] == fix.idWater && w.mass[dst] == mass
+                && fix.LiquidMass(drop) == mass && w.chunkSleep[w.ChunkOf(dst)];
+            sb.AppendLine($"S5 Вода {mass} после удаления опоры на границе чанков, падение и повторный сон => {(ok ? "PASS" : "FAIL")}");
+        }
+
+        var channel = fix.Make(48, 1, 1);
+        SlowWater(channel.sim);
+        channel.ops.Create(channel.w.Idx(15, 0, 0), fix.idStone);
+        for (int x = 16; x < 47; x++)
+            channel.ops.Create(channel.w.Idx(x, 0, 0), fix.idWater, x == 16 ? .5f : .25f);
+        for (int t = 0; t < 800; t++) channel.sim.Step();
+        bool flat = channel.sim.sleepingChunks == channel.w.chunkCount;
+        for (int x = 16; x < 48; x++)
+            flat &= channel.w.mass[channel.w.Idx(x, 0, 0)] == .25f;
+        sb.AppendLine("S6 Выравнивание через два чанка Reduced с разными фазами => " + (flat ? "PASS" : "FAIL"));
+    }
+
+    static void SlowWater(SimulationManager sim)
+    {
+        sim.useSleep = sim.useLevels = sim.adaptiveLiquid = true;
+        sim.sleepAfter = 20;
+        sim.fullRadius = 0;
+        sim.reducedPeriod = 32;
+        sim.stepsPerSecond = 60;
+        sim.liquidRateMin = sim.liquidRateMax = 15;
+        sim.SetFocus(0, 0, 0);
     }
 }

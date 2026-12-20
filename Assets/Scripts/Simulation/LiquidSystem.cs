@@ -4,25 +4,21 @@ public class LiquidSystem
 {
     readonly SimContext c;
 
-    // Минимальная масса одного переноса. Слишком большое значение мешает воде выравниваться
-    // на больших объёмах (уклон поверхности копится), слишком малое не даёт чанку заснуть
-    const float MinTransfer = 0.00001f;
-
-    // Масса не выше этого значения считается пустой клеткой (шум float)
+    // Поток переносит целые четверти. Компоненты смеси сохраняют точные доли.
+    public const float Unit = .25f;
     const float EmptyEps = 1e-6f;
+    public static float LateralDampMax = .85f;
 
-    // Наибольшее демпфирование бокового потока. Боковой обмен идёт по старой массе (все клетки одновременно),
-    // и без демпфирования шахматное распределение переворачивается каждый шаг и не затухает (замер WaterFrontDump,
-    // 18 декабря 2026). Демпфирование применяется всегда, а не только при f > minFlow, как у тонкой плёнки.
-    // Шахматка затухает при damp * вязкость * множитель шага меньше 1. Чем больше значение, тем быстрее вода успокаивается
-    // (замер WaterSettleSweep, 18 декабря 2026: 0,5 -> 0,85 ускоряет успокоение примерно на 36%).
-    // Поле статическое, чтобы тест WaterSettleSweep мог перебирать значения без пересборки
-    public static float LateralDampMax = 0.85f;
+    internal static int Units(float volume) => System.Math.Max(0, (int)((volume + EmptyEps) * 4f));
+    internal static float Height(float volume) => volume <= 0f ? 0f :
+        Mathf.Clamp(Mathf.CeilToInt((volume - EmptyEps) * 4f), 1, 4) * Unit;
 
-    // Порог бокового потока. Клетка с массой меньше порога не отдаёт воду в стороны (вниз отдаёт всегда),
-    // но принимает воду от соседей, пока не накопит порог. Тонкая плёнка на кромке перестаёт растекаться и мерцать.
-    // Масса не теряется. Погрешность поверхности не больше порога. 0 отключает порог
-    public static float LateralMinMass = 0.03f;
+    // Демпфирование меняет скорость переноса, а не размер последней порции.
+    static int Rate(int available, float speed)
+    {
+        if (available <= 0 || speed <= 0) return 0;
+        return Mathf.Clamp(Mathf.CeilToInt(available * speed), 1, available);
+    }
 
     // Шаги локального индекса внутри чанка: x на 1, z на 32, y на 1024
     const int Mask = VoxelWorld.ChunkMask;
@@ -36,6 +32,7 @@ public class LiquidSystem
 
     // Метка времени после копирования массы (для замера фазы обхода)
     long flowT1;
+    LiquidSurface surface;
 
     public LiquidSystem(SimContext ctx) { c = ctx; }
 
@@ -56,14 +53,6 @@ public class LiquidSystem
         c.ops.Swap(i, below);
     }
 
-    float Stable(float total)
-    {
-        float mc = c.maxCompress;
-        if (total <= 1f) return 1f;
-        if (total < 2f + mc) return (1f + total * mc) / (1f + mc);
-        return (total + mc) * 0.5f;
-    }
-
     // Спящий сосед может принять поток, выгруженный — нет: его данные лежат в ColumnStore.
     bool CanFlow(int j)
     {
@@ -82,7 +71,8 @@ public class LiquidSystem
     bool MergeTarget(int i, int j, byte m)
     {
         var w = c.w;
-        if (!c.ops.IsLiquid(w.g[j]) || w.newMass[j] <= EmptyEps) return false;
+        if (!c.ops.IsLiquid(w.g[j]) || w.newMass[j] <= EmptyEps ||
+            w.newMass[j] + w.newMass[i] > 1f + EmptyEps) return false;
         if (w.IsMixed(i) || w.IsMixed(j))
         {
             var a = w.IsMixed(i) ? w.Mixture(i) : LiquidMix.Pure(m, w.newMass[i]);
@@ -145,6 +135,7 @@ public class LiquidSystem
         w.BuildFlowSet();
         w.CopyMassForSet();
         System.Array.Clear(c.ops.flowMaterial, 0, w.chunkCount);
+        System.Array.Clear(c.ops.flowCellsReady, 0, w.chunkCount);
 
         flowT1 = PerfStats.Now();
         PerfStats.phFlowCopy += flowT1 - f0;
@@ -166,13 +157,16 @@ public class LiquidSystem
         var visc = c.reg.visc;
         var dampOf = c.reg.dampOf;
         int n = c.reg.n;
-        float minFlow = c.minFlow;
         float gDamp = c.flowDamping;
         float fs = c.flowScale;
         float dampMax = LateralDampMax;
-        float latMin = LateralMinMass;
         float[] mass = w.mass;
         byte uniform = 0;
+        var cells = ops.useFlowMask ? ops.phaseCells : null;
+        // На плотном чанке линейный проход дешевле построения полного индекса.
+        int maskBudget = VoxelWorld.ChunkVolume / 8;
+        if (cells != null)
+            System.Array.Clear(cells, chunk * (VoxelWorld.ChunkVolume / 32), VoxelWorld.ChunkVolume / 32);
 
         // Генератор чанка: зависит только от seed мира, номера вызова Flow и номера чанка
         c.rnd.Seed(salt, chunk);
@@ -204,6 +198,12 @@ public class LiquidSystem
                     int i = rowBase | lx;
                     byte m = g[i];
                     if (m == 0 || m >= n || kind[m] != MatKind.Liquid) continue;
+                    // Даже moved и нулевая масса участвуют в обработке остатков.
+                    if (cells != null)
+                    {
+                        if (--maskBudget == 0) cells = null;
+                        else cells[i >> 5] |= 1u << (i & 31);
+                    }
                     bool mixed = w.IsMixed(i);
                     if (uniform == 0) uniform = m;
                     if (mixed || m != uniform) uniform = byte.MaxValue;
@@ -234,12 +234,13 @@ public class LiquidSystem
                         int j = local ? i - YS : w.Idx(x, y - 1, z);
                         if (local ? CanFlowLocal(j) : CanFlow(j))
                         {
-                            float below = mass[j];
-                            float f = Stable(rem + below) - below;
-                            if (f > minFlow) f *= damp;
-                            f *= fs;
-                            f = Mathf.Clamp(f, 0f, Mathf.Min(1f, rem));
-                            if (f >= MinTransfer)
+                            int space = 4 - Mathf.CeilToInt((mass[j] - EmptyEps) * 4f);
+                            int down = Rate(Mathf.Min(Units(rem), space), damp * fs);
+                            float f = down * Unit;
+                            // Точный остаток реакции или старого мира меньше
+                            // четверти падает целиком, не дробится и не округляется.
+                            if (rem < Unit && rem + mass[j] <= 1f) f = rem;
+                            if (f > 0f)
                             {
                                 if (!local) ops.TransferOut(i, chunk, 4, lz * CS + lx, j, f);
                                 if (!local || ops.TransferLocal(i, j, f)) rem -= f;
@@ -248,8 +249,8 @@ public class LiquidSystem
                     }
                     if (rem <= 0f) continue;
 
-                    // В стороны, в случайном порядке. Клетка с массой меньше порога вбок не отдаёт
-                    if (rem >= latMin)
+                    // Перепад в одну четверть устойчив. При большем перепаде отдаём половину разницы.
+                    if (Units(rem) >= 2)
                     {
                         int s = c.rnd.Ri(4);
                         for (int k = 0; k < 4; k++)
@@ -262,10 +263,10 @@ public class LiquidSystem
                             bool inChunk = ((nlx | nlz) & ~Mask) == 0;
                             int j = inChunk ? i + dx + dz * ZS : w.Idx(nx, y, nz);
                             if (!(inChunk ? CanFlowLocal(j) : CanFlow(j))) continue;
-                            // Боковой поток демпфируется всегда: иначе у тонкой плёнки шахматка не затухает
-                            float f = (rem - mass[j]) * 0.25f * latDamp;
-                            f = Mathf.Clamp(f * vf * fs, 0f, rem);
-                            if (f >= MinTransfer)
+                            int difference = Units(rem) - Units(mass[j]);
+                            int available = Mathf.Min(difference / 2, 4 - Units(mass[j]));
+                            float f = Rate(available, latDamp * vf * fs) * Unit;
+                            if (f > 0f)
                             {
                                 if (inChunk)
                                 {
@@ -285,17 +286,15 @@ public class LiquidSystem
                     if (rem <= 0f) continue;
 
                     // Вверх
-                    if (y + 1 < w.sy)
+                    if (Units(rem) > 4 && y + 1 < w.sy)
                     {
                         bool local = ly < Mask;
                         int j = local ? i + YS : w.Idx(x, y + 1, z);
                         if (local ? CanFlowLocal(j) : CanFlow(j))
                         {
-                            float f = rem - Stable(rem + mass[j]);
-                            if (f > minFlow) f *= damp;
-                            f *= fs;
-                            f = Mathf.Clamp(f, 0f, rem);
-                            if (f >= MinTransfer)
+                            int excess = Mathf.Min(Units(rem) - 4, 4 - Units(mass[j]));
+                            float f = Rate(excess, damp * fs) * Unit;
+                            if (f > 0f)
                             {
                                 if (local) ops.TransferLocal(i, j, f);
                                 else ops.TransferOut(i, chunk, 5, lz * CS + lx, j, f);
@@ -306,6 +305,7 @@ public class LiquidSystem
             }
         }
         ops.flowMaterial[chunk] = uniform;
+        ops.flowCellsReady[chunk] = cells != null;
     }
 
     // Не проверять по три пары у каждой клетки в однородных водоёмах.
@@ -418,6 +418,7 @@ public class LiquidSystem
         float[] nm = w.newMass;
         int[] set = w.flowSet;
         int setCount = w.flowSetCount;
+        surface ??= new LiquidSurface(c);
         for (int k = 0; k < setCount; k++)
         {
             int ch = set[k];
@@ -425,24 +426,43 @@ public class LiquidSystem
             bool diffuse = w.chunkActive[ch] && NeedsDiffusion(ch);
             int b = ch << VoxelWorld.ChunkShift;
             int e = b + VoxelWorld.ChunkVolume;
-            for (int i = b; i < e; i++)
+            // Сосед вне FlowChunk может содержать старую воду. Для него нужен
+            // полный обход. Младшие биты первыми сохраняют порядок слияний.
+            bool masked = ops.flowCellsReady[ch];
+            int word = b >> 5;
+            uint bits = 0;
+            do
             {
-                byte m = g[i];
-                if (m == 0 || m >= n || kind[m] != MatKind.Liquid) continue;
-
-                float v = nm[i];
-                // Обнуляем материал и состояние даже при выключенном отсечении остатков.
-                if (v <= EmptyEps) { ops.RemoveEmpty(i); continue; }
-                float mm = minOf[m] > 0f ? minOf[m] : gMin;
-                if (v >= mm)
+                int first = b, limit = e;
+                if (masked)
                 {
-                    if (diffuse) MixNeighbors(i);
-                    continue;
+                    while (bits == 0 && word < (e >> 5)) bits = ops.phaseCells[word++];
+                    if (bits == 0) break;
+                    first = ((word - 1) << 5) + CellOperations.PopFirst(ref bits);
+                    limit = first + 1;
                 }
+                for (int i = first; i < limit; i++)
+                {
+                    byte m = g[i];
+                    if (m == 0 || m >= n || kind[m] != MatKind.Liquid) continue;
 
-                int j = FindMerge(i, m);
-                if (j >= 0) ops.MergeResidue(i, j);
-            }
+                    float v = nm[i];
+                    // Обнуляем материал и состояние даже при выключенном отсечении остатков.
+                    if (v <= EmptyEps) { ops.RemoveEmpty(i); continue; }
+                    float mm = minOf[m] > 0f ? minOf[m] : gMin;
+                    if (v >= mm)
+                    {
+                        if (diffuse) MixNeighbors(i);
+                        if (w.chunkActive[ch] && v >= Unit - EmptyEps &&
+                            ((i & (VoxelWorld.ChunkVolume - 1)) >= VoxelWorld.ChunkVolume - YS || g[i + YS] == 0))
+                            surface.Seed(i, w.mass[i] != nm[i]);
+                        continue;
+                    }
+
+                    int j = FindMerge(i, m);
+                    if (j >= 0) ops.MergeResidue(i, j);
+                }
+            } while (masked);
         }
 
         long f3 = PerfStats.Now();
@@ -451,6 +471,9 @@ public class LiquidSystem
         // Возвращаем mass и state только для затронутых чанков.
         w.CommitMassForSet();
 
-        PerfStats.phFlowCommit += PerfStats.Now() - f3;
+        long f4 = PerfStats.Now();
+        PerfStats.phFlowCommit += f4 - f3;
+        surface.Balance(flowCount);
+        PerfStats.phFlowRem += PerfStats.Now() - f4;
     }
 }

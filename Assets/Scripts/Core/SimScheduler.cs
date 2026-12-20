@@ -80,7 +80,8 @@ public class SimScheduler
 
         for (int ch = 0; ch < w.chunkCount; ch++)
         {
-            if (anyFrozen && colFrozen[ch % layer])
+            w.chunkReduced[ch] = false;
+            if (!w.chunkLoaded[ch] || (anyFrozen && colFrozen[ch % layer]))
             {
                 w.chunkActive[ch] = false; w.chunkMul[ch] = 1;
                 continue;
@@ -103,20 +104,20 @@ public class SimScheduler
             {
                 w.chunkActive[ch] = true; w.chunkMul[ch] = 1; count++;
             }
-            else if (((tick + ch) % period) == 0)
-            {
-                w.chunkActive[ch] = true; w.chunkMul[ch] = (byte)Mathf.Min(period, 255); count++;
-            }
             else
             {
-                w.chunkActive[ch] = false; w.chunkMul[ch] = 1;
+                w.chunkReduced[ch] = true;
+                bool due = ((tick + ch) % period) == 0;
+                w.chunkActive[ch] = due;
+                w.chunkMul[ch] = due ? (byte)Mathf.Min(period, 255) : (byte)1;
+                if (due) count++;
             }
         }
         return count;
     }
 
     // В конце тика: счётчик тихих тиков у обработанных чанков и решение о сне
-    public void UpdateSleep(int sleepAfter)
+    public void UpdateSleep(int sleepAfter, bool fullFlow = true)
     {
         for (int ch = 0; ch < w.chunkCount; ch++)
         {
@@ -125,6 +126,8 @@ public class SimScheduler
             w.chunkQuiet[ch]++;
             if (w.chunkQuiet[ch] >= sleepAfter)
             {
+                // Тихий тик без расчёта воды не подтверждает равновесие.
+                if (!fullFlow && !w.chunkReduced[ch] && c.ops.chunkLiquid[ch]) continue;
                 if (IsInert(ch)) { w.chunkSleep[ch] = true; w.chunkQuiet[ch] = 0; }
                 else w.chunkQuiet[ch] = -40;
             }
@@ -161,6 +164,11 @@ public class SimScheduler
                     if (reg.lifeCh[m] > 0f) return false;
 
                     int x = bx + lx, y = by + ly, z = bz + lz;
+                    if (k == MatKind.Liquid && y > 0 && w.mass[i] > 0f)
+                    {
+                        int below = w.Idx(x, y - 1, z);
+                        if (w.g[below] == 0 && w.chunkLoaded[w.ChunkOf(below)]) return false;
+                    }
                     if (k == MatKind.Powder && PowderMovable(x, y, z, m)) return false;
                     if (!reg.hasRule[m] && !w.IsMixed(i)) continue;
                     var parts = new ReactionMaterials(w, c.ops, i, m);

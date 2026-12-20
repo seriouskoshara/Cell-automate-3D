@@ -1,0 +1,389 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d20d2cb23e9f2a04e8792a8b425e0798, type: 3}
+  m_Name: MaterialLibrary
+  m_EditorClassIdentifier: Assembly-CSharp::MaterialLibrary
+  materials:
+  - id: 0
+    name: Air
+    kind: 0
+    color: {r: 0, g: 0, b: 0, a: 1}
+    colorVariation: 0.3
+    density: 0
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 0
+    indestructible: 0
+  - id: 1
+    name: Stone
+    kind: 5
+    color: {r: 0.45, g: 0.45, b: 0.48, a: 1}
+    colorVariation: 0.5
+    density: 10
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 25
+    indestructible: 0
+  - id: 2
+    name: Dirt
+    kind: 5
+    color: {r: 0.42, g: 0.27, b: 0.14, a: 1}
+    colorVariation: 0.5
+    density: 5
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 3
+    indestructible: 0
+  - id: 3
+    name: Sand
+    kind: 4
+    color: {r: 0.89, g: 0.78, b: 0.45, a: 1}
+    colorVariation: 0.5
+    density: 3
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 0
+    indestructible: 0
+  - id: 4
+    name: WetSand
+    kind: 4
+    color: {r: 0.62, g: 0.52, b: 0.28, a: 1}
+    colorVariation: 0.4
+    density: 3
+    viscosity: 0.6
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 0
+    indestructible: 0
+  - id: 5
+    name: Mud
+    kind: 4
+    color: {r: 0.28, g: 0.19, b: 0.1, a: 1}
+    colorVariation: 0.3
+    density: 3.2
+    viscosity: 0.85
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 0
+    indestructible: 0
+  - id: 6
+    name: Water
+    kind: 3
+    color: {r: 0.2, g: 0.45, b: 0.95, a: 0}
+    colorVariation: 0.15
+    density: 3
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 8
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+    minMass: 0.0056335228
+    flowDamping: 1
+    strength: 0
+    indestructible: 0
+  - id: 7
+    name: Oil
+    kind: 3
+    color: {r: 0.12, g: 0.1, b: 0.08, a: 1}
+    colorVariation: 0.1
+    density: 1.5
+    viscosity: 0.3
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 0
+    indestructible: 0
+  - id: 8
+    name: Wood
+    kind: 5
+    color: {r: 0.5, g: 0.32, b: 0.15, a: 1}
+    colorVariation: 0.4
+    density: 1
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 8
+    indestructible: 0
+  - id: 9
+    name: Ice
+    kind: 5
+    color: {r: 0.7, g: 0.9, b: 1, a: 1}
+    colorVariation: 0.2
+    density: 1.8
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 6
+    indestructible: 0
+  - id: 10
+    name: Fire
+    kind: 2
+    color: {r: 1, g: 0.1511158, b: 0.07843137, a: 1}
+    colorVariation: 0.8
+    density: 0.02
+    viscosity: 0
+    buoyancy: 0.5
+    flowRange: 3
+    lifetime: 1.2
+    decayInto: Smoke
+    size: 0.8
+    glow: 1.5
+    minMass: 0
+    flowDamping: 0
+    strength: 0
+    indestructible: 0
+  - id: 11
+    name: Smoke
+    kind: 1
+    color: {r: 0.3, g: 0.3, b: 0.33, a: 1}
+    colorVariation: 0.4
+    density: 0.08
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 5
+    decayInto: 
+    size: 0.6
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 0
+    indestructible: 0
+  - id: 12
+    name: Steam
+    kind: 1
+    color: {r: 0.85, g: 0.9, b: 0.95, a: 1}
+    colorVariation: 0.2
+    density: 0.05
+    viscosity: 0
+    buoyancy: 0.7
+    flowRange: 3
+    lifetime: 10
+    decayInto: Water
+    size: 0.6
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 0
+    indestructible: 0
+  - id: 13
+    name: FrozenWater
+    kind: 5
+    color: {r: 0.85, g: 0.9, b: 0.95, a: 1}
+    colorVariation: 0.2
+    density: 1.8
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 10
+    decayInto: Water
+    size: 1
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 6
+    indestructible: 0
+  - id: 14
+    name: Bedrock
+    kind: 5
+    color: {r: 0.12, g: 0.12, b: 0.14, a: 1}
+    colorVariation: 0.2
+    density: 12
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+    minMass: 0
+    flowDamping: 0
+    strength: 0
+    indestructible: 1
+  - id: 15
+    name: BurningWood
+    kind: 5
+    color: {r: 0.82, g: 0.23, b: 0.05, a: 1}
+    colorVariation: 0.45
+    density: 1
+    flowRange: 3
+    size: 1
+    glow: 0.8
+    strength: 8
+    stateKind: 1
+    stateMerge: 0
+  - id: 16
+    name: Ash
+    kind: 4
+    color: {r: 0.27, g: 0.25, b: 0.24, a: 1}
+    colorVariation: 0.3
+    density: 0.7
+    flowRange: 3
+    size: 1
+  rules:
+  - enabled: 1
+    materialX: Sand
+    materialY: Water
+    sets:
+    - weight: 25
+      results:
+      - {target: 0, action: 0, material: WetSand, mass: 1, amount: 0, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Dirt
+    materialY: Water
+    sets:
+    - weight: 4
+      results:
+      - {target: 0, action: 0, material: Mud, mass: 1, amount: 0, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Wood
+    materialY: Fire
+    sets:
+    - weight: 8
+      results:
+      - {target: 0, action: 0, material: BurningWood, stateMode: 2, stateMin: 60, stateMax: 150, chance: 1, radius: 1}
+  - enabled: 1
+    materialX: Oil
+    materialY: Fire
+    sets:
+    - weight: 30
+      results:
+      - {target: 0, action: 0, material: Fire, mass: 3, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Fire
+    materialY: Water
+    sets:
+    - weight: 60
+      results:
+      - {target: 0, action: 0, material: Air, mass: 3, chance: 1, radius: 1}
+      - {target: 1, action: 0, material: Steam, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: WetSand
+    materialY: Fire
+    sets:
+    - weight: 20
+      results:
+      - {target: 1, action: 0, material: Steam, mass: 1, amount: 0, chance: 1, radius: 1, stateMode: 3}
+      - {target: 0, action: 0, material: Sand, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Mud
+    materialY: Fire
+    sets:
+    - weight: 20
+      results:
+      - {target: 1, action: 0, material: Steam, mass: 1, amount: 0, chance: 1, radius: 1, stateMode: 3}
+      - {target: 0, action: 0, material: Dirt, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Ice
+    materialY: Fire
+    sets:
+    - weight: 30
+      results:
+      - {target: 0, action: 0, material: Water, chance: 1, radius: 1, stateMode: 3}
+      - {target: 1, action: 0, material: Air, mass: 3, chance: 1, radius: 1}
+  - enabled: 1
+    materialX: Water
+    materialY: Ice
+    sets:
+    - weight: 15
+      results:
+      - {target: 0, action: 0, material: FrozenWater, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Steam
+    materialY: Ice
+    sets:
+    - weight: 30
+      results:
+      - {target: 0, action: 0, material: Water, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Wood
+    materialY: BurningWood
+    sets:
+    - weight: 3
+      results:
+      - {target: 0, action: 0, material: BurningWood, stateMode: 2, stateMin: 60, stateMax: 150, chance: 1, radius: 1}
+  - enabled: 1
+    materialX: BurningWood
+    materialY: Water
+    sets:
+    - weight: 100
+      results:
+      - {target: 0, action: 0, material: Wood, chance: 1, radius: 1, stateMode: 3}
+      - {target: 1, action: 0, material: Steam, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    trigger: 1
+    materialX: BurningWood
+    sets:
+    - weight: 100
+      results:
+      - {target: 0, action: 1, stateMin: -1, chance: 1, radius: 1}
+      - {target: 0, action: 2, function: Spawn, material: Fire, chance: 0.08, radius: 1, stateMode: 3}
+      - {target: 0, action: 2, function: TransformAtZero, material: Ash, chance: 1, radius: 1, stateMode: 3}

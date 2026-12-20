@@ -7,14 +7,18 @@ public static class RingTests
 {
     public static void Run(StringBuilder sb, TestFixture fix)
     {
-        // R1: активные чанки никогда не соседствуют с выгруженными: кольцо 1 и кольцо 2
+        // R1: активные чанки никогда не соседствуют с выгруженными: кольцо 1 и кольцо 2.
+        // Мир имеет 6 колонок по X и 2 по Z при любом размере чанка, выгружена крайняя колонка 5,
+        // поэтому последняя активная колонка равна 5 - 1 - ring (3 для кольца 1, 2 для кольца 2).
         {
             int v1, c1, v2, c2;
             RingCheck(fix, 1, out v1, out c1);
             RingCheck(fix, 2, out v2, out c2);
-            bool ok = v1 == 0 && v2 == 0 && c1 == 3 && c2 == 2;
-            sb.AppendLine("R1 Кольцо X=1: нарушений " + v1 + ", последняя активная колонка " + c1 + " (ожидается 3); кольцо X=2: нарушений "
-                + v2 + ", последняя активная колонка " + c2 + " (ожидается 2) => " + (ok ? "PASS" : "FAIL"));
+            int e1 = 5 - 1 - 1;
+            int e2 = 5 - 1 - 2;
+            bool ok = v1 == 0 && v2 == 0 && c1 == e1 && c2 == e2;
+            sb.AppendLine("R1 Кольцо X=1: нарушений " + v1 + ", последняя активная колонка " + c1 + " (ожидается " + e1 + "); кольцо X=2: нарушений "
+                + v2 + ", последняя активная колонка " + c2 + " (ожидается " + e2 + ") => " + (ok ? "PASS" : "FAIL"));
         }
 
         // R2: колонки выгружены на 400 тиков: в пустых колонках ничего нет, масса мира и склада сохраняется
@@ -117,9 +121,11 @@ public static class RingTests
         return bad;
     }
 
+    // Мир 6 колонок по X и 2 по Z при любом размере чанка; выгружена крайняя колонка 5 (оба ряда по Z)
     static void RingCheck(TestFixture fix, int ring, out int viol, out int maxCx)
     {
-        var e = fix.Make(192, 32, 64);
+        int cs = VoxelWorld.ChunkSize;
+        var e = fix.Make(6 * cs, 32, 2 * cs);
         fix.Basin(e, 2);
         e.sim.borderRing = ring;
         var st = new ColumnStore(e.w);

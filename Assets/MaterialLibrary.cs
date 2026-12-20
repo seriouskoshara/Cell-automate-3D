@@ -1,0 +1,186 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using CellRules;
+
+
+public enum MatKind { Empty, Gas, Effect, Liquid, Powder, Solid }
+
+
+[Serializable]
+public class MatDef
+{
+    public int id = -1;
+    public string name = "New";
+    public MatKind kind = MatKind.Powder;
+    public Color color = Color.white;
+    [Range(0, 1)] public float colorVariation = 0.3f;
+    public float density = 1f;
+    // Объём порции кисти в единицах клетки. В старых JSON нет поля (0 = полная).
+    [Range(.25f, 1)] public float brushVolume = 1f;
+    public float BrushVolume => brushVolume > 0 ? Mathf.Clamp(Mathf.RoundToInt(brushVolume * 4f), 1, 4) * .25f : 1f;
+    [Range(0, 1)] public float viscosity = 0f;
+    [Range(0, 1)] public float buoyancy = 0.6f;
+    [Range(1, 8)] public int flowRange = 3;
+    public float lifetime = 0f;
+    public string decayInto = "";
+    [Range(0.2f, 1f)] public float size = 1f;
+    [Range(0, 3)] public float glow = 0f;
+
+
+    // Только для жидкостей; 0 = использовать общее значение из настроек мира
+    [Range(0, 0.15f)] public float minMass = 0f;
+    [Range(0, 1)] public float flowDamping = 0f;
+
+
+    // Только для твёрдых: энергия до разрушения клетки; 0 = значение по умолчанию (MaterialStrength)
+    public float strength = 0f;
+    // Неразрушаем: взрывы и выстрелы не повреждают клетку
+    public bool indestructible = false;
+    public StateKind stateKind;
+    public StateMerge stateMerge;
+}
+
+
+[CreateAssetMenu(menuName = "CA/Material Library", fileName = "MaterialLibrary")]
+public class MaterialLibrary : ScriptableObject
+{
+    public List<MatDef> materials = new List<MatDef>();
+    public List<Rule> rules = new List<Rule>();
+
+    [Serializable]
+    class Data
+    {
+        public int version;
+        public List<MatDef> materials;
+        public List<Rule> rules;
+    }
+
+    public string ExportJson() => JsonUtility.ToJson(new Data { version = 1, materials = materials, rules = rules }, true);
+
+    public void ImportJson(string json)
+    {
+        var data = JsonUtility.FromJson<Data>(json);
+        if (data == null || data.version != 1 || data.materials == null || data.rules == null ||
+            data.materials.Count == 0 || data.materials.Count > 255)
+            throw new FormatException("Неверный формат библиотеки");
+        if (data.materials.Count < materials.Count)
+            throw new FormatException("В сохранении нет всех ID текущего мира");
+        var names = new HashSet<string>();
+        for (int i = 0; i < data.materials.Count; i++)
+        {
+            var m = data.materials[i];
+            if (m == null || m.id != i || string.IsNullOrWhiteSpace(m.name) || !names.Add(m.name) ||
+                (i == 0 && (m.name != "Air" || m.kind != MatKind.Empty)))
+                throw new FormatException("Ошибка материала #" + i);
+        }
+        // Не публикуем частично прочитанные данные. Ошибки ссылок в черновиках
+        // карточек допустимы: их покажет конструктор, а реестр пропустит.
+        foreach (var card in data.rules)
+        {
+            if (card?.sets == null || card.condX?.spaces == null || card.condY?.spaces == null ||
+                card.condX.spaces.Contains(null) || card.condY.spaces.Contains(null))
+                throw new FormatException("Повреждена карточка");
+            foreach (var set in card.sets)
+                if (set?.results == null || set.results.Contains(null))
+                    throw new FormatException("Повреждён набор");
+        }
+        materials = data.materials;
+        rules = data.rules;
+    }
+
+    public void CascadeRules(string oldName, string newName)
+    {
+        if (string.IsNullOrEmpty(oldName) || oldName == newName) return;
+        foreach (var r in rules)
+        {
+            if (r.materialX == oldName) r.materialX = newName;
+            if (r.materialY == oldName) r.materialY = newName;
+            foreach (var set in r.sets)
+                foreach (var row in set.results)
+                    if (row.material == oldName) row.material = newName;
+        }
+    }
+
+
+    void M(string n, MatKind k, Color c, float dens, float visc = 0f, float life = 0f,
+           string decay = "", float buoy = 0.6f, float size = 1f, float glow = 0f,
+           float vari = 0.3f, int flow = 3)
+    {
+        materials.Add(new MatDef
+        {
+            id = materials.Count,
+            name = n, kind = k, color = c, density = dens, viscosity = visc,
+            lifetime = life, decayInto = decay, buoyancy = buoy, size = size,
+            glow = glow, colorVariation = vari, flowRange = flow
+        });
+    }
+
+
+    void Card(string x, string y, float weight, params RuleResult[] rows)
+    {
+        rules.Add(new Rule
+        {
+            materialX = x, materialY = y, trigger = y == null ? RuleTrigger.Tick : RuleTrigger.Contact,
+            sets = { new ResultSet { weight = weight, results = new List<RuleResult>(rows) } }
+        });
+    }
+
+    static RuleResult Change(string material, ResultTarget target = ResultTarget.X, MassMode mass = MassMode.Keep)
+        => new RuleResult { material = material, target = target, mass = mass, amount = mass == MassMode.Move ? 0 : 1 };
+
+    static RuleResult Ignite() => new RuleResult
+    {
+        material = "BurningWood", stateMode = StateSetMode.Random, stateMin = 60, stateMax = 150
+    };
+
+    [ContextMenu("Fill Defaults")]
+    public void FillDefaults()
+    {
+        materials.Clear();
+        rules.Clear();
+
+
+        M("Air",     MatKind.Empty,  Color.black, 0f);
+        M("Stone",   MatKind.Solid,  new Color(0.45f, 0.45f, 0.48f), 10f, vari: 0.5f);
+        M("Dirt",    MatKind.Solid,  new Color(0.42f, 0.27f, 0.14f), 5f, vari: 0.5f);
+        M("Sand",    MatKind.Powder, new Color(0.89f, 0.78f, 0.45f), 3f, vari: 0.5f);
+        M("WetSand", MatKind.Powder, new Color(0.62f, 0.52f, 0.28f), 3.5f, visc: 0.6f, vari: 0.4f);
+        M("Mud",     MatKind.Powder, new Color(0.28f, 0.19f, 0.1f), 3.2f, visc: 0.85f, vari: 0.3f);
+        M("Water",   MatKind.Liquid, new Color(0.2f, 0.45f, 0.95f), 2f, vari: 0.15f, flow: 4);
+        M("Oil",     MatKind.Liquid, new Color(0.12f, 0.1f, 0.08f), 1.5f, visc: 0.3f, vari: 0.1f, flow: 3);
+        M("Wood",    MatKind.Solid,  new Color(0.5f, 0.32f, 0.15f), 1f, vari: 0.4f);
+        M("Ice",     MatKind.Solid,  new Color(0.7f, 0.9f, 1f), 1.8f, vari: 0.2f);
+        M("Fire",    MatKind.Effect, new Color(1f, 0.45f, 0.08f), 0.02f, life: 1.2f, decay: "Smoke",
+          buoy: 0.5f, size: 0.8f, glow: 1.5f, vari: 0.8f);
+        M("Smoke",   MatKind.Gas,    new Color(0.3f, 0.3f, 0.33f), 0.08f, life: 5f, decay: "",
+          buoy: 0.6f, size: 0.6f, vari: 0.4f);
+        M("Steam",   MatKind.Gas,    new Color(0.85f, 0.9f, 0.95f), 0.05f, life: 10f, decay: "Water",
+          buoy: 0.7f, size: 0.6f, vari: 0.2f);
+
+
+        M("FrozenWater", MatKind.Solid, new Color(0.85f, 0.9f, 0.95f), 1.8f, life: 10f, decay: "Water");
+        M("Bedrock", MatKind.Solid, new Color(0.12f, 0.12f, 0.14f), 12f);
+        materials[materials.Count - 1].indestructible = true;
+        M("BurningWood", MatKind.Solid, new Color(0.82f, 0.23f, 0.05f), 1f, glow: 0.8f);
+        materials[materials.Count - 1].stateKind = StateKind.Timer;
+        M("Ash", MatKind.Powder, new Color(0.27f, 0.25f, 0.24f), 0.7f);
+
+        Card("Sand", "Water", 25, Change("WetSand", ResultTarget.X, MassMode.Move));
+        Card("Dirt", "Water", 4, Change("Mud", ResultTarget.X, MassMode.Move));
+        Card("Wood", "Fire", 8, Ignite());
+        Card("Oil", "Fire", 30, Change("Fire", ResultTarget.X, MassMode.Destroy));
+        Card("Fire", "Water", 60, Change("Air", ResultTarget.X, MassMode.Destroy), Change("Steam", ResultTarget.Y));
+        Card("WetSand", "Fire", 20, Change("Steam", ResultTarget.Y, MassMode.Move), Change("Sand"));
+        Card("Mud", "Fire", 20, Change("Steam", ResultTarget.Y, MassMode.Move), Change("Dirt"));
+        Card("Ice", "Fire", 30, Change("Water"), Change("Air", ResultTarget.Y, MassMode.Destroy));
+        Card("Water", "Ice", 15, Change("FrozenWater"));
+        Card("Steam", "Ice", 30, Change("Water"));
+        Card("Wood", "BurningWood", 3, Ignite());
+        Card("BurningWood", "Water", 100, Change("Wood"), Change("Steam", ResultTarget.Y));
+        Card("BurningWood", null, 100,
+            new RuleResult { action = ResultAction.AddState, stateMin = -1 },
+            new RuleResult { action = ResultAction.Call, function = "Spawn", material = "Fire", chance = 0.08f },
+            new RuleResult { action = ResultAction.Call, function = "TransformAtZero", material = "Ash" });
+    }
+}

@@ -57,12 +57,16 @@ internal sealed class ReactionSystem
     {
         int owner = i >> VoxelWorld.ChunkShift;
         events.visited[i] = true;
+        // Для смеси проверяем все компоненты исходным алгоритмом.
+        // visited обязателен даже при пропуске контактов.
+        bool contact = w.IsMixed(i) || w.materials.CanContact(w, i, m, reg.n);
+        if (!contact && reg.tickRules[m] == null) return false;
         Span<int> order = stackalloc int[6];
-        Shuffle6(Hash(Context.rnd.WorldSeed, tick, i, 0), order);
+        if (contact) Shuffle6(Hash(Context.rnd.WorldSeed, tick, i, 0), order);
         bool done = false;
         var here = new ReactionMaterials(w, ops, i, m);
         // Контакт до таймера: вода может потушить блок до очередного уменьшения.
-        for (int k = 0; k < 6; k++)
+        for (int k = 0; contact && k < 6; k++)
         {
             int d = order[k];
             int nx = x + Dirs.NX[d], ny = y + Dirs.NY[d], nz = z + Dirs.NZ[d];

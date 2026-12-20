@@ -1,0 +1,222 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d20d2cb23e9f2a04e8792a8b425e0798, type: 3}
+  m_Name: MaterialLibrary
+  m_EditorClassIdentifier: Assembly-CSharp::MaterialLibrary
+  materials:
+  - name: Air
+    kind: 0
+    color: {r: 0, g: 0, b: 0, a: 1}
+    colorVariation: 0.3
+    density: 0
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+  - name: Stone
+    kind: 5
+    color: {r: 0.45, g: 0.45, b: 0.48, a: 1}
+    colorVariation: 0.5
+    density: 10
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+  - name: Dirt
+    kind: 5
+    color: {r: 0.42, g: 0.27, b: 0.14, a: 1}
+    colorVariation: 0.5
+    density: 5
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+  - name: Sand
+    kind: 4
+    color: {r: 0.89, g: 0.78, b: 0.45, a: 1}
+    colorVariation: 0.5
+    density: 3
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+  - name: WetSand
+    kind: 4
+    color: {r: 0.62, g: 0.52, b: 0.28, a: 1}
+    colorVariation: 0.4
+    density: 3.5
+    viscosity: 0.6
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+  - name: Mud
+    kind: 4
+    color: {r: 0.28, g: 0.19, b: 0.1, a: 1}
+    colorVariation: 0.3
+    density: 3.2
+    viscosity: 0.85
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+  - name: Water
+    kind: 3
+    color: {r: 0.2, g: 0.45, b: 0.95, a: 1}
+    colorVariation: 0.15
+    density: 2
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 4
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+  - name: Oil
+    kind: 3
+    color: {r: 0.12, g: 0.1, b: 0.08, a: 1}
+    colorVariation: 0.1
+    density: 1.5
+    viscosity: 0.3
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+  - name: Wood
+    kind: 5
+    color: {r: 0.5, g: 0.32, b: 0.15, a: 1}
+    colorVariation: 0.4
+    density: 1
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+  - name: Ice
+    kind: 5
+    color: {r: 0.7, g: 0.9, b: 1, a: 1}
+    colorVariation: 0.2
+    density: 1.8
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 0
+    decayInto: 
+    size: 1
+    glow: 0
+  - name: Fire
+    kind: 2
+    color: {r: 1, g: 0.45, b: 0.08, a: 1}
+    colorVariation: 0.8
+    density: 0.02
+    viscosity: 0
+    buoyancy: 0.5
+    flowRange: 3
+    lifetime: 1.2
+    decayInto: Smoke
+    size: 0.8
+    glow: 1.5
+  - name: Smoke
+    kind: 1
+    color: {r: 0.3, g: 0.3, b: 0.33, a: 1}
+    colorVariation: 0.4
+    density: 0.08
+    viscosity: 0
+    buoyancy: 0.6
+    flowRange: 3
+    lifetime: 5
+    decayInto: 
+    size: 0.6
+    glow: 0
+  - name: Steam
+    kind: 1
+    color: {r: 0.85, g: 0.9, b: 0.95, a: 1}
+    colorVariation: 0.2
+    density: 0.05
+    viscosity: 0
+    buoyancy: 0.7
+    flowRange: 3
+    lifetime: 10
+    decayInto: Water
+    size: 0.6
+    glow: 0
+  rules:
+  - a: Sand
+    b: Water
+    resultA: WetSand
+    resultB: Air
+    chance: 0.25
+  - a: Dirt
+    b: Water
+    resultA: Mud
+    resultB: Air
+    chance: 0.04
+  - a: Wood
+    b: Fire
+    resultA: Fire
+    resultB: 
+    chance: 0.04
+  - a: Oil
+    b: Fire
+    resultA: Fire
+    resultB: 
+    chance: 0.3
+  - a: Fire
+    b: Water
+    resultA: Air
+    resultB: Steam
+    chance: 0.6
+  - a: WetSand
+    b: Fire
+    resultA: Sand
+    resultB: Steam
+    chance: 0.2
+  - a: Mud
+    b: Fire
+    resultA: Dirt
+    resultB: Steam
+    chance: 0.2
+  - a: Ice
+    b: Fire
+    resultA: Water
+    resultB: Air
+    chance: 0.3
+  - a: Water
+    b: Ice
+    resultA: Ice
+    resultB: 
+    chance: 0.01
+  - a: Steam
+    b: Ice
+    resultA: Water
+    resultB: 
+    chance: 0.3

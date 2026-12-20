@@ -9,15 +9,12 @@ public partial class BodyManager
     public bool displacePowder = true;
     [Tooltip("Сколько клеток жидкости тела вытесняют за один тик (остальные ждут следующих тиков)")]
     public int evictPerTick = 48;
-    [Tooltip("Запас сверх нормы, который клетка воды принимает при вытеснении (давление)")]
-    public float evictOverfill = 0.25f;
 
     int displacedCells;
     readonly PowderDisplacement powderDisplacement = new PowderDisplacement();
 
     void DisplaceAll()
     {
-        ops.evictOverfill = evictOverfill;
         displacedCells = 0;
         if (!displacePowder) return;
         if (!powderDisplacement.Begin(w, ops, isPow, fp)) return;
@@ -168,6 +165,7 @@ internal sealed class PowderDisplacement
                 }
                 int src = sources[moved++];
                 w.g[dst] = w.g[src];
+                w.materials.Add(dst, w.g[dst]);
                 w.mass[dst] = w.mass[src];
                 w.state[dst] = w.state[src];
                 w.g[src] = 0;

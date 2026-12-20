@@ -214,12 +214,12 @@ internal sealed class MaterialCard
         }
         if (mat.kind == MatKind.Liquid)
         {
-            ui.Range(left, "Объём кисти", () => mat.BrushVolume, v =>
+            ui.Range(left, "Кисть (¼ клетки)", () => mat.BrushVolume * 4f, v =>
             {
-                mat.brushVolume = v;
+                mat.brushVolume = v * .25f;
                 syncMass();
                 notify();
-            }, .001f, 1);
+            }, 1, 4, true);
             syncMass = ui.Range(right, "Масса порции", () => mat.density * mat.BrushVolume, v =>
             {
                 mat.density = Mathf.Min(12, v / mat.BrushVolume);

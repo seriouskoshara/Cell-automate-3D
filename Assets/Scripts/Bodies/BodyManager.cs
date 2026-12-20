@@ -640,6 +640,7 @@ public partial class BodyManager : MonoBehaviour
                     w.MarkDirty(i);
                 }
                 w.g[i] = st[e].mat;
+                w.materials.Add(i, st[e].mat);
                 w.mass[i] = st[e].mass;
                 w.state[i] = b.cellState[st[e].vi];
                 st[e].state = 1;

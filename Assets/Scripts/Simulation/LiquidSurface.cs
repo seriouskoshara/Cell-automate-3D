@@ -1,0 +1,198 @@
+using System;
+using System.Collections.Generic;
+
+// Серийная фаза после записи потока. Номер узла — позиция в плоскости XZ
+// с рамкой шириной в одну клетку. Память маршрутов общая для всех высот.
+internal sealed class LiquidSurface
+{
+    const int Member = -1, Done = -2, Border = -3;
+    const float Eps = 1e-6f;
+    readonly SimContext c;
+    readonly VoxelWorld w;
+    readonly int pitch;
+    readonly int[] route, offsets;
+    readonly List<int>[] layers;
+    readonly List<int> component = new List<int>();
+    readonly List<int> queue = new List<int>();
+    readonly List<int> path = new List<int>();
+    readonly List<int> touched = new List<int>();
+    int y, rotation;
+
+    internal LiquidSurface(SimContext context)
+    {
+        c = context;
+        w = c.w;
+        pitch = w.sx + 2;
+        offsets = new[] { 1, pitch, -1, -pitch };
+        route = new int[pitch * (w.sz + 2)];
+        layers = new List<int>[w.sy];
+        for (int x = 0; x < pitch; x++)
+            route[x] = route[(w.sz + 1) * pitch + x] = Border;
+        for (int z = 1; z <= w.sz; z++)
+            route[z * pitch] = route[z * pitch + pitch - 1] = Border;
+    }
+
+    internal void Seed(int i, bool changed)
+    {
+        w.Coords(i, out int x, out int level, out int z);
+        int p = (z + 1) * pitch + x + 1;
+        (layers[level] ??= new List<int>()).Add(changed ? -p : p);
+    }
+
+    int Cell(int p) => w.Idx(p % pitch - 1, y, p / pitch - 1);
+
+    bool Available(int i)
+    {
+        int ch = w.ChunkOf(i);
+        return w.chunkLoaded[ch] && (w.chunkActive[ch] || w.chunkSleep[ch] || w.chunkReduced[ch]);
+    }
+
+    bool Open(int p) => y + 1 == w.sy || w.g[w.Idx(p % pitch - 1, y + 1, p / pitch - 1)] == 0;
+
+    // Над полной клеткой может оставаться четверть, окружённая полосой
+    // полных соседей. Давление передаётся по нижнему слою до свободного места.
+    int Feed(int p, int i)
+    {
+        if (y + 1 >= w.sy || w.mass[i] < 1f - Eps) return -1;
+        int top = w.Idx(p % pitch - 1, y + 1, p / pitch - 1);
+        if (w.g[top] != w.g[i] || w.mass[top] < LiquidSystem.Unit - Eps || !Available(top)) return -1;
+        if (!w.IsMixed(i) && !w.IsMixed(top)) return top;
+        return w.Mixture(i).CanCombine(w.Mixture(top)) ? top : -1;
+    }
+
+    int Level(int p, int i) => Feed(p, i) >= 0 ? 5 : LiquidSystem.Units(w.mass[i]);
+
+    bool Drop(int p, byte m)
+    {
+        if (y == 0) return false;
+        int below = w.Idx(p % pitch - 1, y - 1, p / pitch - 1);
+        return Available(below) && (w.g[below] == 0 ||
+            (w.g[below] == m && w.mass[below] <= 1f - LiquidSystem.Unit + Eps));
+    }
+
+    internal void Balance(int step)
+    {
+        rotation = step & 3;
+        for (y = 0; y < layers.Length; y++)
+        {
+            var seeds = layers[y];
+            if (seeds == null || seeds.Count == 0) continue;
+            // Не проводим повторный поток через клетки, поменявшие объём
+            // на локальном шаге. Они вернутся в поиск на следующем шаге.
+            foreach (int p in seeds)
+                if (p < 0) { route[-p] = Done; touched.Add(-p); }
+            foreach (int p in seeds)
+            {
+                if (p < 0 || route[p] != 0 || !Open(p)) continue;
+                int i = Cell(p);
+                byte m = w.g[i];
+                if (!c.ops.IsLiquid(m) || c.reg.visc[m] >= 1f || LiquidSystem.Units(w.mass[i]) == 0) continue;
+                BalancePool(p, m);
+            }
+            foreach (int p in touched) route[p] = 0;
+            touched.Clear();
+            seeds.Clear();
+        }
+    }
+
+    void BalancePool(int seed, byte m)
+    {
+        component.Clear();
+        queue.Clear();
+        int lowest = int.MaxValue, highest = 0;
+        route[seed] = Member;
+        component.Add(seed);
+        // Сначала ищем самый низкий доступный уровень. Слив ниже пола
+        // имеет приоритет перед сухой клеткой и любым мокрым приёмником.
+        for (int head = 0; head < component.Count; head++)
+        {
+            int p = component[head];
+            int i = Cell(p);
+            int level = Level(p, i);
+            highest = Math.Max(highest, level);
+            if (level < 4) Offer(p, level, ref lowest);
+            for (int k = 0; k < 4; k++)
+            {
+                int q = p + offsets[(rotation + k) & 3];
+                if (route[q] != 0) continue;
+                int j = Cell(q);
+                if (!Available(j)) continue;
+                if (w.g[j] == 0)
+                {
+                    Offer(q, Drop(q, m) ? -1 : 0, ref lowest);
+                    continue;
+                }
+                if (w.g[j] != m || LiquidSystem.Units(w.mass[j]) == 0 ||
+                    (!Open(q) && Feed(q, j) < 0)) continue;
+                if ((w.IsMixed(i) || w.IsMixed(j)) && !w.Mixture(i).CanCombine(w.Mixture(j))) continue;
+                route[q] = Member;
+                component.Add(q);
+            }
+        }
+        touched.AddRange(component);
+        if (queue.Count != 0 && highest - lowest >= 2)
+            RouteExcess(m, lowest);
+        foreach (int p in component) route[p] = Done;
+    }
+
+    void Offer(int p, int level, ref int lowest)
+    {
+        if (level > lowest) return;
+        if (level < lowest) { queue.Clear(); lowest = level; }
+        queue.Add(p);
+    }
+
+    void RouteExcess(byte m, int lowest)
+    {
+        // BFS сразу от всех минимумов. Маршрут ведёт к ближайшему из них.
+        int roots = queue.Count;
+        for (int k = 0; k < roots; k++)
+        {
+            int p = queue[k];
+            if (route[p] == 0) touched.Add(p);
+            route[p] = p;
+        }
+        int rate = c.reg.flow == null ? 8 : Math.Max(1, Math.Min(8, c.reg.flow[m]));
+        int budget = Math.Max(1, (component.Count * rate + 7) / 8);
+        for (int head = 0; head < queue.Count && budget > 0; head++)
+        {
+            int p = queue[head];
+            if (route[p] == Done) continue;
+            for (int k = 0; k < 4; k++)
+            {
+                int q = p + offsets[(rotation + k) & 3];
+                if (route[q] != Member) continue;
+                int i = Cell(q), j = Cell(p);
+                if ((w.IsMixed(i) || w.IsMixed(j)) && !w.Mixture(j).CanCombine(w.Mixture(i))) continue;
+                route[q] = p;
+                if (Level(q, i) >= lowest + 2 &&
+                    (lowest >= 0 || w.mass[i] >= 2 * LiquidSystem.Unit - Eps || route[p] == p))
+                {
+                    if (Relay(q)) { budget--; break; }
+                }
+                else queue.Add(q);
+            }
+        }
+    }
+
+    bool Relay(int p)
+    {
+        int source = Cell(p);
+        int top = Feed(p, source);
+        path.Clear();
+        while (true)
+        {
+            if (route[p] == Done) return false;
+            path.Add(p);
+            if (route[p] == p) break;
+            p = route[p];
+        }
+        // Сначала освобождаем место у приёмника. Рёбра передают исходную
+        // смесь и состояние своего донора. Пути одного шага не пересекаются.
+        for (int k = path.Count - 1; k > 0; k--)
+            c.ops.RelayQuarter(Cell(path[k - 1]), Cell(path[k]));
+        if (top >= 0) c.ops.RelayQuarter(top, source);
+        foreach (int node in path) route[node] = Done;
+        return true;
+    }
+}

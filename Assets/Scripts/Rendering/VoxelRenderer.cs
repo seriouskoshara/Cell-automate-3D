@@ -157,7 +157,7 @@ public class VoxelRenderer
         byte t = w.g[j];
         if (openTab[t]) return true;
         if (t >= reg.n || reg.kind[t] != MatKind.Liquid) return false;
-        return w.mass[j] < 1f && !Capped(j, y);
+        return LiquidSystem.Height(w.mass[j]) < 1f && !Capped(j, y);
     }
 
     // Любая жидкость сверху закрывает поверхность, в том числе в соседнем чанке.
@@ -383,7 +383,7 @@ public class VoxelRenderer
                     bool liquid = kind[m] == MatKind.Liquid;
                     if (liquid)
                     {
-                        h = Capped(i, y) ? 1f : Mathf.Clamp01(mass[i]);
+                        h = Capped(i, y) ? 1f : LiquidSystem.Height(mass[i]);
                         if (h <= 0f) continue;
                         if (w.IsMixed(i)) k = MixedKey;
                     }

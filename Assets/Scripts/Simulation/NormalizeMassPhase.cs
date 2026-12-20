@@ -25,6 +25,13 @@ public static class NormalizeMassPhase
         int end = start + VoxelWorld.ChunkVolume;
         int created = 0;
         bool hasLiquid = false;
+        int count = ops.useWalkMask ? 0 : -1;
+        int offset = chunk * CellOperations.SparseLimit;
+        var inert = ops.inertSolid;
+        bool hasPage = world.HasMixturePage(chunk);
+        var materials = world.materials;
+        materials.Reset(chunk);
+        byte previous = 0;
 
         ops.flowAcc[chunk] *= 0.5f;
 
@@ -40,6 +47,20 @@ public static class NormalizeMassPhase
                 continue;
             }
 
+            if (m != previous)
+            {
+                materials.Collect(chunk, m);
+                previous = m;
+            }
+            bool mixed = hasPage && world.IsMixed(i);
+            if (mixed) materials.AddMix(i, world.Mixture(i));
+            // Инертный блок остаётся в сетке для соседей. Его собственный
+            // ход пуст, если нет примесей, реакций и распада.
+            if (count >= 0 && (!inert[m] || mixed))
+            {
+                if (count == CellOperations.SparseLimit) count = -1;
+                else ops.walkCandidates[offset + count++] = (ushort)(i - start);
+            }
             if (liq[m])
             {
                 hasLiquid = true;
@@ -57,6 +78,7 @@ public static class NormalizeMassPhase
         }
 
         ops.chunkLiquid[chunk] = hasLiquid;
+        ops.walkCount[chunk] = count;
         return created;
     }
 

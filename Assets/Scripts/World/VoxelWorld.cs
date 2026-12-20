@@ -12,16 +12,26 @@ public class VoxelWorld
     public readonly int sx, sy, sz;
     public readonly int ncx, ncy, ncz;
     public readonly int chunkCount;
+    public readonly ChunkMaterials materials;
 
     public readonly byte[] g;
+    // У жидкости mass — суммарное заполнение, g — преобладающий материал.
+    // Дополнительные данные нужны только чанкам, где есть смесь.
+    readonly LiquidMix[][] mixtures;
     public float[] mass;
     public float[] newMass;
     public readonly bool[] moved;
+
+    // [Правила] Байт состояния клетки (таймер, заряд или направление по материалу). 0 по умолчанию
+    public byte[] state, newState;
 
     // Признак изменения чанка для рендера (MeshDirty)
     public readonly bool[] chunkDirty;
     // Уровень симуляции: считать ли чанк в этом тике и сколько тиков он «пропустил»
     public readonly bool[] chunkActive;
+    // Участок Reduced доступен для связного потока даже между его тиками.
+    // Замороженное кольцо и выгруженные колонки сюда не входят.
+    public readonly bool[] chunkReduced;
     public readonly byte[] chunkMul;
     // Сон чанка: спит, счётчик тихих тиков, было ли изменение в текущем тике
     public readonly bool[] chunkSleep;
@@ -60,14 +70,19 @@ public class VoxelWorld
         ncy = (sy + ChunkMask) >> ChunkBits;
         ncz = (sz + ChunkMask) >> ChunkBits;
         chunkCount = ncx * ncy * ncz;
+        materials = new ChunkMaterials(chunkCount);
         int len = chunkCount << ChunkShift;
         g = new byte[len];
+        mixtures = new LiquidMix[chunkCount][];
         mass = new float[len];
         newMass = new float[len];
         moved = new bool[len];
+        state = new byte[len];      // [Правила]
+        newState = new byte[len];   // [Правила]
 
         chunkDirty = new bool[chunkCount];
         chunkActive = new bool[chunkCount];
+        chunkReduced = new bool[chunkCount];
         chunkMul = new byte[chunkCount];
         chunkSleep = new bool[chunkCount];
         chunkQuiet = new int[chunkCount];
@@ -111,6 +126,45 @@ public class VoxelWorld
     }
 
     public int Length { get { return g.Length; } }
+
+    internal bool HasMixturePage(int chunk) => mixtures[chunk] != null;
+
+    public bool IsMixed(int i)
+    {
+        var page = mixtures[i >> ChunkShift];
+        return page != null && page[i & (ChunkVolume - 1)].Count > 1;
+    }
+
+    public LiquidMix Mixture(int i)
+    {
+        var page = mixtures[i >> ChunkShift];
+        if (page != null)
+        {
+            var mix = page[i & (ChunkVolume - 1)];
+            if (mix.Count > 1) return mix;
+        }
+        return LiquidMix.Pure(g[i], mass[i]);
+    }
+
+    public void ClearMixture(int i)
+    {
+        var page = mixtures[i >> ChunkShift];
+        if (page != null) page[i & (ChunkVolume - 1)] = default;
+    }
+
+    public void SetMixture(int i, LiquidMix mix)
+    {
+        materials.AddMix(i, mix);
+        g[i] = mix.Dominant;
+        mass[i] = mix.Total;
+        if (mix.Count < 2) { ClearMixture(i); return; }
+        int ch = i >> ChunkShift;
+        // Два владельца могут одновременно вытеснять жидкость в разные клетки
+        // одного соседнего чанка. Опубликовать страницу можно только один раз.
+        if (mixtures[ch] == null)
+            System.Threading.Interlocked.CompareExchange(ref mixtures[ch], new LiquidMix[ChunkVolume], null);
+        mixtures[ch][i & (ChunkVolume - 1)] = mix;
+    }
 
     // Номер чанка в старших битах, локальный индекс (y, z, x по 5 бит) в младших 15
     public int Idx(int x, int y, int z)
@@ -222,6 +276,15 @@ public class VoxelWorld
         }
     }
 
+    // [Правила] Изменилось только состояние: чанк не должен заснуть, но перерисовывать его не нужно
+    public void TouchAwake(int i)
+    {
+        int c = i >> ChunkShift;
+        chunkEvent[c] = true;
+        chunkSleep[c] = false;
+        chunkQuiet[c] = 0;
+    }
+
     // Пометка клетки j, когда её обрабатывает чанк owner. Если идёт тик и j лежит в чужом чанке,
     // пометка запоминается в списке owner и применяется серийно; иначе - обычный MarkDirty
     public void MarkDirtyFrom(int owner, int j)
@@ -293,10 +356,14 @@ public class VoxelWorld
 
     public void Clear()
     {
+        materials.Clear();
+        Array.Clear(mixtures, 0, mixtures.Length);
         Array.Clear(g, 0, g.Length);
         Array.Clear(mass, 0, mass.Length);
         Array.Clear(newMass, 0, newMass.Length);
         Array.Clear(moved, 0, moved.Length);
+        Array.Clear(state, 0, state.Length);        // [Правила]
+        Array.Clear(newState, 0, newState.Length);  // [Правила]
         Array.Clear(pendFace, 0, pendFace.Length);
         Array.Clear(pendWake, 0, pendWake.Length);
         Array.Clear(xCnt, 0, xCnt.Length);
@@ -306,11 +373,16 @@ public class VoxelWorld
 
     public void ClearMoved() { Array.Clear(moved, 0, moved.Length); }
 
-    public void CopyMassToBuffer() { Array.Copy(mass, newMass, mass.Length); }
+    public void CopyMassToBuffer()
+    {
+        Array.Copy(mass, newMass, mass.Length);
+        Array.Copy(state, newState, state.Length);
+    }
 
     public void SwapMassBuffers()
     {
         var t = mass; mass = newMass; newMass = t;
+        var s = state; state = newState; newState = s;
     }
 
     // ---- Поток жидкости только по затронутым чанкам ----
@@ -339,23 +411,25 @@ public class VoxelWorld
         }
     }
 
-    // mass -> newMass для чанков набора
+    // [Правила] mass и state -> newMass и newState для чанков набора
     public void CopyMassForSet()
     {
         for (int k = 0; k < flowSetCount; k++)
         {
             int b = flowSet[k] << ChunkShift;
             Array.Copy(mass, b, newMass, b, ChunkVolume);
+            Array.Copy(state, b, newState, b, ChunkVolume);
         }
     }
 
-    // newMass -> mass для чанков набора (замена обмена буферов)
+    // [Правила] newMass и newState -> mass и state для чанков набора (замена обмена буферов)
     public void CommitMassForSet()
     {
         for (int k = 0; k < flowSetCount; k++)
         {
             int b = flowSet[k] << ChunkShift;
             Array.Copy(newMass, b, mass, b, ChunkVolume);
+            Array.Copy(newState, b, state, b, ChunkVolume);
         }
     }
 }
