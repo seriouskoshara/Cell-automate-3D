@@ -162,7 +162,13 @@ public class SimScheduler
 
                     int x = bx + lx, y = by + ly, z = bz + lz;
                     if (k == MatKind.Powder && PowderMovable(x, y, z, m)) return false;
-                    if (reg.hasRule[m] && HasReaction(x, y, z, m)) return false;
+                    if (!reg.hasRule[m] && !w.IsMixed(i)) continue;
+                    var parts = new ReactionMaterials(w, c.ops, i, m);
+                    for (int p = 0; p < parts.Count; p++)
+                    {
+                        if (!parts.TryGet(p, out byte id) || id >= n) continue;
+                        if (reg.lifeCh[id] > 0f || (reg.hasRule[id] && HasReaction(x, y, z, id))) return false;
+                    }
                 }
         return true;
     }
@@ -183,17 +189,17 @@ public class SimScheduler
     bool HasReaction(int x, int y, int z, byte m)
     {
         var reg = c.reg;
+        if (reg.tickRules[m] != null) return true;
         int n = reg.n;
         for (int d = 0; d < 6; d++)
         {
             int nx = x + Dirs.NX[d], ny = y + Dirs.NY[d], nz = z + Dirs.NZ[d];
             if (!w.In(nx, ny, nz)) continue;
-            byte o = w.g[w.Idx(nx, ny, nz)];
-            if (o >= n) continue;
-            var list = reg.table[m * n + o];
-            if (list == null) continue;
-            for (int k = 0; k < list.Count; k++)
-                if (list[k].chance > 0f) return true;
+            int j = w.Idx(nx, ny, nz);
+            if (!w.chunkLoaded[j >> VoxelWorld.ChunkShift]) continue;
+            var others = new ReactionMaterials(w, c.ops, j, w.g[j]);
+            for (int p = 0; p < others.Count; p++)
+                if (others.TryGet(p, out byte o) && o < n && reg.contacts[m * n + o] != null) return true;
         }
         return false;
     }

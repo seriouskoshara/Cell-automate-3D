@@ -49,11 +49,18 @@ public class AllTests : MonoBehaviour
     [ContextMenu("Run All Tests")]
     public void RunAll()
     {
-        if (library == null)
-        {
-            var wc = FindFirstObjectByType<WorldController>();
-            if (wc != null) library = wc.library;
-        }
+        var wc = FindAnyObjectByType<WorldController>();
+        if (wc != null) wc.JoinSimulation();
+        if (library == null && wc != null) library = wc.library;
+        // Тестовые миры не должны отправлять потерю опоры в живую сцену.
+        bool support = SupportEvents.Enabled;
+        SupportEvents.Enabled = false;
+        try { RunSuite(); }
+        finally { SupportEvents.Enabled = support; }
+    }
+
+    void RunSuite()
+    {
         library = MaterialRegistry.Prepare(library);
         reg = new MaterialRegistry();
         reg.Build(library, stepsPerSecond);
@@ -79,6 +86,16 @@ public class AllTests : MonoBehaviour
             + " | " + (Application.isEditor ? "редактор" : "сборка") + " #####");
         sb.AppendLine();
         sb.Append(captured.ToString());
+        sb.AppendLine();
+        sb.AppendLine("=== Состояние и карточки реакций ===");
+        try { LiquidStateTests.Run(); sb.AppendLine("PASS Слияние, грани и выгрузка состояния жидкости"); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { LiquidMixTests.Run(); sb.AppendLine("PASS Смеси: масса, общий уровень, состав, вытеснение и параллельный поток"); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { PowderDisplacementTests.Run(); sb.AppendLine("PASS Вытеснение порошка по периметру тела и закрытые выходы"); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { ReactionTests.Run(); sb.AppendLine("PASS Карточки, горение, масса, Spawn, Explode и побитное совпадение потоков"); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
         sb.AppendLine();
         sb.AppendLine("=== Контрольные значения (T06 по условию) ===");
         GoldenTests.Run(sb, captured.ToString());

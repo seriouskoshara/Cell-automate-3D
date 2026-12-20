@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -36,7 +37,9 @@ public class FreeParticles
     readonly byte[] dmgMat;
 
     float[] px, py, pz, vx, vy, vz, pm, page;
-    byte[] pmat, pbounce;
+    byte[] pmat, pbounce, pstate;
+    // Для чистой жидкости достаточно pmat и pm. Ключ смеси — текущий слот пула.
+    readonly Dictionary<int, LiquidMix> mixtures = new Dictionary<int, LiquidMix>();
 
     Mesh mesh;
     readonly Material[] mats = new Material[3];
@@ -51,7 +54,7 @@ public class FreeParticles
         px = new float[cap]; py = new float[cap]; pz = new float[cap];
         vx = new float[cap]; vy = new float[cap]; vz = new float[cap];
         pm = new float[cap]; page = new float[cap];
-        pmat = new byte[cap]; pbounce = new byte[cap];
+        pmat = new byte[cap]; pbounce = new byte[cap]; pstate = new byte[cap];
 
         dmg = new byte[w.Length];
         dmgMat = new byte[w.Length];
@@ -93,6 +96,7 @@ public class FreeParticles
     public void Clear()
     {
         count = 0;
+        mixtures.Clear();
     }
 
     public void ResetStats()
@@ -121,41 +125,55 @@ public class FreeParticles
         return id != 0 && id < reg.n && reg.kind[id] == MatKind.Liquid;
     }
 
-    int Add(float x, float y, float z, float ux, float uy, float uz, byte m, float mass)
-    {
-        if (count >= cap) return -1;
-        int k = count++;
-        px[k] = x; py[k] = y; pz[k] = z;
-        vx[k] = ux; vy[k] = uy; vz[k] = uz;
-        pmat[k] = m; pm[k] = mass;
-        page[k] = 0f; pbounce[k] = 0;
-        return k;
-    }
-
-    // [опоры] Превратить клетку i в частицу со скоростью v (обрушение). true - клетка стала частицей и очищена
-    public bool Emit(int i, Vector3 v)
+    // Только данные пула. В серийной фазе реакций вызывающий код сам очищает
+    // источник через CellOperations; никакие Unity-объекты здесь не нужны.
+    internal bool TryAddFragment(int i, Vector3 v)
     {
         if (count >= cap) return false;
         byte m = w.g[i];
         if (m == 0 || m >= reg.n) return false;
         int x, y, z;
         w.Coords(i, out x, out y, out z);
-        float mass = ops.Carries(m) ? w.mass[i] : 0f;
-        Add(x + 0.5f, y + 0.5f, z + 0.5f, v.x, v.y, v.z, m, mass);
+        int k = count++;
+        px[k] = x + 0.5f; py[k] = y + 0.5f; pz[k] = z + 0.5f;
+        vx[k] = v.x; vy[k] = v.y; vz[k] = v.z;
+        pmat[k] = m; pm[k] = w.mass[i]; pstate[k] = w.state[i];
+        page[k] = 0f; pbounce[k] = 0;
+        if (w.IsMixed(i)) mixtures[k] = w.Mixture(i);
+        return true;
+    }
+
+    public bool Emit(int i, Vector3 v)
+    {
+        if (!TryAddFragment(i, v)) return false;
+        ClearSource(i);
+        return true;
+    }
+
+    // Масса перешла в частицу, поэтому не списываем её как уничтоженную.
+    void ClearSource(int i)
+    {
+        w.ClearMixture(i);
+        w.state[i] = 0;
         w.g[i] = 0;
         w.mass[i] = 0f;
         w.MarkDirty(i);
-        return true;
     }
 
     void Remove(int k)
     {
         int last = count - 1;
+        mixtures.Remove(k);
         if (k != last)
         {
+            if (mixtures.TryGetValue(last, out var mix))
+            {
+                mixtures[k] = mix;
+                mixtures.Remove(last);
+            }
             px[k] = px[last]; py[k] = py[last]; pz[k] = pz[last];
             vx[k] = vx[last]; vy[k] = vy[last]; vz[k] = vz[last];
-            pm[k] = pm[last]; pmat[k] = pmat[last];
+            pm[k] = pm[last]; pmat[k] = pmat[last]; pstate[k] = pstate[last];
             page[k] = page[last]; pbounce[k] = pbounce[last];
         }
         count = last;
@@ -262,7 +280,7 @@ public class FreeParticles
                         v.x += UnityEngine.Random.Range(-1f, 1f) * power * 0.08f;
                         v.y += UnityEngine.Random.Range(0f, 1f) * power * 0.08f;
                         v.z += UnityEngine.Random.Range(-1f, 1f) * power * 0.08f;
-                        Add(x + 0.5f, y + 0.5f, z + 0.5f, v.x, v.y, v.z, m, mass);
+                        if (!TryAddFragment(i, v)) continue;
                         made++;
                     }
                     else if (mass > 0f)
@@ -270,9 +288,7 @@ public class FreeParticles
                         continue; // клетка с массой, не ставшая частицей, остаётся
                     }
 
-                    w.g[i] = 0;
-                    w.mass[i] = 0f;
-                    w.MarkDirty(i);
+                    ClearSource(i);
                 }
             }
         }
@@ -338,7 +354,8 @@ public class FreeParticles
             return false;
         }
 
-        byte g = w.g[w.Idx(cx, cy, cz)];
+        int hit = w.Idx(cx, cy, cz);
+        byte g = w.g[hit];
 
         // [тела] Воксель тела твёрдый для частицы
         if (Passable(g) && !BodyManager.IsBodyCell(cx, cy, cz))
@@ -350,7 +367,7 @@ public class FreeParticles
         // Жидкость поглощает частицу
         if (IsLiquidId(g))
         {
-            LandCurrent(k);
+            LandCurrent(k, hit);
             return true;
         }
 
@@ -381,37 +398,57 @@ public class FreeParticles
         return false;
     }
 
-    void LandCurrent(int k)
+    void LandCurrent(int k, int hit = -1)
     {
+        bool liquid = IsLiquidId(pmat[k]);
+        LiquidMix mix = default;
+        if (liquid)
+        {
+            if (!mixtures.TryGetValue(k, out mix)) mix = LiquidMix.Pure(pmat[k], pm[k]);
+            // При ударе координаты частицы ещё в предыдущей (обычно пустой) клетке.
+            if (hit >= 0 && ops.TryDeposit(hit, mix, pstate[k], w.ChunkOf(hit)))
+            {
+                landedCount++;
+                return;
+            }
+        }
+
         int x = Mathf.Clamp(Mathf.FloorToInt(px[k]), 0, w.sx - 1);
         int y = Mathf.Clamp(Mathf.FloorToInt(py[k]), 0, w.sy - 1);
         int z = Mathf.Clamp(Mathf.FloorToInt(pz[k]), 0, w.sz - 1);
-        PlaceNear(pmat[k], pm[k], x, y, z);
+        int i = FindLanding(x, y, z, liquid, mix);
+        if (i < 0 || (liquid && !ops.TryDeposit(i, mix, pstate[k], w.ChunkOf(i))))
+        {
+            lostMass += pm[k];
+            lostCount++;
+            return;
+        }
+        if (!liquid)
+        {
+            if (w.mass[i] > 0) ops.Clear(i);
+            ops.Create(i, pmat[k], pm[k]);
+            w.state[i] = pstate[k];
+            if (ops.Carries(pmat[k])) w.mass[i] = pm[k];
+        }
+        landedCount++;
     }
 
-    // Посадка: своя клетка, иначе ближайшая свободная в радиусе landRadius
-    void PlaceNear(byte m, float ms, int x, int y, int z)
+    bool CanLand(int i, bool liquid, LiquidMix mix)
     {
-        bool liquid = reg.kind[m] == MatKind.Liquid;
+        if (!w.chunkLoaded[w.ChunkOf(i)]) return false;
+        byte g = w.g[i];
+        if (!liquid) return Passable(g);
+        return g == 0 || (IsLiquidId(g) && w.Mixture(i).CanCombine(mix));
+    }
 
+    // Посадка: своя клетка, иначе ближайшая совместимая в радиусе landRadius.
+    int FindLanding(int x, int y, int z, bool liquid, LiquidMix mix)
+    {
         int i0 = w.Idx(x, y, z);
-        byte g0 = w.g[i0];
-        if (liquid && g0 == m)
-        {
-            w.mass[i0] += ms;
-            w.MarkDirty(i0);
-            landedCount++;
-            return;
-        }
-        if (Passable(g0))
-        {
-            Place(i0, m, ms, liquid);
-            return;
-        }
+        if (CanLand(i0, liquid, mix)) return i0;
 
         int bi = -1;
         float bd = float.MaxValue;
-        bool bMerge = false;
         int R = landRadius;
         for (int dz = -R; dz <= R; dz++)
             for (int dy = -R; dy <= R; dy++)
@@ -422,31 +459,9 @@ public class FreeParticles
                     float dd = dx * dx + dy * dy * 1.5f + dz * dz;
                     if (dd >= bd) continue;
                     int i = w.Idx(xx, yy, zz);
-                    byte g = w.g[i];
-                    if (liquid && g == m) { bi = i; bd = dd; bMerge = true; }
-                    else if (Passable(g)) { bi = i; bd = dd; bMerge = false; }
+                    if (CanLand(i, liquid, mix)) { bi = i; bd = dd; }
                 }
-
-        if (bi < 0)
-        {
-            lostMass += ms;
-            lostCount++;
-            return;
-        }
-        if (bMerge)
-        {
-            w.mass[bi] += ms;
-            w.MarkDirty(bi);
-            landedCount++;
-        }
-        else Place(bi, m, ms, liquid);
-    }
-
-    void Place(int i, byte m, float ms, bool liquid)
-    {
-        ops.Create(i, m, ms);
-        if (!liquid && ops.Carries(m)) w.mass[i] = ms;
-        landedCount++;
+        return bi;
     }
 
     // ---- Отрисовка (инстансинг, три материала по типу вещества) ----

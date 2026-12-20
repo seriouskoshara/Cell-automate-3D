@@ -34,6 +34,8 @@ public partial class BodyManager : MonoBehaviour
     public float haloMargin = 0.75f;
     public int maxHaloBoxes = 2000;
     public int maxHaloCells = 200000;
+    [Tooltip("Сыпучее (песок) попадает в гало как твёрдая стена. Выключено: тела не отскакивают от песка и вытесняют его")]
+    public bool sandCollides = false;
 
     [Header("Прочее")]
     public int maxBodies = 64;
@@ -51,6 +53,7 @@ public partial class BodyManager : MonoBehaviour
 
         // Воксели тела: сетка nx*ny*nz (ID материала, 0 - пусто) и масса воды у клеток, которые её несут
         public byte[] vox;
+        public byte[] cellState;
         public float[] vm;
         public int nx, ny, nz;
 
@@ -295,7 +298,7 @@ public partial class BodyManager : MonoBehaviour
     // Создать тело из набора вокселей: vox[(y*nz+z)*nx+x] - ID материала (0 - пусто), vm - масса воды у клеток.
     // pos, rot - положение и поворот центра габаритов; vel, ang - линейная и угловая скорость
     Body CreateBody(byte[] vox, float[] vm, int nx, int ny, int nz,
-                    Vector3 pos, Quaternion rot, Vector3 vel, Vector3 ang)
+                    Vector3 pos, Quaternion rot, Vector3 vel, Vector3 ang, byte[] cellState = null)
     {
         float vs = wc.voxelSize;
         int total = nx * ny * nz;
@@ -311,6 +314,7 @@ public partial class BodyManager : MonoBehaviour
         var b = new Body();
         b.vs = vs;
         b.vox = vox;
+        b.cellState = cellState ?? new byte[total];
         b.vm = vm;
         b.nx = nx; b.ny = ny; b.nz = nz;
         b.radius = 0.5f * Mathf.Sqrt(nx * nx + ny * ny + nz * nz) * vs;
@@ -426,6 +430,7 @@ public partial class BodyManager : MonoBehaviour
         int bx = maxx - minx + 1, by = maxy - miny + 1, bz = maxz - minz + 1;
         var vox = new byte[bx * by * bz];
         var vm = new float[bx * by * bz];
+        var states = new byte[vox.Length];
         for (int q = 0; q < cells.Count; q++)
         {
             int i = cells[q];
@@ -434,6 +439,7 @@ public partial class BodyManager : MonoBehaviour
             int vi = ((y - miny) * bz + (z - minz)) * bx + (x - minx);
             vox[vi] = w.g[i];
             vm[vi] = w.mass[i];
+            states[vi] = w.state[i];
         }
 
         float vs = wc.voxelSize;
@@ -441,7 +447,7 @@ public partial class BodyManager : MonoBehaviour
                                      (miny + maxy + 1) * 0.5f * vs,
                                      (minz + maxz + 1) * 0.5f * vs);
 
-        var body = CreateBody(vox, vm, bx, by, bz, center, Quaternion.identity, Vector3.zero, Vector3.zero);
+        var body = CreateBody(vox, vm, bx, by, bz, center, Quaternion.identity, Vector3.zero, Vector3.zero, states);
         if (body == null) return false;
 
         for (int q = 0; q < cells.Count; q++)
@@ -449,7 +455,9 @@ public partial class BodyManager : MonoBehaviour
             int i = cells[q];
             w.g[i] = 0;
             w.mass[i] = 0f;
+            w.state[i] = 0;
             w.MarkDirty(i);
+            SupportEvents.Lost(i);   // соседи вырезанного куска проверяются на опору
         }
         return true;
     }
@@ -551,6 +559,7 @@ public partial class BodyManager : MonoBehaviour
             int bx = mxx - mnx + 1, by = mxy - mny + 1, bz = mxz - mnz + 1;
             var sub = new byte[bx * by * bz];
             var subm = new float[bx * by * bz];
+            var subState = new byte[sub.Length];
             for (int k = 0; k < q.Count; k++)
             {
                 int i = q[k];
@@ -561,6 +570,7 @@ public partial class BodyManager : MonoBehaviour
                 int si = ((y - mny) * bz + (z - mnz)) * bx + (x - mnx);
                 sub[si] = b.vox[i];
                 subm[si] = b.vm[i];
+                subState[si] = b.cellState[i];
             }
 
             Vector3 localCenter = new Vector3(
@@ -569,7 +579,7 @@ public partial class BodyManager : MonoBehaviour
                 ((mnz + mxz + 1) * 0.5f - nz * 0.5f) * vs);
             Vector3 worldCenter = tr.TransformPoint(localCenter);
             CreateBody(sub, subm, bx, by, bz, worldCenter, tr.rotation,
-                       b.rb.GetPointVelocity(worldCenter), b.rb.angularVelocity);
+                       b.rb.GetPointVelocity(worldCenter), b.rb.angularVelocity, subState);
         }
 
         Destroy(b.go);
@@ -631,6 +641,7 @@ public partial class BodyManager : MonoBehaviour
                 }
                 w.g[i] = st[e].mat;
                 w.mass[i] = st[e].mass;
+                w.state[i] = b.cellState[st[e].vi];
                 st[e].state = 1;
                 b.last[k] = i;
                 cnt++;
@@ -653,6 +664,9 @@ public partial class BodyManager : MonoBehaviour
             int i = st[e].cell;
             if (w.g[i] == st[e].mat)
             {
+                st[e].body.cellState[st[e].vi] = w.state[i];
+                st[e].body.vm[st[e].vi] = w.mass[i];
+                w.state[i] = 0;
                 w.g[i] = 0;
                 w.mass[i] = 0f;
             }
@@ -717,7 +731,7 @@ public partial class BodyManager : MonoBehaviour
 
     void HandleInput()
     {
-        if (GUIUtility.keyboardControl != 0) return;
+        if (GUIUtility.keyboardControl != 0 || wc.EditingRules) return;
         bool keyB = false, keyV = false, keyC = false, clearKey = false;
         Vector2 mpos = Vector2.zero;
 #if ENABLE_INPUT_SYSTEM
@@ -815,7 +829,8 @@ public partial class BodyManager : MonoBehaviour
                 for (int z = 0; z < nz; z++)
                     for (int x = 0; x < nx; x++)
                     {
-                        bool f = collidable[g[w.Idx(x0 + x, y0 + y, z0 + z)]];
+                        byte cid = g[w.Idx(x0 + x, y0 + y, z0 + z)];
+                        bool f = isSol[cid] || (sandCollides && isPow[cid]);
                         fillBuf[(y * nz + z) * nx + x] = f;
                         if (f) any = true;
                     }

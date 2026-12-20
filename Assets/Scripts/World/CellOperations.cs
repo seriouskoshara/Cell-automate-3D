@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 public class CellOperations
 {
@@ -19,6 +20,8 @@ public class CellOperations
 
     // Чанк содержит жидкость (пересчитывается в NormalizeMass, дополняется при создании и переносе)
     public readonly bool[] chunkLiquid;
+    // Состав чанка на шаге потока: 0 — нет, 1..254 — один ID, 255 — несколько.
+    internal readonly byte[] flowMaterial;
 
     // Накопленная масса потока по чанку с последнего события (затухает в NormalizeMass)
     public readonly float[] flowAcc;
@@ -27,18 +30,19 @@ public class CellOperations
     // liqFace - чанк-сосед по грани получил жидкость; flowOut/flowJ - масса потока через грань
     // и последняя клетка приёмника, из которой берутся пометки при срабатывании события
     readonly uint[] liqFace;
+    readonly System.Collections.Generic.List<int>[] liquidBeyondFace;
     readonly float[] flowOut;
     readonly int[] flowJ;
 
-    // Заявки на материал для пустых клеток своего чанка (применяются в ApplyFlow)
+    // Изменённые ID и составы публикуются только после обработки всех граней.
     public readonly byte[] claim;
+    readonly LiquidMix[][] pendingMix;
     readonly int[][] claimList;
     readonly int[] claimCnt;
 
     // Буферы граней: масса, перетекающая из клетки на грани чанка в клетку соседнего чанка.
     // Индекс слота: (чанк * 6 + грань) * FS + k. Пишет только чанк-источник
     readonly float[] faceAmt;
-    readonly byte[] faceMat;
     readonly int[] faceList;
     readonly int[] faceCnt;
 
@@ -52,7 +56,14 @@ public class CellOperations
 
     // [Э9] Запас сверх нормы, который клетка воды принимает при вытеснении жидкости твёрдым телом или песком
     public float evictOverfill = 0.25f;
+    // Политика слияния состояния по ID материала. По умолчанию среднее по массе
+    public readonly StateMerge[] mergeOf = new StateMerge[256];
 
+    // Учёт уничтоженной массы в счётчик чанка (для правил)
+    public void AddDestroyed(int chunk, float amount)
+    {
+        cDestroyedMass[chunk] += amount;
+    }
     public float removedMass
     {
         get { return SumF(cRemovedMass); }
@@ -95,15 +106,17 @@ public class CellOperations
         w = world;
         int cc = w.chunkCount;
         chunkLiquid = new bool[cc];
+        flowMaterial = new byte[cc];
         flowAcc = new float[cc];
         liqFace = new uint[cc];
+        liquidBeyondFace = new System.Collections.Generic.List<int>[cc];
         flowOut = new float[cc * 6];
         flowJ = new int[cc * 6];
         claim = new byte[w.Length];
+        pendingMix = new LiquidMix[cc][];
         claimList = new int[cc][];
         claimCnt = new int[cc];
         faceAmt = new float[cc * 6 * FS];
-        faceMat = new byte[cc * 6 * FS];
         faceList = new int[cc * 6 * FS];
         faceCnt = new int[cc];
         cRemovedMass = new float[cc];
@@ -122,7 +135,8 @@ public class CellOperations
         for (int m = 1; m < n && m < 256; m++)
         {
             liq[m] = kind[m] == MatKind.Liquid;
-            car[m] = kind[m] == MatKind.Solid || kind[m] == MatKind.Gas;
+            // Включая связанную воду в мокром песке/грязи.
+            car[m] = !liq[m] && kind[m] != MatKind.Empty;
         }
         for (int c = 0; c < chunkLiquid.Length; c++) chunkLiquid[c] = true;
     }
@@ -133,6 +147,12 @@ public class CellOperations
     public bool Carries(byte m) { return car[m]; }
 
     bool Holds(byte m) { return liq[m] || car[m]; }
+
+    // Твёрдый ли материал m (для событий опор)
+    bool IsSolidMat(byte m)
+    {
+        return m != 0 && m < n && kind[m] == MatKind.Solid;
+    }
 
     public void ResetCounters()
     {
@@ -151,6 +171,9 @@ public class CellOperations
         {
             int f = w.FaceOf(owner, target);
             if (f >= 0) { liqFace[owner] |= 1u << f; return; }
+            // Сосед участника Y может находиться за ребром чанка-владельца.
+            (liquidBeyondFace[owner] ??= new System.Collections.Generic.List<int>()).Add(target);
+            return;
         }
         chunkLiquid[target] = true;
     }
@@ -166,6 +189,12 @@ public class CellOperations
         int cc = w.chunkCount;
         for (int ci = 0; ci < cc; ci++)
         {
+            var extra = liquidBeyondFace[ci];
+            if (extra != null)
+            {
+                foreach (int target in extra) chunkLiquid[target] = true;
+                extra.Clear();
+            }
             uint lf = liqFace[ci];
             if (lf != 0)
             {
@@ -209,37 +238,88 @@ public class CellOperations
         claimCnt[ch] = cnt + 1;
     }
 
-    // Перенос внутри одного чанка (i и j в одном чанке). Материал пустой клетки-приёмника
-    // записывается как заявка и попадает в g в ApplyFlow
-    public void TransferLocal(int i, int j, byte m, float f)
+    LiquidMix Buffered(int i)
     {
-        w.newMass[i] -= f;
-        w.newMass[j] += f;
+        if (w.newMass[i] <= 0) return default;
+        if (claim[i] == 0) return w.IsMixed(i) ? w.Mixture(i) : LiquidMix.Pure(w.g[i], w.newMass[i]);
+        var page = pendingMix[i >> VoxelWorld.ChunkShift];
+        if (page != null && page[i & (VoxelWorld.ChunkVolume - 1)].Count > 1)
+            return page[i & (VoxelWorld.ChunkVolume - 1)];
+        return LiquidMix.Pure(claim[i], w.newMass[i]);
+    }
 
+    void Buffer(int i, LiquidMix mix)
+    {
+        int ch = i >> VoxelWorld.ChunkShift;
+        if (claim[i] == 0) PushClaim(ch, i);
+        // Пустой источник остаётся в списке до прохода RemoveEmpty.
+        claim[i] = mix.Count == 0 ? w.g[i] : mix.Dominant;
+        w.newMass[i] = mix.Total;
+        if (mix.Count > 1 && pendingMix[ch] == null)
+            pendingMix[ch] = new LiquidMix[VoxelWorld.ChunkVolume];
+        if (pendingMix[ch] != null)
+            pendingMix[ch][i & (VoxelWorld.ChunkVolume - 1)] = mix.Count > 1 ? mix : default;
+    }
+
+    // Отдаётся исходный состав, а не то, что уже успело прийти в эту клетку.
+    // При отказе приёмника (пятый компонент) списания нет.
+    bool MoveBuffered(int i, int j, float f)
+    {
+        byte m = w.g[i];
+        float before = w.newMass[j];
+        if (claim[i] == 0 && !w.IsMixed(i) && !w.IsMixed(j) &&
+            (claim[j] != 0 ? claim[j] == m && pendingMix[j >> VoxelWorld.ChunkShift] == null
+                           : w.g[j] == 0 || w.g[j] == m))
+        {
+            w.newMass[i] -= f;
+            w.newMass[j] += f;
+            if (w.g[j] == 0 && claim[j] == 0)
+            {
+                claim[j] = m;
+                PushClaim(j >> VoxelWorld.ChunkShift, j);
+                w.MarkDirty(j);
+            }
+        }
+        else
+        {
+            var src = Buffered(i);
+            var dst = Buffered(j);
+            var part = w.Mixture(i).Scaled(f / w.mass[i]);
+            LiquidMix moved = default;
+            for (int k = 0; k < part.Count; k++)
+            {
+                byte id = part.Id(k);
+                moved.Add(id, src.Remove(id, part.Volume(k)));
+            }
+            if (moved.Count == 0 || !dst.TryCombine(moved)) return false;
+            f = moved.Total;
+            Buffer(i, src);
+            Buffer(j, dst);
+            if (before == 0) w.MarkDirty(j);
+        }
+        w.newState[j] = StateUtil.Merge(mergeOf[m], w.newState[j], before, w.state[i], f);
+        return true;
+    }
+
+    public bool TransferLocal(int i, int j, float f)
+    {
+        if (!MoveBuffered(i, j, f)) return false;
         int ci = i >> VoxelWorld.ChunkShift;
         chunkLiquid[ci] = true;
-
-        if (w.g[j] == 0 && claim[j] == 0)
-        {
-            claim[j] = m;
-            PushClaim(ci, j);
-            w.MarkDirty(j);
-        }
-
         flowAcc[ci] += f;
         if (flowAcc[ci] >= EventEps)
         {
             flowAcc[ci] = 0f;
             w.MarkDirty(i);
         }
+        return true;
     }
 
-    // Перенос через грань: масса списывается у i и кладётся в буфер грани чанка-источника ci.
+    // Грань однозначно задаёт источник. Состав и состояние читаются из снимка
+    // при ApplyFlow, списание и приём атомарны даже при встрече пяти потоков.
     // face: 0 -x, 1 +x, 2 -z, 3 +z, 4 -y, 5 +y; k - позиция клетки на грани; j - клетка-приёмник
-    public void TransferOut(int i, int ci, int face, int k, int j, byte m, float f)
+    public void TransferOut(int i, int ci, int face, int k, int j, float f)
     {
-        w.newMass[i] -= f;
-
         int fo = ci * 6 + face;
         int idx = fo * FS + k;
         if (faceAmt[idx] == 0f)
@@ -248,7 +328,6 @@ public class CellOperations
             faceCnt[ci]++;
         }
         faceAmt[idx] += f;
-        faceMat[idx] = m;
 
         MarkLiquid(ci, j >> VoxelWorld.ChunkShift);
 
@@ -285,29 +364,12 @@ public class CellOperations
     }
 
     // Применить заявки и буферы граней (серийно, фиксированный порядок: по номеру чанка и грани).
-    // Если пустую клетку заняло другое вещество, масса возвращается в клетку-источник
     public void ApplyFlow()
     {
         bool prev = w.deferEvents;
         w.deferEvents = false;
 
         int cc = w.chunkCount;
-        var g = w.g;
-        var newMass = w.newMass;
-
-        for (int ch = 0; ch < cc; ch++)
-        {
-            int cnt = claimCnt[ch];
-            if (cnt == 0) continue;
-            int[] l = claimList[ch];
-            for (int t = 0; t < cnt; t++)
-            {
-                int j = l[t];
-                g[j] = claim[j];
-                claim[j] = 0;
-            }
-            claimCnt[ch] = 0;
-        }
 
         for (int a = 0; a < cc; a++)
         {
@@ -321,30 +383,40 @@ public class CellOperations
                 int k = code & (FS - 1);
                 int idx = (a * 6 + face) * FS + k;
                 float amt = faceAmt[idx];
-                byte m = faceMat[idx];
                 faceAmt[idx] = 0f;
 
                 int b = w.Neighbor(a, face);
                 int j, src;
                 FaceCells(face, k, a, b, out j, out src);
 
-                byte tg = g[j];
-                if (tg == m)
+                MoveBuffered(src, j, amt);
+            }
+            faceCnt[a] = 0;
+        }
+
+        for (int ch = 0; ch < cc; ch++)
+        {
+            var page = pendingMix[ch];
+            for (int t = 0; t < claimCnt[ch]; t++)
+            {
+                int i = claimList[ch][t];
+                int local = i & (VoxelWorld.ChunkVolume - 1);
+                if (flowMaterial[ch] == 0) flowMaterial[ch] = claim[i];
+                if (flowMaterial[ch] != claim[i]) flowMaterial[ch] = byte.MaxValue;
+                if (page != null && page[local].Count > 1)
                 {
-                    newMass[j] += amt;
-                }
-                else if (tg == 0)
-                {
-                    g[j] = m;
-                    newMass[j] += amt;
-                    w.MarkDirty(j);
+                    flowMaterial[ch] = byte.MaxValue;
+                    w.SetMixture(i, page[local]);
+                    page[local] = default;
                 }
                 else
                 {
-                    newMass[src] += amt;
+                    w.ClearMixture(i);
+                    w.g[i] = claim[i];
                 }
+                claim[i] = 0;
             }
-            faceCnt[a] = 0;
+            claimCnt[ch] = 0;
         }
 
         w.deferEvents = prev;
@@ -353,8 +425,10 @@ public class CellOperations
     // Создать: материал + явная масса для жидкости
     public void Create(int i, byte m, float liquidMass = 1f)
     {
+        w.ClearMixture(i);
         w.g[i] = m;
         w.mass[i] = liq[m] ? liquidMass : 0f;
+        w.state[i] = 0;
         if (liq[m]) chunkLiquid[i >> VoxelWorld.ChunkShift] = true;
         w.MarkDirty(i);
     }
@@ -368,9 +442,13 @@ public class CellOperations
     // То же, когда клетку обрабатывает чанк owner (пометка и счётчик идут в owner)
     public void Clear(int i, int owner)
     {
+        if (IsSolidMat(w.g[i])) SupportEvents.Lost(i);
         if (w.mass[i] > 0f && Holds(w.g[i])) cDestroyedMass[owner] += w.mass[i];
+        w.ClearMixture(i);
         w.g[i] = 0;
         w.mass[i] = 0f;
+        w.state[i] = 0;
+        w.newState[i] = 0;
         w.MarkDirtyFrom(owner, i);
     }
 
@@ -389,6 +467,9 @@ public class CellOperations
         int ch = i >> VoxelWorld.ChunkShift;
         byte old = w.g[i];
         float carried = Holds(old) ? w.mass[i] : 0f;
+        w.ClearMixture(i);
+
+        if (IsSolidMat(old) && !IsSolidMat(m)) SupportEvents.Lost(i);
 
         if (liq[m])
         {
@@ -405,15 +486,67 @@ public class CellOperations
             if (carried > 0f) cDestroyedMass[owner] += carried;
             w.mass[i] = 0f;
         }
+        w.state[i] = 0;
         w.g[i] = m;
+        w.MarkDirtyFrom(owner, i);
+    }
+
+    // Распад по времени жизни не должен превращать заодно все примеси.
+    // Для нежидкого результата сначала находим место остатку.
+    public bool DecayPart(int i, byte id, byte result)
+    {
+        var rest = w.Mixture(i);
+        float amount = rest.Remove(id, rest.Amount(id));
+        if (amount <= 0 || id == result) return false;
+        int owner = i >> VoxelWorld.ChunkShift;
+        if (result == 0 || liq[result])
+        {
+            if (result == 0) cDestroyedMass[owner] += amount;
+            else if (!rest.Add(result, amount)) return false;
+            w.SetMixture(i, rest);
+            w.MarkDirty(i);
+            return true;
+        }
+        w.Coords(i, out int x, out int y, out int z);
+        for (int d = 0; d < 6; d++)
+        {
+            int nx = x + EX[d], ny = y + EY[d], nz = z + EZ[d];
+            if (!w.In(nx, ny, nz)) continue;
+            int j = w.Idx(nx, ny, nz);
+            if (!TryDeposit(j, rest, w.state[i], owner)) continue;
+            TransformExact(i, result, owner, amount);
+            return true;
+        }
+        return false;
+    }
+
+    // Для карточек масса уже рассчитана явно. Не создавать промежуточную единицу
+    // жидкости, которую потом пришлось бы списать обратно при Move/Create.
+    public void TransformExact(int i, byte m, int owner, float mass)
+    {
+        if (m == 0) { Clear(i, owner); return; }
+        w.ClearMixture(i);
+        if (IsSolidMat(w.g[i]) && !IsSolidMat(m)) SupportEvents.Lost(i);
+        w.g[i] = m;
+        w.mass[i] = mass;
+        w.state[i] = 0;
+        if (liq[m]) MarkLiquid(owner, i >> VoxelWorld.ChunkShift);
         w.MarkDirtyFrom(owner, i);
     }
 
     // Обменять: материал вместе с его массой
     public void Swap(int i, int j)
     {
+        bool mi = w.IsMixed(i), mj = w.IsMixed(j);
+        var left = mi ? w.Mixture(i) : default;
+        var right = mj ? w.Mixture(j) : default;
         byte t = w.g[i]; w.g[i] = w.g[j]; w.g[j] = t;
         float mm = w.mass[i]; w.mass[i] = w.mass[j]; w.mass[j] = mm;
+        if (mi) w.ClearMixture(i);
+        if (mj) w.ClearMixture(j);
+        if (mi) w.SetMixture(j, left);
+        if (mj) w.SetMixture(i, right);
+        byte st = w.state[i]; w.state[i] = w.state[j]; w.state[j] = st;
         w.moved[i] = true; w.moved[j] = true;
         int ci = i >> VoxelWorld.ChunkShift;
         int cj = j >> VoxelWorld.ChunkShift;
@@ -428,31 +561,39 @@ public class CellOperations
     static readonly int[] EY = { 0, 0, 0, 0, -1, 1 };
     static readonly int[] EZ = { 0, 0, 1, -1, 0, 0 };
 
-    // Может ли клетка j принять жидкость m и сколько
-    bool EvictTarget(int j, byte m, out float cap)
+    bool EvictTarget(int j, LiquidMix mix, out float cap)
     {
         cap = 0f;
         if (!w.chunkLoaded[j >> VoxelWorld.ChunkShift]) return false;
         byte t = w.g[j];
         if (t == 0) { cap = 1f; return true; }
-        if (t == m) { cap = 1f + evictOverfill - w.mass[j]; return true; }
+        if (liq[t] && w.Mixture(j).CanCombine(mix))
+        {
+            cap = 1f + evictOverfill - w.mass[j];
+            return true;
+        }
         return false;
     }
 
-    void Deposit(int j, byte m, float a, int owner)
+    public bool TryDeposit(int j, LiquidMix mix, byte state, int owner)
     {
-        if (w.g[j] == 0) { w.g[j] = m; w.mass[j] = a; }
-        else w.mass[j] += a;
+        if (mix.Count == 0 || !EvictTarget(j, mix, out _)) return false;
+        var combined = w.Mixture(j);
+        if (!combined.TryCombine(mix)) return false;
+        w.state[j] = StateUtil.Merge(mergeOf[combined.Dominant], w.state[j], w.mass[j], state, mix.Total);
+        w.SetMixture(j, combined);
         MarkLiquid(owner, j >> VoxelWorld.ChunkShift);
         w.MarkDirtyFrom(owner, j);
+        return true;
     }
 
-    // Раздать массу amt жидкости m от клетки src её соседям (клетку src не трогает).
+    // Раздать состав клетки src её соседям (клетку src не трогает).
     // Сначала по запасу (бока, вниз, вверх), остаток делится поровну между подходящими соседями и запасной клеткой back.
-    // Масса сохраняется; если принять некуда, она записывается как уничтоженная
-    void SpreadLiquid(int src, byte m, float amt, int back, int owner)
+    // Если нет ни одного приёмника, тело не сможет занять эту клетку.
+    bool SpreadLiquid(int src, LiquidMix mix, byte state, int back, int owner, HashSet<int> blocked = null)
     {
-        if (amt <= 1e-6f) return;
+        float amt = mix.Total;
+        if (amt <= 0) return true;
         int x, y, z;
         w.Coords(src, out x, out y, out z);
         float left = amt;
@@ -463,12 +604,12 @@ public class CellOperations
             int nx = x + EX[d], ny = y + EY[d], nz = z + EZ[d];
             if (!w.In(nx, ny, nz)) continue;
             int j = w.Idx(nx, ny, nz);
-            if (j == src) continue;
-            if (!EvictTarget(j, m, out cap) || cap <= 1e-4f) continue;
+            if (j == src || (blocked != null && blocked.Contains(j))) continue;
+            if (!EvictTarget(j, mix, out cap) || cap <= 1e-4f) continue;
             float put = cap < left ? cap : left;
-            Deposit(j, m, put, owner);
+            if (!TryDeposit(j, mix.Scaled(put / amt), state, owner)) continue;
             left -= put;
-            if (left <= 1e-6f) return;
+            if (left <= 0f) return true;
         }
 
         int cnt = 0;
@@ -477,41 +618,43 @@ public class CellOperations
             int nx = x + EX[d], ny = y + EY[d], nz = z + EZ[d];
             if (!w.In(nx, ny, nz)) continue;
             int j = w.Idx(nx, ny, nz);
-            if (j == src) continue;
-            if (EvictTarget(j, m, out cap)) cnt++;
+            if (j == src || (blocked != null && blocked.Contains(j))) continue;
+            if (EvictTarget(j, mix, out cap)) cnt++;
         }
-        bool useBack = back >= 0 && back != src && EvictTarget(back, m, out cap);
+        bool useBack = back >= 0 && back != src && (blocked == null || !blocked.Contains(back))
+            && EvictTarget(back, mix, out cap);
         if (useBack) cnt++;
 
-        if (cnt == 0)
-        {
-            cDestroyedMass[owner] += left;
-            return;
-        }
+        // После частичной выдачи принявший сосед всё ещё совместим со смесью:
+        // ноль приёмников означает, что ни одна порция не была передана.
+        if (cnt == 0) return false;
 
-        float each = left / cnt;
+        var each = mix.Scaled(left / cnt / amt);
         for (int d = 0; d < 6; d++)
         {
             int nx = x + EX[d], ny = y + EY[d], nz = z + EZ[d];
             if (!w.In(nx, ny, nz)) continue;
             int j = w.Idx(nx, ny, nz);
-            if (j == src) continue;
-            if (EvictTarget(j, m, out cap)) Deposit(j, m, each, owner);
+            if (j == src || (blocked != null && blocked.Contains(j))) continue;
+            TryDeposit(j, each, state, owner);
         }
-        if (useBack) Deposit(back, m, each, owner);
+        if (useBack) TryDeposit(back, each, state, owner);
+        return true;
     }
 
-    // Освободить клетку src от жидкости (в клетку придёт твёрдое): масса уходит соседям.
-    // back - запасная клетка (или -1), owner - чанк, который обрабатывает клетку
-    public void EvictLiquid(int src, int back, int owner)
+    // Сначала раздать жидкость соседям вне следа тела. Если выхода нет,
+    // исходная клетка остаётся нетронутой и замещать её нельзя.
+    public bool EvictLiquid(int src, int back, int owner, HashSet<int> blocked = null)
     {
         byte m = w.g[src];
-        if (m == 0 || !liq[m]) return;
-        float amt = w.mass[src];
+        if (m == 0 || !liq[m]) return m == 0;
+        if (!SpreadLiquid(src, w.Mixture(src), w.state[src], back, owner, blocked)) return false;
+        w.ClearMixture(src);
+        w.state[src] = 0;
         w.g[src] = 0;
         w.mass[src] = 0f;
         w.MarkDirtyFrom(owner, src);
-        SpreadLiquid(src, m, amt, back, owner);
+        return true;
     }
 
     // Сыпучее вещество из клетки i опускается в клетку j с жидкостью: жидкость раздаётся соседям j,
@@ -522,7 +665,11 @@ public class CellOperations
         byte sand = w.g[i];
         float sm = w.mass[i];
         byte lm = w.g[j];
-        float amt = w.mass[j];
+        var mix = w.Mixture(j);
+        w.ClearMixture(j);
+        byte state = w.state[j];
+        w.state[j] = w.state[i];
+        w.state[i] = 0;
 
         w.g[j] = sand;
         w.mass[j] = sm;
@@ -533,7 +680,7 @@ public class CellOperations
         w.MarkDirty(i);
         w.MarkDirtyFrom(ci, j);
 
-        if (liq[lm]) SpreadLiquid(j, lm, amt, i, ci);
+        if (liq[lm]) SpreadLiquid(j, mix, state, i, ci);
     }
 
     // Подготовка тика (только активные чанки): у жидкости без массы масса 1,
@@ -588,21 +735,28 @@ public class CellOperations
         }
     }
 
-    // Передать массу в буфере newMass: списать у i, зачислить в j (прямая запись, вне Flow)
+    // Прямая запись в буфер вне Flow (CopyMassToBuffer / SwapMassBuffers).
     public void Transfer(int i, int j, byte m, float f)
     {
-        w.newMass[i] -= f;
-        w.newMass[j] += f;
+        if (i == j || f <= 0 || f > w.newMass[i] || !liq[m] || w.g[i] != m ||
+            (w.g[j] != 0 && !liq[w.g[j]])) return;
+        var src = Buffered(i);
+        var dst = Buffered(j);
+        var part = src.Scaled(f / src.Total);
+        if (!dst.TryCombine(part)) return;
+        w.newState[j] = StateUtil.Merge(mergeOf[m], w.newState[j], w.newMass[j], w.newState[i], f);
+        var left = src.Scaled(1f - f / src.Total);
+        w.SetMixture(i, left);
+        w.SetMixture(j, dst);
+        w.newMass[i] = left.Total;
+        w.newMass[j] = dst.Total;
+        if (w.newMass[i] <= 0f) w.newState[i] = 0;
 
         int ci = i >> VoxelWorld.ChunkShift;
         int cj = j >> VoxelWorld.ChunkShift;
         MarkLiquid(ci, cj);
 
-        if (w.g[j] == 0)
-        {
-            w.g[j] = m;
-            w.MarkDirty(j);
-        }
+        w.MarkDirtyFrom(ci, j);
 
         flowAcc[ci] += f;
         if (flowAcc[ci] >= EventEps)
@@ -635,31 +789,40 @@ public class CellOperations
     // Остаток float-шума учитывается в removedMass
     public void RemoveEmpty(int i)
     {
+        w.ClearMixture(i);
         float v = w.newMass[i];
         if (v > 0f) cRemovedMass[i >> VoxelWorld.ChunkShift] += v;
         w.g[i] = 0;
         w.newMass[i] = 0f;
+        w.newState[i] = 0;
         w.MarkDirty(i);
     }
 
-    // Слить малый остаток жидкости i в соседнюю клетку j той же жидкости (масса сохраняется)
+    // После ApplyFlow чистые объёмы пока ещё в newMass.
     public void MergeResidue(int i, int j)
     {
-        w.newMass[j] += w.newMass[i];
+        var combined = Buffered(j);
+        if (!combined.TryCombine(Buffered(i))) return;
+        w.newState[j] = StateUtil.Merge(mergeOf[w.g[j]], w.newState[j], w.newMass[j], w.newState[i], w.newMass[i]);
+        w.SetMixture(j, combined);
+        w.newMass[j] = combined.Total;
+        w.ClearMixture(i);
         w.newMass[i] = 0f;
+        w.newState[i] = 0;
         w.g[i] = 0;
         MarkLiquid(i >> VoxelWorld.ChunkShift, j >> VoxelWorld.ChunkShift);
         w.MarkDirty(i); w.MarkDirty(j);
     }
 
-    // Удалить малый остаток жидкости (с учётом потерянной массы)
     public void RemoveResidue(int i)
     {
+        w.ClearMixture(i);
         int ch = i >> VoxelWorld.ChunkShift;
         cRemovedMass[ch] += w.newMass[i];
         cRemovedCells[ch]++;
         w.g[i] = 0;
         w.newMass[i] = 0f;
+        w.newState[i] = 0;
         w.MarkDirty(i);
     }
 }

@@ -32,10 +32,19 @@ public class SimContext
         return r < 1f - Mathf.Pow(1f - p, stepMul);
     }
 
+    // Масса в единицах полной клетки. Общий множитель g при сравнении весов сокращается.
+    public float CellMass(int i)
+    {
+        byte id = w.g[i];
+        if (id == 0) return 0;
+        if (reg.kind[id] != MatKind.Liquid) return reg.dens[id];
+        return w.IsMixed(i) ? w.Mixture(i).Weight(reg.dens) : reg.dens[id] * w.mass[i];
+    }
+
     public bool Pass(byte me, int j)
     {
         byte t = w.g[j];
-        return reg.kind[t] != MatKind.Solid && reg.dens[t] < reg.dens[me];
+        return reg.kind[t] != MatKind.Solid && CellMass(j) < reg.dens[me];
     }
 
     public bool Disp(byte me, int j)

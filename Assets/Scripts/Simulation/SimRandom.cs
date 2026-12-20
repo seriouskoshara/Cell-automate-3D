@@ -1,9 +1,15 @@
 public class SimRandom
 {
     uint s;
-    readonly uint baseSeed;
+    uint baseSeed;
+    public uint WorldSeed => baseSeed;
 
     public SimRandom(uint seed)
+    {
+        Reset(seed);
+    }
+
+    public void Reset(uint seed)
     {
         baseSeed = seed;
         s = seed | 1u;

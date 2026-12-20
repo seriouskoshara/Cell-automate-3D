@@ -1,67 +1,184 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 // Вытеснение сыпучего вещества телами (часть класса BodyManager).
-// Жидкость вытесняется самой симуляцией: см. CellOperations.EvictLiquid (вызывается при штамповке в BodyManager.StampAll).
+// Вода на месте насыпи вытесняется перед переносом порошка, вода внутри тела — при StampAll.
 public partial class BodyManager
 {
     [Header("Вытеснение")]
     public bool displacePowder = true;
-    [Tooltip("Сколько клеток просматривает поиск пустого места для вытесненного сыпучего")]
-    public int maxSearchCells = 3000;
     [Tooltip("Сколько клеток жидкости тела вытесняют за один тик (остальные ждут следующих тиков)")]
     public int evictPerTick = 48;
     [Tooltip("Запас сверх нормы, который клетка воды принимает при вытеснении (давление)")]
     public float evictOverfill = 0.25f;
 
     int displacedCells;
+    readonly PowderDisplacement powderDisplacement = new PowderDisplacement();
 
     void DisplaceAll()
     {
         ops.evictOverfill = evictOverfill;
         displacedCells = 0;
         if (!displacePowder) return;
+        if (!powderDisplacement.Begin(w, ops, isPow, fp)) return;
+        foreach (var b in bodies)
+            if (b.go != null) displacedCells += powderDisplacement.Displace(b.cellIdx);
+    }
+}
 
-        for (int q = 0; q < fpList.Count; q++)
+// Отдельный контур для каждого связного горизонтального сечения тела.
+// Места приёма — снаружи проекции ВСЕХ тел, а не над их верхними гранями.
+internal sealed class PowderDisplacement
+{
+    VoxelWorld w;
+    CellOperations ops;
+    bool[] isPow;
+    HashSet<int> footprint;
+    readonly HashSet<int> columns = new HashSet<int>();
+    readonly HashSet<int> bodyColumns = new HashSet<int>();
+    readonly HashSet<int> remaining = new HashSet<int>();
+    readonly HashSet<int> seen = new HashSet<int>();
+    readonly List<int> layer = new List<int>();
+    readonly List<int> sources = new List<int>();
+    readonly List<Vector3Int> outlets = new List<Vector3Int>();
+
+    internal bool Begin(VoxelWorld world, CellOperations operations, bool[] powders, HashSet<int> occupied)
+    {
+        w = world;
+        ops = operations;
+        isPow = powders;
+        footprint = occupied;
+        bool contact = false;
+        foreach (int i in occupied)
+            if (isPow[w.g[i]]) { contact = true; break; }
+        if (!contact) return false;
+
+        columns.Clear();
+        foreach (int i in footprint)
         {
-            int i = fpList[q];
-            byte id = w.g[i];
-            if (id != 0 && isPow[id]) DisplacePowder(i, id);
+            w.Coords(i, out int x, out _, out int z);
+            columns.Add(z * w.sx + x);
+        }
+        return true;
+    }
+
+    internal int Displace(int[] bodyCells)
+    {
+        remaining.Clear();
+        bodyColumns.Clear();
+        foreach (int i in bodyCells)
+        {
+            if (i < 0) continue;
+            remaining.Add(i);
+            w.Coords(i, out int x, out _, out int z);
+            bodyColumns.Add(z * w.sx + x);
+        }
+
+        int moved = 0;
+        foreach (int i in bodyCells)
+        {
+            if (i < 0 || !isPow[w.g[i]] || !remaining.Contains(i)) continue;
+            CollectLayer(i);
+            moved += Spread();
+        }
+        return moved;
+    }
+
+    void CollectLayer(int start)
+    {
+        layer.Clear();
+        sources.Clear();
+        seen.Clear();
+        seen.Add(start);
+        outlets.Clear();
+        layer.Add(start);
+        for (int k = 0; k < layer.Count; k++)
+        {
+            int i = layer[k];
+            if (remaining.Remove(i) && isPow[w.g[i]]) sources.Add(i);
+            w.Coords(i, out int x, out int y, out int z);
+            for (int d = 0; d < 4; d++)
+            {
+                int nx = x + Dirs.DX[d], nz = z + Dirs.DZ[d];
+                if (!w.In(nx, y, nz)) continue;
+                int j = w.Idx(nx, y, nz);
+                if (!seen.Add(j) || !w.chunkLoaded[w.ChunkOf(j)]) continue;
+                int column = nz * w.sx + nx;
+                // У наклонного куба нижнее сечение уже проекции. Ищем край
+                // под свесом, но забираем порошок только из самого следа.
+                if (bodyColumns.Contains(column))
+                {
+                    if ((remaining.Contains(j) || !footprint.Contains(j)) && (CanReceive(w.g[j]) || isPow[w.g[j]]))
+                        layer.Add(j);
+                    continue;
+                }
+                if (columns.Contains(column)) continue;
+                int top = FreeHeight(nx, y, nz);
+                if (top < w.sy) outlets.Add(new Vector3Int(nx, top, nz));
+            }
         }
     }
 
-    // Вытеснить сыпучее вещество в ближайшую пустую клетку вне следа тел
-    void DisplacePowder(int src, byte id)
+    bool CanReceive(byte id) => id == 0 || ops.IsLiquid(id);
+
+    // Насыпь начинается на поверхности порошка, даже если она под водой.
+    // Стены и выгруженные чанки по-прежнему перекрывают выход.
+    int FreeHeight(int x, int y, int z)
     {
-        bfsQ.Clear();
-        bfsSeen.Clear();
-        bfsQ.Add(src);
-        bfsSeen.Add(src);
-        int head = 0;
-
-        while (head < bfsQ.Count && bfsQ.Count < maxSearchCells)
+        for (; y < w.sy; y++)
         {
-            int i = bfsQ[head++];
-            int x, y, z;
-            w.Coords(i, out x, out y, out z);
-            for (int d = 0; d < 6; d++)
-            {
-                int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-                if (!w.In(nx, ny, nz)) continue;
-                int j = w.Idx(nx, ny, nz);
-                if (!bfsSeen.Add(j)) continue;
-                if (fp.Contains(j)) { bfsQ.Add(j); continue; }
-                if (!w.chunkLoaded[j >> VoxelWorld.ChunkShift]) continue;
-                if (w.g[j] != 0) continue;
+            int i = w.Idx(x, y, z);
+            if (!w.chunkLoaded[w.ChunkOf(i)]) break;
+            if (CanReceive(w.g[i])) return y;
+            if (!isPow[w.g[i]]) break;
+        }
+        return w.sy;
+    }
 
-                w.g[j] = id;
-                w.mass[j] = 0f;
+    int Spread()
+    {
+        int moved = 0;
+        while (moved < sources.Count)
+        {
+            int lowest = w.sy, count = 0;
+            foreach (var p in outlets)
+            {
+                if (p.y < lowest) { lowest = p.y; count = 1; }
+                else if (p.y == lowest) count++;
+            }
+            if (lowest == w.sy) break; // Остаток ждёт следующего кадра.
+
+            // Неполный ряд тоже распределяем по контуру, а не у первого угла.
+            int take = Mathf.Min(count, sources.Count - moved);
+            int acc = count / 2;
+            for (int k = 0; k < outlets.Count && moved < sources.Count; k++)
+            {
+                var p = outlets[k];
+                if (p.y != lowest) continue;
+                acc += take;
+                if (acc < count) continue;
+                acc -= count;
+                int dst = w.Idx(p.x, p.y, p.z);
+                if (w.g[dst] != 0 && !ops.EvictLiquid(dst, -1, w.ChunkOf(dst), footprint))
+                {
+                    // Запертая жидкость: пробуем другой выход с тем же зерном.
+                    p.y = w.sy;
+                    outlets[k] = p;
+                    continue;
+                }
+                int src = sources[moved++];
+                w.g[dst] = w.g[src];
+                w.mass[dst] = w.mass[src];
+                w.state[dst] = w.state[src];
                 w.g[src] = 0;
                 w.mass[src] = 0f;
-                w.MarkDirty(j);
+                w.state[src] = 0;
+                w.MarkDirty(dst);
                 w.MarkDirty(src);
-                displacedCells++;
-                return;
+                p.y = FreeHeight(p.x, p.y + 1, p.z);
+                outlets[k] = p;
             }
         }
+        return moved;
     }
 }

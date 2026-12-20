@@ -119,11 +119,14 @@ public class WorldController : MonoBehaviour
     CameraController camCtl;
     VoxelBrush vb;
     SandboxUI ui;
+    public bool EditingRules => ui != null && (ui.RulesOpen || ui.Typing);
     SandboxState st;
     PlayerController player;
     ColumnStore store;
     ColumnStreamer streamer;
     FreeParticles fp;       // [Э8]
+    int displayedParticles;
+    float displayedMass;
     Shooter shooter;        // [Э8]
     bool pointerOverUI;     // [Э8]
 
@@ -143,7 +146,6 @@ public class WorldController : MonoBehaviour
     int tkSteps;
     Exception tkError;
     float waitMs;
-    bool pendingTables;
     bool pendingRegen;
 
 
@@ -186,6 +188,7 @@ public class WorldController : MonoBehaviour
 
         // [Э8]
         fp = new FreeParticles(w, ops, reg, maxParticles);
+        sim.SetParticles(fp);
         fp.SetLibrary(library);   // [Э8б]
         if (player != null && shooterEnabled) shooter = new Shooter(w, reg, fp, player, camCtl);
 
@@ -208,12 +211,14 @@ public class WorldController : MonoBehaviour
     void OnDisable()
     {
         JoinSimulation();
+        ui?.CloseRules();
     }
 
 
     void OnDestroy()
     {
         JoinSimulation();
+        ui?.Dispose();
     }
 
 
@@ -291,6 +296,7 @@ public class WorldController : MonoBehaviour
     {
         reg.Build(library, stepsPerSecond);
         ops.SetKinds(reg.kind);
+        Array.Copy(reg.stateMerge, ops.mergeOf, reg.n);
         vr.Refresh(library);
         if (fp != null) fp.SetLibrary(library);   // [Э8б]
         w.WakeAll();
@@ -302,9 +308,9 @@ public class WorldController : MonoBehaviour
         // Перед генерацией все колонки возвращаются в мир
         store.LoadAll();
         currentSeed = randomSeed ? (Environment.TickCount & 0x7FFFFFFF) : seed;
+        sim.ResetSeed((uint)currentSeed);
         WorldGenerator.Generate(w, ops, library, currentSeed, gen);
-        ops.removedMass = 0f;
-        ops.removedCells = 0;
+        ops.ResetCounters();
         if (fp != null) { fp.Clear(); fp.ResetStats(); }   // [Э8]
         w.WakeAll();
         if (player != null) player.Respawn(voxelSize);
@@ -320,11 +326,7 @@ public class WorldController : MonoBehaviour
         JoinSimulation();
 
 
-        if (pendingTables)
-        {
-            pendingTables = false;
-            RebuildTables();
-        }
+        if (ui.ConsumeEditorChanges(ref selected)) RebuildTables();
         if (pendingRegen)
         {
             pendingRegen = false;
@@ -357,14 +359,14 @@ public class WorldController : MonoBehaviour
 
         if (player != null)
         {
-            player.Tick(Time.deltaTime, camCtl.yaw, voxelSize);
+            if (!EditingRules) player.Tick(Time.deltaTime, camCtl.yaw, voxelSize);
             int fx, fy, fz;
             player.CellPos(voxelSize, out fx, out fy, out fz);
             sim.SetFocus(fx, fy, fz);
 
 
             // [Э8] Стрельба
-            if (shooter != null) shooter.Update(Time.deltaTime, voxelSize, pointerOverUI);
+            if (shooter != null && !EditingRules) shooter.Update(Time.deltaTime, voxelSize, pointerOverUI);
 
 
             if (streamColumns)
@@ -446,7 +448,13 @@ public class WorldController : MonoBehaviour
 
         long r0 = PerfStats.Now();
         vr.Render();
-        if (fp != null) fp.Render(voxelSize);   // [Э8]
+        if (fp != null)
+        {
+            fp.Render(voxelSize);
+            // После LaunchSimulation взрыв может пополнять пул, пока рисуется OnGUI.
+            displayedParticles = fp.count;
+            displayedMass = fp.InFlightMass();
+        }
         PerfStats.renderTicks += PerfStats.Now() - r0;
 
 
@@ -470,7 +478,7 @@ public class WorldController : MonoBehaviour
         Vector2 mpos = Vector2.zero;
         int sel = 0, br = 0, cyc = 0;
         bool pause = false, regen = false;
-        bool typing = GUIUtility.keyboardControl != 0;
+        bool typing = GUIUtility.keyboardControl != 0 || EditingRules;
 
 
 #if ENABLE_INPUT_SYSTEM
@@ -568,7 +576,7 @@ public class WorldController : MonoBehaviour
             chunks += " | ждём тик: " + waitMs.ToString("F1") + " мс";
         // [Э8]
         if (fp != null)
-            chunks += " | частиц: " + fp.count + " (масса " + fp.InFlightMass().ToString("F2")
+            chunks += " | частиц: " + displayedParticles + " (масса " + displayedMass.ToString("F2")
                 + ", села " + fp.landedCount + ", потеряно " + fp.lostMass.ToString("F3") + ")";
         if (shooter != null)
             chunks += " | " + shooter.Label;
@@ -587,7 +595,6 @@ public class WorldController : MonoBehaviour
 
 
         // Изменения мира из GUI откладываются до следующего Update (после ожидания фонового тика)
-        if (ui.tablesChanged) pendingTables = true;
         if (ui.regenRequested) pendingRegen = true;
     }
 }

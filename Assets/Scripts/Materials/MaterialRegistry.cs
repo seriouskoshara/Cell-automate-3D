@@ -6,11 +6,14 @@ public class MaterialRegistry
     public int n;
     public MatKind[] kind;
     public float[] dens, visc, buoy, lifeCh, size, vari;
-    public float[] minMassOf, dampOf;
+    public float[] minMassOf, dampOf, brushVolume;
     public int[] flow;
     public byte[] decay;
     public bool[] hasRule;
-    public List<RuleDef>[] table;
+    public StateKind[] stateKind;
+    public StateMerge[] stateMerge;
+    public float[] strength;
+    internal CellRules.CompiledRule[] contacts, tickRules;
     public readonly List<string> warnings = new List<string>();
 
     // Гарантирует наличие библиотеки, Air в позиции 0 и корректные постоянные ID
@@ -43,12 +46,6 @@ public class MaterialRegistry
             for (int i = 0; i < mt.Count; i++) mt[i].id = i;
     }
 
-    static int Look(Dictionary<string, int> ids, string s)
-    {
-        int v;
-        return (s != null && ids.TryGetValue(s, out v)) ? v : -1;
-    }
-
     public void Build(MaterialLibrary library, float stepsPerSecond)
     {
         warnings.Clear();
@@ -62,9 +59,12 @@ public class MaterialRegistry
         dens = new float[n]; visc = new float[n]; buoy = new float[n];
         lifeCh = new float[n]; size = new float[n]; vari = new float[n];
         minMassOf = new float[n]; dampOf = new float[n];
+        brushVolume = new float[n];
         flow = new int[n]; decay = new byte[n];
         hasRule = new bool[n];
-        table = new List<RuleDef>[n * n];
+        stateKind = new StateKind[n];
+        stateMerge = new StateMerge[n];
+        strength = new float[n];
 
         var ids = new Dictionary<string, int>();
         for (int i = 0; i < n; i++)
@@ -95,6 +95,7 @@ public class MaterialRegistry
             var d = mt[i];
             kind[i] = d.kind;
             dens[i] = d.density;
+            brushVolume[i] = d.BrushVolume;
             visc[i] = d.viscosity;
             buoy[i] = d.buoyancy;
             flow[i] = Mathf.Max(1, d.flowRange);
@@ -106,6 +107,9 @@ public class MaterialRegistry
 
             // [прочность]
             MaterialStrength.SetCustom(d.name, d.indestructible ? float.PositiveInfinity : d.strength);
+            strength[i] = MaterialStrength.Get(d.name, d.kind);
+            stateKind[i] = d.stateKind;
+            stateMerge[i] = d.stateMerge;
 
             if (d.kind != MatKind.Liquid && (d.minMass > 0f || d.flowDamping > 0f))
                 warnings.Add("\"" + d.name + "\": параметры жидкости заданы у нежидкого материала, они игнорируются.");
@@ -124,29 +128,6 @@ public class MaterialRegistry
                 warnings.Add("\"" + d.name + "\": задано время жизни, продукт распада пуст (станет Air).");
         }
 
-        for (int ri = 0; ri < library.rules.Count; ri++)
-        {
-            var r = library.rules[ri];
-            r.ia = Look(ids, r.a);
-            r.ib = Look(ids, r.b);
-            r.ra = string.IsNullOrEmpty(r.resultA) ? -1 : Look(ids, r.resultA);
-            r.rb = string.IsNullOrEmpty(r.resultB) ? -1 : Look(ids, r.resultB);
-
-            string tag = "Правило #" + ri + " (" + r.a + " + " + r.b + "): ";
-            if (r.ia < 0 || r.ib < 0)
-            {
-                warnings.Add(tag + "неизвестный входной материал, правило пропущено.");
-                continue;
-            }
-            if (!string.IsNullOrEmpty(r.resultA) && r.ra < 0)
-                warnings.Add(tag + "неизвестный результат A \"" + r.resultA + "\", A не изменится.");
-            if (!string.IsNullOrEmpty(r.resultB) && r.rb < 0)
-                warnings.Add(tag + "неизвестный результат B \"" + r.resultB + "\", B не изменится.");
-
-            int k = r.ia * n + r.ib;
-            if (table[k] == null) table[k] = new List<RuleDef>();
-            table[k].Add(r);
-            hasRule[r.ia] = true;
-        }
+        CellRules.RuleBook.Build(library, this, ids);
     }
 }

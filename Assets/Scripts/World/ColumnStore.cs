@@ -10,6 +10,9 @@ public class ColumnStore
     {
         public byte[] g;
         public float[] mass;
+        public byte[] state;
+        // Пока колонка в складе, мировые индексы её клеток не меняются.
+        public List<(int index, LiquidMix mix)> mixtures;
     }
 
     readonly VoxelWorld w;
@@ -55,6 +58,7 @@ public class ColumnStore
         var c = new Column();
         c.g = new byte[perColumn];
         c.mass = new float[perColumn];
+        c.state = new byte[perColumn];
         allocated++;
         return c;
     }
@@ -75,9 +79,19 @@ public class ColumnStore
             int o = cy << VoxelWorld.ChunkShift;
             Array.Copy(w.g, b, col.g, o, v);
             Array.Copy(w.mass, b, col.mass, o, v);
+            Array.Copy(w.state, b, col.state, o, v);
+            for (int i = b; i < b + v; i++)
+            {
+                if (!w.IsMixed(i)) continue;
+                col.mixtures ??= new List<(int, LiquidMix)>();
+                col.mixtures.Add((i, w.Mixture(i)));
+                w.ClearMixture(i);
+            }
             Array.Clear(w.g, b, v);
             Array.Clear(w.mass, b, v);
             Array.Clear(w.newMass, b, v);
+            Array.Clear(w.state, b, v);
+            Array.Clear(w.newState, b, v);
             Array.Clear(w.moved, b, v);
             w.chunkLoaded[chunk] = false;
             w.chunkActive[chunk] = false;
@@ -97,6 +111,13 @@ public class ColumnStore
         Column col = stored[ci];
         if (col == null) return false;
 
+        // SetMixture вычисляет ID и массу; ниже заменяем их исходными битами из снимка.
+        if (col.mixtures != null)
+        {
+            foreach (var entry in col.mixtures) w.SetMixture(entry.index, entry.mix);
+            col.mixtures.Clear();
+        }
+
         int v = VoxelWorld.ChunkVolume;
         for (int cy = 0; cy < w.ncy; cy++)
         {
@@ -106,6 +127,8 @@ public class ColumnStore
             Array.Copy(col.g, o, w.g, b, v);
             Array.Copy(col.mass, o, w.mass, b, v);
             Array.Copy(col.mass, o, w.newMass, b, v);
+            Array.Copy(col.state, o, w.state, b, v);
+            Array.Copy(col.state, o, w.newState, b, v);
             Array.Clear(w.moved, b, v);
             w.chunkLoaded[chunk] = true;
             w.chunkDirty[chunk] = true;

@@ -57,7 +57,7 @@ public class VoxelBrush
                     }
                     else if (w.g[i] == 0)
                     {
-                        ops.Create(i, mat, 1f);
+                        ops.Create(i, mat, reg.brushVolume[mat]);
                     }
                 }
 

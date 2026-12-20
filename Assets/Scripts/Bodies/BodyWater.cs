@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Вода у тел: высота воды рядом с телом (раз в кадр) и плавучесть (на каждом физическом шаге).
+// Вода у тел: локальные уровни и плотности (раз в кадр) и плавучесть (на каждом физическом шаге).
 // Часть класса BodyManager.
 public partial class BodyManager
 {
@@ -16,13 +16,27 @@ public partial class BodyManager
     struct Fluid
     {
         public float f;
-        public byte id;
+        public float density;
     }
 
     readonly Dictionary<int, Fluid> fluid = new Dictionary<int, Fluid>();
     readonly Queue<int> fluidQ = new Queue<int>();
 
-    // Заполненность водой клеток следа тел: по соседям вокруг тела на той же высоте
+    Fluid SampleLiquid(int i, int x, int y, int z)
+    {
+        if (!isLiq[w.g[i]] || w.mass[i] <= 0f) return default;
+        var mix = w.Mixture(i);
+        float volume = mix.Total;
+        if (volume <= 0f) return default;
+        bool capped = y + 1 < w.sy && isLiq[w.g[w.Idx(x, y + 1, z)]];
+        return new Fluid
+        {
+            f = capped ? 1f : Mathf.Clamp01(w.mass[i]),
+            density = mix.Weight(reg.dens) / volume
+        };
+    }
+
+    // Сохраняем жидкость в самой клетке; если тело её вытеснило, берём пробы вокруг.
     void ComputeFluid()
     {
         fluid.Clear();
@@ -32,30 +46,30 @@ public partial class BodyManager
             int i = fpList[q];
             int x, y, z;
             w.Coords(i, out x, out y, out z);
-            float f = 0f;
-            byte id = 0;
-            byte gi = w.g[i];
-            if (isLiq[gi]) { f = Mathf.Min(1f, w.mass[i]); id = gi; }
-            for (int d = 1; d <= 4; d++)
+            Fluid sample = SampleLiquid(i, x, y, z);
+            if (sample.f <= 0f)
             {
-                int nx = x + DX[d], nz = z + DZ[d];
-                if (!w.In(nx, y, nz)) continue;
-                int j = w.Idx(nx, y, nz);
-                if (fp.Contains(j)) continue;
-                byte gj = w.g[j];
-                if (isLiq[gj])
+                float volume = 0f, weight = 0f;
+                for (int d = 1; d <= 4; d++)
                 {
-                    float fj = Mathf.Min(1f, w.mass[j]);
-                    if (fj > f) { f = fj; id = gj; }
+                    int nx = x + DX[d], nz = z + DZ[d];
+                    if (!w.In(nx, y, nz)) continue;
+                    int j = w.Idx(nx, y, nz);
+                    if (fp.Contains(j)) continue;
+                    Fluid neighbor = SampleLiquid(j, nx, y, nz);
+                    if (neighbor.f <= 0f) continue;
+                    sample.f = Mathf.Max(sample.f, neighbor.f);
+                    volume += w.mass[j];
+                    weight += neighbor.density * w.mass[j];
                 }
+                if (volume <= 0f) continue;
+                sample.density = weight / volume;
             }
-            if (f > 0.001f)
-            {
-                fluid[i] = new Fluid { f = f, id = id };
-                fluidQ.Enqueue(i);
-            }
+            fluid[i] = sample;
+            fluidQ.Enqueue(i);
         }
 
+        // Внутрь следа распространяем ближайшую пробу, не затирая локальные более высокими.
         while (fluidQ.Count > 0)
         {
             int i = fluidQ.Dequeue();
@@ -67,61 +81,40 @@ public partial class BodyManager
                 int nx = x + DX[d], nz = z + DZ[d];
                 if (!w.In(nx, y, nz)) continue;
                 int j = w.Idx(nx, y, nz);
-                if (!fp.Contains(j)) continue;
-                Fluid fj;
-                if (fluid.TryGetValue(j, out fj) && fj.f >= fi.f) continue;
+                if (!fp.Contains(j) || fluid.ContainsKey(j)) continue;
                 fluid[j] = fi;
                 fluidQ.Enqueue(j);
             }
         }
     }
 
-    // Высота воды у каждого тела: по самому верхнему слою следа, в котором есть вода.
-    // Если верхний слой тела полностью залит, тело целиком под водой
+    // Воксель тела может пересекать два слоя. Снимаем пробы над и под следом
+    // до запуска фонового тика, чтобы FixedUpdate не читал меняющийся состав мира.
     void ComputeBuoyancy()
     {
-        foreach (var b in bodies)
+        foreach (int i in fpList)
         {
-            b.waterY = float.NegativeInfinity;
-            b.fluidDens = 0f;
-            if (b.go == null) continue;
-
-            float vs = b.vs;
-            int topY = int.MinValue;
-            for (int k = 0; k < b.pts.Length; k++)
+            w.Coords(i, out int x, out int y, out int z);
+            for (int dy = -1; dy <= 1; dy += 2)
             {
-                int i = b.cellIdx[k];
-                if (i < 0) continue;
-                int x, y, z;
-                w.Coords(i, out x, out y, out z);
-                if (y > topY) topY = y;
+                int ny = y + dy;
+                if (!w.In(x, ny, z)) continue;
+                int j = w.Idx(x, ny, z);
+                if (fp.Contains(j)) continue;
+                Fluid sample = SampleLiquid(j, x, ny, z);
+                if (sample.f > 0f) fluid[j] = sample;
             }
-            if (topY == int.MinValue) continue;
-
-            float surf = float.NegativeInfinity;
-            byte id = 0;
-            bool topFull = false;
-            for (int k = 0; k < b.pts.Length; k++)
-            {
-                int i = b.cellIdx[k];
-                if (i < 0) continue;
-                Fluid fl;
-                if (!fluid.TryGetValue(i, out fl) || fl.f <= 0.001f) continue;
-                int x, y, z;
-                w.Coords(i, out x, out y, out z);
-                float s = (y + Mathf.Min(1f, fl.f)) * vs;
-                if (s > surf) { surf = s; id = fl.id; }
-                if (y == topY && fl.f >= 0.999f) topFull = true;
-            }
-            if (float.IsNegativeInfinity(surf)) continue;
-
-            b.waterY = topFull ? float.PositiveInfinity : surf;
-            b.fluidDens = Mathf.Max(reg.dens[id], 0.1f);
         }
     }
 
-    // Плавучесть и гашение на каждом физическом шаге: сила считается по текущему положению вокселей
-    // относительно высоты воды (без запаздывания по положению), суммируется в одну силу и один момент
+    Fluid CachedLiquid(int x, int y, int z)
+    {
+        if (w.In(x, y, z) && fluid.TryGetValue(w.Idx(x, y, z), out Fluid sample))
+            return sample;
+        return default;
+    }
+
+    // Силу и момент считаем по вытесненной массе каждого вокселя; сопротивление — по объёму.
     void FixedUpdate()
     {
         float g = Mathf.Abs(Physics.gravity.y);
@@ -129,7 +122,9 @@ public partial class BodyManager
 
         foreach (var b in bodies)
         {
-            if (b.go == null || float.IsNegativeInfinity(b.waterY))
+            b.waterY = float.NegativeInfinity;
+            b.fluidDens = 0f;
+            if (b.go == null || fluid.Count == 0)
             {
                 b.subFrac = 0f;
                 continue;
@@ -137,26 +132,40 @@ public partial class BodyManager
 
             Matrix4x4 m = b.go.transform.localToWorldMatrix;
             float vs = b.vs;
-            float fcell = b.fluidDens * vs * vs * vs * massScale * g * buoyancyScale;
-            bool all = float.IsPositiveInfinity(b.waterY);
+            float fcell = vs * vs * vs * massScale * g * buoyancyScale;
             Vector3 com = b.rb.worldCenterOfMass;
 
             Vector3 fsum = Vector3.zero;
             Vector3 tsum = Vector3.zero;
-            float sub = 0f;
+            float sub = 0f, displaced = 0f;
             for (int k = 0; k < b.pts.Length; k++)
             {
                 Vector3 p = m.MultiplyPoint3x4(b.pts[k]);
-                float s = all ? 1f : Mathf.Clamp01((b.waterY - (p.y - vs * 0.5f)) / vs);
+                int x = Mathf.FloorToInt(p.x / vs), z = Mathf.FloorToInt(p.z / vs);
+                float bottom = p.y / vs - 0.5f;
+                int y = Mathf.FloorToInt(bottom);
+                float offset = bottom - y;
+                Fluid lo = CachedLiquid(x, y, z);
+                Fluid hi = CachedLiquid(x, y + 1, z);
+                float lower = Mathf.Max(0f, (hi.f > 0f && lo.f > 0f ? 1f : lo.f) - offset);
+                float upper = Mathf.Min(offset, hi.f);
+                float s = lower + upper;
                 if (s <= 0f) continue;
+
+                float weight = lower * lo.density + upper * hi.density;
                 sub += s;
-                Vector3 f = Vector3.up * (fcell * s);
+                displaced += weight;
+                float surface = hi.f > 0f ? y + 1 + hi.f : y + lo.f;
+                b.waterY = Mathf.Max(b.waterY, surface * vs);
+                Vector3 f = Vector3.up * (fcell * weight);
                 fsum += f;
                 tsum += Vector3.Cross(p - com, f);
             }
 
             b.subFrac = b.pts.Length > 0 ? sub / b.pts.Length : 0f;
             if (sub <= 0f) continue;
+            b.fluidDens = displaced / sub;
+            if (b.subFrac >= 1f) b.waterY = float.PositiveInfinity;
 
             b.rb.AddForce(fsum, ForceMode.Force);
             b.rb.AddTorque(tsum, ForceMode.Force);

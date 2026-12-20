@@ -4,14 +4,16 @@ public class VoxelRenderer
 {
     const int S = 8;
     const int BATCH = 1000;
-
-    // Жидкость с массой не меньше этого значения рисуется полной клеткой по высоте
-    const float FullLiquidMass = 0.999f;
+    // Воздух не рисуется: его первый ключ используем для всех смесей.
+    const int MixedKey = 0;
+    const int MixedBatch = 500;
+    static readonly int LiquidTint = Shader.PropertyToID("_LiquidTint");
 
     class ChunkCache
     {
         public Matrix4x4[][] a;
         public int[] c;
+        public Vector4[] tints;
         public ChunkCache(int keys) { a = new Matrix4x4[keys][]; c = new int[keys]; }
     }
 
@@ -23,6 +25,9 @@ public class VoxelRenderer
     Matrix4x4[][] buf;
     int[] cnt;
     ChunkCache[] cc;
+    Vector4[] palette;
+    readonly Vector4[] tintBatch = new Vector4[MixedBatch];
+    readonly MaterialPropertyBlock liquidProps = new MaterialPropertyBlock();
 
     float lastVoxelSize = -1f;
     float lastHeightShade = -1f;
@@ -84,10 +89,12 @@ public class VoxelRenderer
             Shader sh = Shader.Find("Universal Render Pipeline/Lit");
             if (sh == null) sh = Shader.Find("Standard");
             if (sh == null) sh = Shader.Find("Unlit/Color");
+            Shader liquidShader = Resources.Load<Shader>("VoxelLiquid");
             mats = new Material[n * S];
+            palette = new Vector4[mats.Length];
             for (int k = 0; k < mats.Length; k++)
             {
-                mats[k] = new Material(sh);
+                mats[k] = new Material(k == MixedKey ? liquidShader : sh);
                 mats[k].enableInstancing = true;
                 if (mats[k].HasProperty("_Smoothness")) mats[k].SetFloat("_Smoothness", 0.1f);
                 if (mats[k].HasProperty("_Metallic")) mats[k].SetFloat("_Metallic", 0f);
@@ -104,6 +111,7 @@ public class VoxelRenderer
             {
                 float f = Mathf.Lerp(0.55f, 1.3f, s / (float)(S - 1));
                 Color c = new Color(d.color.r * f, d.color.g * f, d.color.b * f, 1f);
+                palette[i * S + s] = new Vector4(c.r, c.g, c.b, Mathf.Max(0f, d.glow));
                 var m = mats[i * S + s];
                 if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
                 if (m.HasProperty("_Color")) m.SetColor("_Color", c);
@@ -149,15 +157,32 @@ public class VoxelRenderer
         byte t = w.g[j];
         if (openTab[t]) return true;
         if (t >= reg.n || reg.kind[t] != MatKind.Liquid) return false;
-        if (y + 1 < w.sy && w.g[j + (1 << (2 * VoxelWorld.ChunkBits))] == t && InSameChunkAbove(j)) return false;
-        return w.mass[j] < FullLiquidMass;
+        return w.mass[j] < 1f && !Capped(j, y);
     }
 
-    // Клетка над j лежит в том же чанке (индекс j + шаг по Y не выходит за чанк)
-    bool InSameChunkAbove(int j)
+    // Любая жидкость сверху закрывает поверхность, в том числе в соседнем чанке.
+    bool Capped(int i, int y)
     {
-        int local = j & (VoxelWorld.ChunkVolume - 1);
-        return local + (1 << (2 * VoxelWorld.ChunkBits)) < VoxelWorld.ChunkVolume;
+        if (y + 1 >= w.sy) return false;
+        int above;
+        if ((y & VoxelWorld.ChunkMask) != VoxelWorld.ChunkMask)
+            above = i + (1 << (2 * VoxelWorld.ChunkBits));
+        else
+        {
+            w.Coords(i, out int x, out _, out int z);
+            above = w.Idx(x, y + 1, z);
+        }
+        byte t = w.g[above];
+        return t < reg.n && reg.kind[t] == MatKind.Liquid;
+    }
+
+    Vector4 MixedTint(int i, int shade)
+    {
+        var mix = w.Mixture(i);
+        Vector4 tint = Vector4.zero;
+        for (int k = 0; k < mix.Count; k++)
+            tint += palette[mix.Id(k) * S + shade] * mix.Volume(k);
+        return mix.Total > 0f ? tint / mix.Total : palette[w.g[i] * S + shade];
     }
 
     static float Hash(int x, int y, int z)
@@ -178,6 +203,11 @@ public class VoxelRenderer
         rp.shadowCastingMode = shadows ? UnityEngine.Rendering.ShadowCastingMode.On
                                        : UnityEngine.Rendering.ShadowCastingMode.Off;
         rp.receiveShadows = shadows;
+        if (k == MixedKey)
+        {
+            liquidProps.SetVectorArray(LiquidTint, tintBatch);
+            rp.matProps = liquidProps;
+        }
         Graphics.RenderMeshInstanced(rp, cube, 0, buf[k], cnt[k]);
         PerfStats.cubes += cnt[k];
         cnt[k] = 0;
@@ -353,8 +383,9 @@ public class VoxelRenderer
                     bool liquid = kind[m] == MatKind.Liquid;
                     if (liquid)
                     {
-                        bool capped = y + 1 < sy && g[w.Idx(x, y + 1, z)] == m;
-                        h = capped ? 1f : Mathf.Clamp(mass[i], 0.12f, 1f);
+                        h = Capped(i, y) ? 1f : Mathf.Clamp01(mass[i]);
+                        if (h <= 0f) continue;
+                        if (w.IsMixed(i)) k = MixedKey;
                     }
 
                     var mat = new Matrix4x4();
@@ -370,6 +401,12 @@ public class VoxelRenderer
                     int cn = cache.c[k];
                     if (arr == null) { arr = new Matrix4x4[64]; cache.a[k] = arr; }
                     else if (cn == arr.Length) { System.Array.Resize(ref arr, cn * 2); cache.a[k] = arr; }
+                    if (k == MixedKey)
+                    {
+                        if (cache.tints == null || cache.tints.Length < arr.Length)
+                            System.Array.Resize(ref cache.tints, arr.Length);
+                        cache.tints[cn] = MixedTint(i, s);
+                    }
                     arr[cn] = mat;
                     cache.c[k] = cn + 1;
                 }
@@ -417,21 +454,23 @@ public class VoxelRenderer
         int keys = mats.Length;
         for (int k = 0; k < keys; k++)
         {
+            int batch = k == MixedKey ? MixedBatch : BATCH;
             for (int c = 0; c < cc.Length; c++)
             {
                 if (!visible[c]) continue;
                 int cn = cc[c].c[k];
                 if (cn == 0) continue;
                 var src = cc[c].a[k];
-                if (buf[k] == null) buf[k] = new Matrix4x4[BATCH];
+                if (buf[k] == null) buf[k] = new Matrix4x4[batch];
                 int off = 0;
                 while (off < cn)
                 {
-                    int take = Mathf.Min(BATCH - cnt[k], cn - off);
+                    int take = Mathf.Min(batch - cnt[k], cn - off);
                     System.Array.Copy(src, off, buf[k], cnt[k], take);
+                    if (k == MixedKey) System.Array.Copy(cc[c].tints, off, tintBatch, cnt[k], take);
                     cnt[k] += take;
                     off += take;
-                    if (cnt[k] == BATCH) Flush(k);
+                    if (cnt[k] == batch) Flush(k);
                 }
             }
             Flush(k);

@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using CellRules;
 
 public class SimulationManager
 {
@@ -25,6 +26,7 @@ public class SimulationManager
 
     readonly SimContext c;
     readonly ReactionSystem reactions;
+    readonly ReactionEvents events;
     readonly PowderSystem powder;
     readonly LiquidSystem liquid;
     readonly GasSystem gas;
@@ -77,7 +79,10 @@ public class SimulationManager
     public SimulationManager(SimContext ctx)
     {
         c = ctx;
-        reactions = new ReactionSystem(ctx);
+        events = new ReactionEvents(ctx);
+        reactions = new ReactionSystem(ctx, events);
+        if (ctx.reg.stateMerge != null)
+            Array.Copy(ctx.reg.stateMerge, ctx.ops.mergeOf, ctx.reg.n);
         powder = new PowderSystem(ctx);
         liquid = new LiquidSystem(ctx);
         gas = new GasSystem(ctx);
@@ -109,6 +114,17 @@ public class SimulationManager
         colorStart[8] = n;
     }
 
+    public void ResetSeed(uint seed)
+    {
+        tick = 0;
+        c.rnd.Reset(seed);
+        workers = Array.Empty<Worker>();
+        liquid.ResetSequence();
+        liquidAcc = 0;
+    }
+
+    public void SetParticles(FreeParticles particles) => events.Particles = particles;
+
     public void SetFocus(int x, int y, int z)
     {
         fx = x; fy = y; fz = z;
@@ -134,7 +150,7 @@ public class SimulationManager
             {
                 var wk = new Worker();
                 wk.ctx = SimWorkerContext.Create(c);
-                wk.reactions = new ReactionSystem(wk.ctx);
+                wk.reactions = new ReactionSystem(wk.ctx, events);
                 wk.powder = new PowderSystem(wk.ctx);
                 wk.liquid = new LiquidSystem(wk.ctx);
                 wk.gas = new GasSystem(wk.ctx);
@@ -147,7 +163,7 @@ public class SimulationManager
 
     // Выполнить работу над чанками из batch[0..cnt): mode 0 - обход клеток, 1 - вода.
     // Чанк целиком достаётся одному воркеру
-    void RunBatch(int cnt, int mode, int salt, bool flip, int matCount)
+    void RunBatch(int cnt, int mode, int salt, int matCount)
     {
         if (cnt == 0) return;
         int nw = curThreads < cnt ? curThreads : cnt;
@@ -157,7 +173,7 @@ public class SimulationManager
             for (int k = wi; k < cnt; k += nw)
             {
                 int ch = batch[k];
-                if (mode == 0) WalkChunk(wk, ch, salt, flip, matCount);
+                if (mode == 0) WalkChunk(wk, ch, salt, matCount);
                 else wk.liquid.FlowChunk(ch, salt);
             }
         });
@@ -191,7 +207,7 @@ public class SimulationManager
         int cnt = 0;
         for (int ch = 0; ch < w.chunkCount; ch++)
             if (w.chunkActive[ch] && hasLiquid[ch]) batch[cnt++] = ch;
-        RunBatch(cnt, 1, salt, false, 0);
+        RunBatch(cnt, 1, salt, 0);
         liquid.EndFlow();
     }
 
@@ -236,7 +252,7 @@ public class SimulationManager
     }
 
     // Обход клеток одного чанка (может выполняться на другом потоке со своим воркером)
-    void WalkChunk(Worker wk, int chunk, int salt, bool flip, int matCount)
+    void WalkChunk(Worker wk, int chunk, int salt, int matCount)
     {
         var ctx = wk.ctx;
         var w = ctx.w;
@@ -245,7 +261,7 @@ public class SimulationManager
         var moved = w.moved;
 
         const int CB = VoxelWorld.ChunkBits;
-        const int CS = VoxelWorld.ChunkSize;
+        const int Mask = VoxelWorld.ChunkMask;
 
         if (!w.chunkActive[chunk]) return;
 
@@ -260,66 +276,54 @@ public class SimulationManager
         int x0 = cx << CB;
         int y0 = cy << CB;
         int z0 = cz << CB;
-        int x1 = x0 + CS;
-        if (x1 > w.sx) x1 = w.sx;
-        int cnt = x1 - x0;
-
-        for (int ly = 0; ly < CS; ly++)
+        // Нечётный шаг взаимно прост с 2^ChunkShift: перестановка без повторов и аллокаций.
+        uint order = RuleBook.Hash(ctx.rnd.WorldSeed, tick, chunk, -1);
+        const int volume = VoxelWorld.ChunkVolume;
+        int local = (int)order & (volume - 1);
+        int stride = (int)(order >> 16) | 1;
+        for (int k = 0; k < volume; k++, local = (local + stride) & (volume - 1))
         {
-            int y = y0 + ly;
-            if (y >= w.sy) break;
-
-            for (int lzi = 0; lzi < CS; lzi++)
+            int i = (chunk << VoxelWorld.ChunkShift) | local;
+            byte m = g[i];
+            if (m == 0 || moved[i] || m >= matCount) continue;
+            int x = x0 + (local & Mask), y = y0 + (local >> (2 * CB)), z = z0 + ((local >> CB) & Mask);
+            if (!w.In(x, y, z)) continue;
+            bool mixed = w.IsMixed(i);
+            if ((reg.hasRule[m] || mixed) && wk.reactions.Apply(x, y, z, i, m, tick)) continue;
+            if (mixed)
             {
-                int lz = flip ? lzi : CS - 1 - lzi;
-                int z = z0 + lz;
-                if (z >= w.sz) continue;
-
-                // Индекс первой клетки строки внутри чанка
-                int rowBase = (chunk << VoxelWorld.ChunkShift) | (ly << (2 * CB)) | (lz << CB);
-
-                for (int xi = 0; xi < cnt; xi++)
+                var mix = w.Mixture(i);
+                for (int p = 0; p < mix.Count; p++)
                 {
-                    int lx = flip ? cnt - 1 - xi : xi;
-                    int x = x0 + lx;
-                    int i = rowBase | lx;
-                    byte m = g[i];
-                    if (m == 0 || moved[i] || m >= matCount) continue;
-
-                    if (reg.hasRule[m])
+                    byte id = mix.Id(p);
+                    if (reg.lifeCh[id] > 0 && ctx.Chance(reg.lifeCh[id]) && ctx.ops.DecayPart(i, id, reg.decay[id]))
                     {
-                        // В Reduced за один расчёт делается столько попыток реакции, сколько тиков пропущено
-                        bool reacted = false;
-                        for (int a = 0; a < mul; a++)
-                        {
-                            if (wk.reactions.Apply(x, y, z, i, m)) { reacted = true; break; }
-                        }
-                        if (reacted) continue;
-                    }
-
-                    if (reg.lifeCh[m] > 0f && ctx.Chance(reg.lifeCh[m]))
-                    {
-                        ctx.ops.Transform(i, reg.decay[m]);
-                        w.moved[i] = true;
-                        continue;
-                    }
-
-                    switch (reg.kind[m])
-                    {
-                        case MatKind.Powder: wk.powder.Step(x, y, z, i, m); break;
-                        case MatKind.Liquid: wk.liquid.StepSwap(x, y, z, i, m); break;
-                        case MatKind.Gas:
-                        case MatKind.Effect:
-                            if (ceilingVent && y == w.sy - 1)
-                            {
-                                ctx.ops.Clear(i);
-                                w.moved[i] = true;
-                                break;
-                            }
-                            wk.gas.Step(x, y, z, i, m);
-                            break;
+                        moved[i] = true;
+                        break;
                     }
                 }
+                if (moved[i]) continue;
+            }
+            else if (reg.lifeCh[m] > 0f && ctx.Chance(reg.lifeCh[m]))
+            {
+                ctx.ops.Transform(i, reg.decay[m]);
+                moved[i] = true;
+                continue;
+            }
+            switch (reg.kind[m])
+            {
+                case MatKind.Powder: wk.powder.Step(x, y, z, i, m); break;
+                case MatKind.Liquid: wk.liquid.StepSwap(x, y, z, i, m); break;
+                case MatKind.Gas:
+                case MatKind.Effect:
+                    if (ceilingVent && y == w.sy - 1)
+                    {
+                        ctx.ops.Clear(i);
+                        moved[i] = true;
+                        break;
+                    }
+                    wk.gas.Step(x, y, z, i, m);
+                    break;
             }
         }
     }
@@ -338,7 +342,6 @@ public class SimulationManager
         w.ClearMoved();
         Array.Clear(w.chunkEvent, 0, w.chunkEvent.Length);
         tick++;
-        bool flip = (tick & 1) == 0;
 
         sched.borderRing = borderRing;
         activeChunks = sched.Update(tick, fx, fz, fullRadius, reducedPeriod, useLevels && hasFocus, useSleep);
@@ -375,7 +378,7 @@ public class SimulationManager
             if (!curPar)
             {
                 for (int k = from; k < to; k++)
-                    WalkChunk(mainWorker, colorOrder[k], salt, flip, matCount);
+                    WalkChunk(mainWorker, colorOrder[k], salt, matCount);
             }
             else
             {
@@ -386,12 +389,15 @@ public class SimulationManager
                     int ch = colorOrder[k];
                     if (w.chunkActive[ch]) batch[cnt++] = ch;
                 }
-                RunBatch(cnt, 0, salt, flip, matCount);
+                RunBatch(cnt, 0, salt, matCount);
             }
         }
 
         // Фаза событий: применить просьбы чанков к соседям
         c.ops.ApplyPending();
+        w.deferEvents = false;
+        events.Resolve();
+        w.deferEvents = true;
 
         long p3 = PerfStats.Now();
         PerfStats.phMain += p3 - p2;

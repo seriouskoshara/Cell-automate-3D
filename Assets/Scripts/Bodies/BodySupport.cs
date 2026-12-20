@@ -4,6 +4,7 @@ using UnityEngine;
 
 // Опоры: после разрушения твёрдое, потерявшее связь с якорем, отделяется телом или рассыпается частицами.
 // Якорь: твёрдая клетка слоя y = 0, неразрушаемые материалы и материалы из списка anchorMaterials.
+// Запуск проверки: явный запрос CheckSupport (взрыв, кисть) и события SupportEvents.Lost (потеря твёрдой клетки).
 // Часть класса BodyManager. Размеры мира по каждой оси должны быть меньше 1024.
 public partial class BodyManager
 {
@@ -22,6 +23,10 @@ public partial class BodyManager
     [Tooltip("Запас вокруг радиуса разрушения, в клетках")]
     public float supportMargin = 2f;
     public int maxSupportSuspects = 20000;
+    [Tooltip("Проверять опоры автоматически при потере твёрдой клетки (выгорание, таяние, кисть, реакции)")]
+    public bool supportFromEvents = true;
+    [Tooltip("Сколько потерянных клеток разбирать за кадр. Остальные ждут в очереди")]
+    public int supportEventsPerFrame = 3000;
 
     struct SupReq
     {
@@ -48,6 +53,7 @@ public partial class BodyManager
     readonly List<bool> supRes = new List<bool>();
     readonly List<int> supStack = new List<int>();
     readonly List<int> supComp = new List<int>();
+    readonly List<int> evtCells = new List<int>();
 
     int[] supVis;
     int supCounter;
@@ -178,8 +184,20 @@ public partial class BodyManager
     void ProcessSupport()
     {
         RunCrumble();
-        if (supReqs.Count == 0) return;
-        if (!supportEnabled) { supReqs.Clear(); return; }
+        SupportEvents.Enabled = supportEnabled && supportFromEvents;
+
+        if (!supportEnabled)
+        {
+            supReqs.Clear();
+            SupportEvents.Clear();
+            return;
+        }
+
+        evtCells.Clear();
+        if (supportFromEvents && w != null)
+            SupportEvents.Drain(evtCells, supportEventsPerFrame);
+
+        if (supReqs.Count == 0 && evtCells.Count == 0) return;
 
         BuildAnchors();
         if (supVis == null || supVis.Length != w.Length)
@@ -212,6 +230,37 @@ public partial class BodyManager
                         suspects++;
                         CheckComponent(x, y, z, i, ri);
                     }
+        }
+
+        // События: твёрдые соседи потерянных клеток. Импульса нет (power = 0)
+        if (evtCells.Count > 0)
+        {
+            int ex, ey, ez;
+            w.Coords(evtCells[0], out ex, out ey, out ez);
+            int evtIdx = supReqs.Count;
+            supReqs.Add(new SupReq { cx = ex, cy = ey, cz = ez, radius = 0f, power = 0f, dir = Vector3.zero });
+
+            for (int e = 0; e < evtCells.Count && suspects <= maxSupportSuspects; e++)
+            {
+                int ci = evtCells[e];
+                if (ci < 0 || ci >= w.Length) continue;
+                if (!w.chunkLoaded[ci >> VoxelWorld.ChunkShift]) continue;
+                if (isSol[w.g[ci]]) continue;          // клетка снова твёрдая
+
+                int x, y, z;
+                w.Coords(ci, out x, out y, out z);
+                for (int d = 0; d < 6; d++)
+                {
+                    int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
+                    if (!w.In(nx, ny, nz)) continue;
+                    int j = w.Idx(nx, ny, nz);
+                    if (!w.chunkLoaded[j >> VoxelWorld.ChunkShift]) continue;
+                    if (!isSol[w.g[j]]) continue;
+                    if (supVis[j] >= supBase) continue;
+                    suspects++;
+                    CheckComponent(nx, ny, nz, j, evtIdx);
+                }
+            }
         }
 
         for (int gi = 0; gi < supGroups.Count; gi++)

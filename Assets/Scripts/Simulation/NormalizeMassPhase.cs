@@ -19,6 +19,8 @@ public static class NormalizeMassPhase
 
         var g = world.g;
         var mass = world.mass;
+        var state = world.state;
+        var newState = world.newState;
         int start = world.ChunkBase(chunk);
         int end = start + VoxelWorld.ChunkVolume;
         int created = 0;
@@ -32,6 +34,8 @@ public static class NormalizeMassPhase
 
             if (m == 0)
             {
+                // Только воздух не имеет состояния: у порошка или эффекта масса тоже нулевая.
+                if (state[i] != 0 || newState[i] != 0) state[i] = newState[i] = 0;
                 if (mass[i] != 0f) { mass[i] = 0f; world.MarkDirty(i); }
                 continue;
             }
