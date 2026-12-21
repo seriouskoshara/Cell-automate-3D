@@ -1,5 +1,52 @@
 using UnityEngine;
 using UnityEngine.Rendering;
+using CellRules;
+
+// Контакт двух материалов без временной записи летящего вокселя в сетку.
+// Для пары поддерживаем прямые превращения X/Y, без операций над соседями.
+internal static class ShotContact
+{
+    internal static bool React(MaterialRegistry reg, ref byte body, ref byte effect,
+        float mass, ref byte state, uint seed, bool impact)
+    {
+        if (body == 0 || effect == 0 || body >= reg.n || effect >= reg.n) return false;
+        var rule = reg.contacts[body * reg.n + effect];
+        if (rule == null || rule.sets.Length == 0) return false;
+        bool first = rule.mx == body;
+        var a = first ? rule.x : rule.y;
+        var b = first ? rule.y : rule.x;
+        if (a.spaces.Count != 0 || b.spaces.Count != 0 ||
+            !a.Check(mass, state) || !b.Check(reg.kind[effect] == MatKind.Liquid ? 1 : 0, 0)) return false;
+        // В полёте вес задаёт вероятность за тик. При единственном ударе
+        // выбираем один из ненулевых исходов пропорционально его весу.
+        float roll = RuleBook.Roll(seed);
+        if (impact) roll *= rule.thresholds[rule.thresholds.Length - 1];
+        int k = 0;
+        while (k < rule.sets.Length && roll >= rule.thresholds[k]) k++;
+        if (k == rule.sets.Length) return false;
+        var set = rule.sets[k];
+        foreach (var result in set)
+            if (result.src.action != ResultAction.SetMaterial ||
+                (result.src.target != ResultTarget.X && result.src.target != ResultTarget.Y)) return false;
+        byte old = body, oldEffect = effect, oldState = state;
+        foreach (var result in set)
+        {
+            var row = result.src;
+            seed = RuleBook.Mix(seed + 1);
+            if (RuleBook.Roll(seed) >= row.chance) continue;
+            if ((row.target == ResultTarget.X) != first) { effect = result.mat; continue; }
+            body = result.mat;
+            state = row.stateMode switch
+            {
+                StateSetMode.Keep => state,
+                StateSetMode.Set => (byte)row.stateMin,
+                StateSetMode.Random => (byte)(row.stateMin + RuleBook.Mix(seed) % (uint)(1 + row.stateMax - row.stateMin)),
+                _ => (byte)0
+            };
+        }
+        return old != body || oldEffect != effect || oldState != state;
+    }
+}
 
 // Снаряды: физические объекты, летящие по клеткам мира.
 // Позиции и скорости в клетках. Вызывать только когда фоновый тик не идёт.
@@ -8,15 +55,26 @@ public class Projectiles
     struct P
     {
         public Vector3 pos, vel;
-        public float gravity, radius, power, debris, size, life;
+        public GunRound round;
+        public Vector3 target, side;
+        public float age, distance, wave, nextTrail;
+        public byte trail, body, effect, state;
+        public float nextReaction;
+        public uint seed;
+        public Color color;
     }
 
+    readonly CellOperations ops;
+    readonly MaterialLibrary library;
+    MaterialPropertyBlock props;
+    readonly Vector4[] colors = new Vector4[1023];
     readonly VoxelWorld w;
     readonly MaterialRegistry reg;
     readonly FreeParticles fp;
 
     P[] a = new P[256];
     int count;
+    uint sequence;
 
     Mesh mesh;
     Material mat;
@@ -24,41 +82,95 @@ public class Projectiles
 
     public int Count { get { return count; } }
 
-    public Projectiles(VoxelWorld world, MaterialRegistry registry, FreeParticles particles)
+    public Projectiles(VoxelWorld world, MaterialRegistry registry, FreeParticles particles, CellOperations operations, MaterialLibrary lib)
     {
-        w = world; reg = registry; fp = particles;
+        ops = operations; library = lib; w = world; reg = registry; fp = particles;
+    }
 
+    void InitGraphics()
+    {
+        props = new MaterialPropertyBlock();
         var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
         mesh = tmp.GetComponent<MeshFilter>().sharedMesh;
         Object.Destroy(tmp);
 
-        Shader sh = Shader.Find("Universal Render Pipeline/Lit");
-        if (sh == null) sh = Shader.Find("Standard");
-        if (sh == null) sh = Shader.Find("Unlit/Color");
-        mat = new Material(sh);
-        Color c = new Color(1f, 0.75f, 0.2f);
-        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
-        if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
+        mat = new Material(Shader.Find("Hidden/ShotVoxel"));
         mat.enableInstancing = true;
     }
 
     public void Clear() { count = 0; }
 
-    public void Spawn(Vector3 posCells, Vector3 velCells, float gravity,
-                      float radius, float power, float debris, float size, float life)
+    public void Dispose() { if (mat != null) Object.Destroy(mat); }
+
+    public void Spawn(Vector3 start, Vector3 velocity, Vector3 target, GunRound round, Vector3 barrel = default)
     {
         if (count == a.Length) System.Array.Resize(ref a, count * 2);
-        a[count++] = new P
-        {
-            pos = posCells, vel = velCells, gravity = gravity,
-            radius = radius, power = power, debris = debris, size = size, life = life
+        byte body = round.material != null ? round.materialId : GunMaterial.Resolve(round.body, library, reg);
+        var p = new P {
+            pos = start, vel = velocity, target = target, round = round, body = body,
+            effect = round.effect, seed = RuleBook.Mix(++sequence),
+            side = Vector3.Cross(Vector3.up, velocity).normalized,
+            color = round.material?.color ?? (body == 0 ? Color.white : library.materials[body].color),
+            trail = GunMaterial.Resolve(round.trail, library, reg),
+            nextTrail = 3
         };
+        // Если ствол упирается в стену, попадание происходит перед срезом.
+        int steps = Mathf.CeilToInt(barrel.magnitude * 4);
+        for (int i = 1; i <= steps; i++)
+        {
+            p.pos = start + barrel * ((float)i / steps);
+            var c = Vector3Int.FloorToInt(p.pos);
+            if (w.In(c.x,c.y,c.z) &&
+                (!Passable(w.g[w.Idx(c.x,c.y,c.z)], p.effect) || BodyManager.IsBodyCell(c.x,c.y,c.z)))
+            {
+                Finish(p,GunCard.Contact);
+                return;
+            }
+        }
+        if (!ReactInFlight(ref p)) a[count++] = p;
     }
 
-    bool Passable(byte id)
+    bool ReactInFlight(ref P p)
+    {
+        if (p.effect == 0 || p.age < p.nextReaction) return false;
+        p.nextReaction += 1f / Mathf.Max(1, reg.StepsPerSecond);
+        byte effect = p.effect, body = p.body;
+        p.seed = RuleBook.Mix(p.seed + 1);
+        if (!ShotContact.React(reg, ref p.body, ref p.effect, ops.IsLiquid(body) ? 1 : 0,
+            ref p.state, p.seed, false)) return false;
+        if (p.body == 0) return true;
+        if (p.body != body)
+        {
+            // Например, Oil + Fire: порция топлива сгорела, огонь остаётся в мире.
+            if (p.body == effect || reg.kind[p.body] == MatKind.Effect || reg.kind[p.body] == MatKind.Gas)
+            {
+                Deposit(p.pos, p.body, p.state);
+                return true;
+            }
+            p.round.material = library.materials[p.body].Copy();
+            p.round.materialId = p.body;
+            p.color = p.round.material.color;
+        }
+        return false;
+    }
+
+    void Deposit(Vector3 pos, byte id, byte state = 0)
+    {
+        if (id == 0) return;
+        var c = Vector3Int.FloorToInt(pos);
+        if (!w.In(c.x,c.y,c.z) || BodyManager.IsBodyCell(c.x,c.y,c.z)) return;
+        int i = w.Idx(c.x,c.y,c.z);
+        if (w.g[i] != 0) return;
+        ops.Create(i,id);
+        w.state[i] = state;
+        if (ops.IsLiquid(id)) ops.AddCreated(i >> VoxelWorld.ChunkShift, 1);
+    }
+
+    bool Passable(byte id, byte effect)
     {
         if (id == 0) return true;
-        return id < reg.n && reg.kind[id] == MatKind.Gas;
+        return id < reg.n && (reg.kind[id] == MatKind.Gas ||
+            (id == effect && reg.kind[id] == MatKind.Effect));
     }
 
     void Remove(int k)
@@ -78,36 +190,157 @@ public class Projectiles
         }
     }
 
-    // true - снаряд закончился (попал, вылетел или истёк по времени)
+    void Finish(P p, GunCard cause)
+    {
+        GunRound r = p.round;
+        bool payload = r.trigger == cause;
+        var c = Vector3Int.FloorToInt(p.pos);
+        if (!w.In(c.x,c.y,c.z)) return;
+        bool blast = payload && r.payload == GunCard.Blast;
+        bool reacted = false;
+        if (cause == GunCard.Contact)
+        {
+            int i = w.Idx(c.x,c.y,c.z);
+            byte target = w.g[i], state = w.state[i];
+            byte source = p.effect != 0 ? p.effect : p.body;
+            if (BodyManager.IsBodyCell(c.x,c.y,c.z))
+                reacted = BodyManager.ReactToShot(w, i, source, p.seed);
+            else if (!w.IsMixed(i) && ShotContact.React(reg, ref target, ref source, w.mass[i], ref state, p.seed, true)
+                && (target != w.g[i] || state != w.state[i]))
+            {
+                ops.Transform(i, target);
+                w.state[i] = state;
+                w.TouchAwake(i);
+                reacted = true;
+            }
+        }
+        if ((cause == GunCard.Contact && !reacted) || blast)
+            fp.Explode(c.x,c.y,c.z, blast ? 4 : r.radius, blast ? r.power * 2 : r.power, .6f, p.vel);
+        if (payload && r.payload == GunCard.Deposit) Deposit(p.pos,p.body);
+    }
+
     bool Advance(int k, float dt)
     {
         P p = a[k];
-        p.vel.y -= p.gravity * dt;
-        p.life -= dt;
-
-        float speed = p.vel.magnitude;
-        int n = Mathf.Max(1, Mathf.CeilToInt(speed * dt / 0.5f));
-        float h = dt / n;
-
+        GunRound r = p.round;
+        Vector3 to = p.target - p.pos;
+        if (r.guided && Vector3.Dot(to,p.vel) > 0)
+            p.vel = Vector3.RotateTowards(p.vel,to.normalized * r.speed,dt * 4,0);
+        p.vel.y -= r.gravity * dt;
+        int n = Mathf.Max(1, Mathf.CeilToInt((p.vel.magnitude + 24) * dt * 2));
         for (int s = 0; s < n; s++)
         {
-            Vector3 np = p.pos + p.vel * h;
-            int cx = Mathf.FloorToInt(np.x), cy = Mathf.FloorToInt(np.y), cz = Mathf.FloorToInt(np.z);
-
-            if (cx < 0 || cz < 0 || cy < 0 || cx >= w.sx || cz >= w.sz) return true;
-            if (cy >= w.sy) { p.pos = np; continue; }
-
-            // Попадание: вещество мира или воксель тела
-            if (!Passable(w.g[w.Idx(cx, cy, cz)]) || BodyManager.IsBodyCell(cx, cy, cz))
+            float h = dt / n;
+            p.age += h;
+            float wave = r.sine ? Mathf.Sin(p.age * 24) : 0;
+            Vector3 step = p.vel * h + p.side * (wave - p.wave);
+            p.wave = wave;
+            p.distance += step.magnitude;
+            p.pos += step;
+            var c = Vector3Int.FloorToInt(p.pos);
+            if (c.x < 0 || c.z < 0 || c.y < 0 || c.x >= w.sx || c.z >= w.sz) return true;
+            if (c.y < w.sy && (!Passable(w.g[w.Idx(c.x,c.y,c.z)], p.effect) || BodyManager.IsBodyCell(c.x,c.y,c.z)))
             {
-                fp.Explode(cx, cy, cz, p.radius, p.power, p.debris, p.vel);
+                Finish(p,GunCard.Contact);
                 return true;
             }
-            p.pos = np;
+            if (ReactInFlight(ref p)) return true;
+            if (p.trail != 0 && p.distance >= p.nextTrail)
+            {
+                Vector3 pos = p.pos - p.vel.normalized * 2;
+                var kind = reg.kind[p.trail];
+                if (kind == MatKind.Gas || kind == MatKind.Effect) Deposit(pos, p.trail);
+                else fp?.TryAddTrail(pos, p.trail);
+                p.nextTrail += 3;
+            }
+            if (p.distance >= r.range || p.age >= r.range / r.speed) break;
         }
+        if (r.trigger == GunCard.Timer && p.age >= .3f) Finish(p,GunCard.Timer);
+        else if (p.distance >= r.range || p.age >= r.range / r.speed) Finish(p,GunCard.Expiry);
+        else { a[k] = p; return false; }
+        return true;
+    }
 
-        a[k] = p;
-        return p.life <= 0f;
+    void Draw(int n)
+    {
+        if (props == null) InitGraphics();
+        props.SetVectorArray("_Tint", colors);
+        Graphics.DrawMeshInstanced(mesh, 0, mat, buf, n, props, ShadowCastingMode.Off, false);
+    }
+
+    public void DrawAttachments(WeaponMount mount, Shotgun gun)
+    {
+        int n = 0;
+        var axis = mount.Left.rotation;
+        var tip = (mount.Left.position + mount.Right.position) * .5f;
+        float unit = mount.Scale;
+        if (gun.precision && mount.Handle)
+        {
+            var grip = mount.Handle;
+            colors[n] = new Color(.22f,.43f,.48f);
+            buf[n++] = Matrix4x4.TRS(grip.position + grip.rotation * new Vector3(-.25f,.5f,-1.8f) * unit, grip.rotation,
+                new Vector3(1.15f,1.65f,.5f) * unit);
+        }
+        void Box(Vector3 center, Vector3 size, Color tint)
+        {
+            colors[n] = tint;
+            buf[n++] = Matrix4x4.TRS(center, axis, size * unit);
+        }
+        if (gun.triple)
+            Box(mount.Muzzle(2) - axis * Vector3.forward * unit, new Vector3(.5f,.5f,2),new Color(.1f,.14f,.19f));
+        if (gun.scope || gun.guidance)
+            Box(tip + axis * new Vector3(0,.5f,-3.3f) * unit, new Vector3(.5f,.5f,1.3f),
+                gun.guidance ? Color.green : Color.gray);
+        for (int i = 0; i < gun.blocks.Length; i++)
+        {
+            var b = gun.blocks[i];
+            if (b == BarrelBlock.Empty) continue;
+            Box(tip + axis * new Vector3(0,.25f,i-2.7f) * unit, new Vector3(1.2f,.4f,.5f), BlockTint(b));
+        }
+        if (gun.Shield) Box(tip - axis * Vector3.forward * (.4f * unit),new Vector3(1.5f,1,.25f),Color.cyan);
+        if (n > 0) Draw(n);
+    }
+
+    Color BlockTint(BarrelBlock b)
+    {
+        if (b == BarrelBlock.Split) return Color.yellow;
+        if (b == BarrelBlock.Sine) return Color.magenta;
+        byte id = GunMaterial.Resolve(b, library, reg);
+        return id == 0 ? Color.white : library.materials[id].color;
+    }
+
+    public void DrawGun(Vector3 origin, Quaternion aim, float vs, Shotgun gun)
+    {
+        int n = 0;
+        var wood = new Color(.42f,.16f,.05f);
+        var steel = new Color(.1f,.14f,.19f);
+        Quaternion hinge = Quaternion.Euler(gun.Remaining > 0 ? 32 : 0,0,0);
+        void Box(Vector3 center, Vector3 size, Color tint, bool front = false)
+        {
+            Quaternion rotation = front ? aim * hinge : aim;
+            colors[n] = tint;
+            buf[n++] = Matrix4x4.TRS((origin + rotation * center) * vs, rotation, size * vs);
+        }
+        Box(new Vector3(0,-.3f,-1.7f),new Vector3(.9f,1,2.6f),gun.precision ? steel : wood);
+        Box(Vector3.zero,new Vector3(1.4f,1,1.3f),Color.gray);
+        Box(new Vector3(0,.65f,0),gun.scope ? new Vector3(.5f,.5f,1.6f) : Vector3.one * .25f,
+            gun.guidance ? Color.green : steel);
+        Box(new Vector3(0,-.4f,1.75f),new Vector3(1.2f,.4f,2),wood,true);
+        for (int i = 0; i < gun.Muzzles; i++)
+        {
+            float x = (i - (gun.Muzzles-1)*.5f)*.65f;
+            Box(new Vector3(x,0,2.5f),new Vector3(.6f,.6f,5),steel,true);
+            Box(new Vector3(x,0,5),new Vector3(.5f,.5f,.04f),Color.black,true);
+        }
+        for (int i = 0; i < gun.blocks.Length; i++)
+        {
+            BarrelBlock b = gun.blocks[i];
+            if (b == BarrelBlock.Empty) continue;
+            Color tint = BlockTint(b);
+            Box(new Vector3(0,.3f,1.4f+i),new Vector3(.7f*gun.Muzzles,.35f,.5f),tint,true);
+        }
+        if (gun.Shield) Box(new Vector3(0,0,4.2f),new Vector3(2.2f,1,.25f),Color.cyan,true);
+        Draw(n);
     }
 
     public void Render(float vs)
@@ -118,15 +351,24 @@ public class Projectiles
         {
             Vector3 v = a[k].vel;
             Quaternion rot = v.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(v) : Quaternion.identity;
-            float sz = a[k].size * vs;
+            float sz = a[k].round.size * vs;
+            var round = a[k].round;
+            Color tint = a[k].color * (round.glow ? 5 : 1 + (round.material?.glow ?? 0));
+            byte effect = a[k].effect;
+            if (effect != 0 && effect < reg.n)
+            {
+                var coating = library.materials[effect];
+                tint = Color.Lerp(tint, coating.color * (1 + coating.glow), .5f);
+            }
+            colors[n] = tint;
             buf[n++] = Matrix4x4.TRS(a[k].pos * vs, rot, new Vector3(sz, sz, sz * 3f));
             if (n == buf.Length)
             {
-                Graphics.DrawMeshInstanced(mesh, 0, mat, buf, n, null, ShadowCastingMode.Off, false);
+                Draw(n);
                 n = 0;
             }
         }
         if (n > 0)
-            Graphics.DrawMeshInstanced(mesh, 0, mat, buf, n, null, ShadowCastingMode.Off, false);
+            Draw(n);
     }
 }

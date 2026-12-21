@@ -10,6 +10,7 @@ public enum MatKind { Empty, Gas, Effect, Liquid, Powder, Solid }
 [Serializable]
 public class MatDef
 {
+    public MatDef Copy() => (MatDef)MemberwiseClone();
     public int id = -1;
     public string name = "New";
     public MatKind kind = MatKind.Powder;

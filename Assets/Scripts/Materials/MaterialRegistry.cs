@@ -4,6 +4,7 @@ using UnityEngine;
 public class MaterialRegistry
 {
     public int n;
+    public float StepsPerSecond { get; private set; }
     public MatKind[] kind;
     public float[] dens, visc, buoy, lifeCh, size, vari;
     public float[] minMassOf, dampOf, brushVolume;
@@ -48,6 +49,7 @@ public class MaterialRegistry
 
     public void Build(MaterialLibrary library, float stepsPerSecond)
     {
+        StepsPerSecond = stepsPerSecond;
         warnings.Clear();
         var mt = library.materials;
 

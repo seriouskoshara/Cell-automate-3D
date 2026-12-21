@@ -6,8 +6,9 @@ using UnityEngine.InputSystem;
 #endif
 
 // Все тесты одним нажатием (F9). Этот файл только запускает проверки и собирает отчёт.
-// Сами проверки лежат в Assets/Scripts/AllTests: GoldenTests, LevelTests, SleepTests, PlayerTests,
-// ColumnTests, RingTests, AdaptiveTests, WaterSurfaceTests, PerfBench, TestFixture, SimTestRunner (F5), SimMassTest (F6), ChunkTest (F8).
+// Сами проверки лежат в Assets/AllTests: GoldenTests, LevelTests, SleepTests, PlayerTests,
+// ColumnTests, RingTests, AdaptiveTests, WaterSurfaceTests, ShotgunTests, BlockModelTests, BlockRigTests,
+// PerfBench, TestFixture, SimTestRunner (F5), SimMassTest (F6), ChunkTest (F8).
 // Единый отчёт копируется в буфер обмена и пишется в AllTestsReport.txt
 public class AllTests : MonoBehaviour
 {
@@ -88,6 +89,12 @@ public class AllTests : MonoBehaviour
         sb.Append(captured.ToString());
         sb.AppendLine();
         sb.AppendLine("=== Состояние и карточки реакций ===");
+        try { ShotgunTests.Run(); sb.AppendLine("PASS ТОЗ-БМ, очередь, блоки и перки"); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { BlockModelTests.Run(sb); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { BlockRigTests.Run(sb); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { LiquidStateTests.Run(); sb.AppendLine("PASS Слияние, грани и выгрузка состояния жидкости"); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { LiquidStateTests.ConnectedSurface(); sb.AppendLine("PASS Выравнивание через повороты, сон, выгрузка и слив"); }

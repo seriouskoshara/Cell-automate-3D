@@ -356,7 +356,9 @@ public static class LiquidMixTests
         Require(!w.IsMixed(0) && mix.Equals(w.Mixture(top)), "Swap потерял состав");
         var particles = new FreeParticles(w, c.ops, c.reg, 4) { maxAge = 0 };
         Require(particles.Emit(top, Vector3.zero) && !w.IsMixed(top), "Вылет смеси");
-        particles.Step(.02f);
+        c.ops.Create(0, Sand);
+        for (int j = 0; j < 20 && particles.count > 0; j++) particles.Step(.02f);
+        c.ops.Clear(0);
         Require(mix.Equals(w.Mixture(top)), "Посадка смеси");
         c.ops.Swap(0, top);
         c.ops.Create(top, Sand);

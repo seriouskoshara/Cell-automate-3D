@@ -9,6 +9,12 @@ public class PlayerController
     readonly VoxelWorld w;
     readonly MaterialRegistry reg;
     readonly GameObject body;
+    readonly BlockModelActor actor;
+    public BlockModelActor Actor => actor;
+    bool shooting;
+    Vector3 travelled;
+    float terrainScale, aimPitch;
+    bool aiming;
 
     public Vector3 pos;
     float vy;
@@ -28,10 +34,24 @@ public class PlayerController
 
     const float Eps = 0.001f;
 
-    public PlayerController(VoxelWorld world, MaterialRegistry registry)
+    public PlayerController(VoxelWorld world, MaterialRegistry registry, BlockModel source = null,
+        float cellSize = .25f, float diameter = 5)
     {
         w = world;
         reg = registry;
+        if (source && source.blocks.Count != 0)
+        {
+            height = 12 * cellSize;
+            radius = Mathf.Clamp(diameter,4,6) * cellSize * .5f;
+            body = new GameObject("Player");
+            actor = body.AddComponent<BlockModelActor>();
+            actor.model = source;
+            actor.fitPlayer = true;
+            actor.cellSize = cellSize;
+            actor.startClip = source.idleClip;
+            actor.Rebuild();
+            return;
+        }
 
         body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
         body.name = "Player";
@@ -144,8 +164,57 @@ public class PlayerController
 
     void UpdateBody()
     {
+        if (actor) { body.transform.position = pos; return; }
         body.transform.position = pos + Vector3.up * (height * 0.5f);
         body.transform.localScale = new Vector3(radius * 2f, height * 0.5f, radius * 2f);
+    }
+
+    public void ShowShot(Vector3 direction)
+    {
+        if (!actor) return;
+        actor.Recoil();
+        direction.y = 0;
+        if (direction.sqrMagnitude > .0001f) body.transform.forward = direction;
+        var clip = actor.model.motions.Find(m => m.name == actor.model.shotClip);
+        if (clip == null || clip.loop) return;
+        actor.PlayUpper(clip.name);
+        shooting = true;
+    }
+
+    public void Aim(Vector3 direction)
+    {
+        if (!actor || !actor.UsesRig) return;
+        aiming = direction.sqrMagnitude > .0001f;
+        if (!aiming) return;
+        aimPitch = Mathf.Asin(Mathf.Clamp(direction.normalized.y,-1,1))*Mathf.Rad2Deg;
+        direction.y = 0;
+        if (direction.sqrMagnitude > .0001f) body.transform.forward = direction;
+    }
+
+    public void ShowReload()
+    {
+        if (!actor || !actor.UsesRig) return;
+        var action = actor.model.motions.Find(m => m.name == actor.model.reloadClip);
+        if (action != null && !action.loop) actor.PlayUpper(action.name);
+    }
+
+    public void PrepareRig(float dt, float vs)
+    {
+        if (!actor || !actor.UsesRig) return;
+        terrainScale = vs;
+        actor.PrepareRig(dt, travelled, grounded && !inWater, aiming, aimPitch, GroundHeight);
+    }
+
+    float GroundHeight(Vector3 sample)
+    {
+        int x = Mathf.FloorToInt(sample.x / terrainScale);
+        int z = Mathf.FloorToInt(sample.z / terrainScale);
+        if (x < 0 || z < 0 || x >= w.sx || z >= w.sz) return float.NaN;
+        int y0 = Mathf.RoundToInt(pos.y / terrainScale);
+        int range = Mathf.CeilToInt(actor.model.rig.probe * actor.ModelUnit / terrainScale);
+        for (int y = Mathf.Min(w.sy-1,y0+range-1); y >= Mathf.Max(0,y0-range-1); y--)
+            if (SolidCell(x,y,z) && !SolidCell(x,y+1,z)) return (y+1)*terrainScale;
+        return float.NaN;
     }
 
     public void Tick(float dt, float yaw, float vs)
@@ -175,7 +244,7 @@ public class PlayerController
             respawn = Input.GetKeyDown(KeyCode.T);
         }
 #endif
-        if (respawn) { Respawn(vs); return; }
+        if (respawn) { travelled = Vector3.zero; Respawn(vs); return; }
         Step(dt, yaw, vs, mx, mz, jump);
     }
 
@@ -186,6 +255,7 @@ public class PlayerController
         pushFound = false;
 
         if (Blocked(pos, vs)) Unstuck(vs);
+        var previous = pos;
 
         inWater = LiquidAt(pos + Vector3.up * (height * 0.4f), vs);
 
@@ -227,6 +297,18 @@ public class PlayerController
         probe.y -= 0.02f;
         grounded = Blocked(probe, vs);
 
+        travelled = pos - previous;
+        travelled.y = 0;
+        if (actor && (actor.UsesRig || !shooting || !actor.Running))
+        {
+            if (!actor.Running) shooting = false;
+            var source = actor.model;
+            bool moving = travelled.sqrMagnitude > .00000001f;
+            if (moving && !aiming) body.transform.forward = wish;
+            string clip = !grounded && !inWater ? source.jumpClip : moving ? source.walkClip : source.idleClip;
+            if (!source.motions.Exists(m => m.name == clip)) clip = source.idleClip;
+            actor.SetLocomotion(clip);
+        }
         UpdateBody();
     }
 

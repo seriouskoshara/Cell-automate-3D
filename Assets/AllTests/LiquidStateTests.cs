@@ -10,6 +10,8 @@ public static class LiquidStateTests
     {
         QuarterLevels();
         Displacement();
+        FullBasin();
+        RoundFront();
         foreach (int y in new[] { 1, C })
         {
             Fall(y, StateMerge.WeightedAvg, 20, 122, 46);
@@ -83,6 +85,52 @@ public static class LiquidStateTests
         Put(c, 2, 0, .5f, 0);
         Check(c.ops.EvictLiquid(1, -1, 0) && c.w.mass[0] == 1f && c.w.mass[1] == 0f &&
             c.w.mass[2] == 1f, "Вытеснение по четвертям");
+    }
+
+    static void FullBasin()
+    {
+        var c = Make(5, 4, 5);
+        var w = c.w;
+        for (int x = 0; x < 5; x++)
+        for (int z = 0; z < 5; z++)
+        for (int y = 0; y < 4; y++)
+        {
+            int i = w.Idx(x, y, z);
+            if (x == 0 || x == 4 || z == 0 || z == 4 || y == 3) c.ops.Create(i, Wall);
+            else c.ops.Create(i, Water, 1f);
+        }
+        int src = w.Idx(2, 0, 2), outlet = w.Idx(1, 3, 1);
+        var body = new System.Collections.Generic.HashSet<int> { src, w.Idx(2, 3, 2) };
+        c.ops.Clear(w.Idx(2, 3, 2));
+        Check(!c.ops.EvictLiquid(src, -1, 0, body) && w.mass[src] == 1f,
+            "Вода попала внутрь тела");
+        c.ops.Clear(outlet);
+        Check(c.ops.EvictLiquid(src, -1, 0, body) && w.g[src] == 0 && w.mass[outlet] == 1f,
+            "Вода не поднялась до свободного выхода");
+        float total = 0;
+        foreach (float v in w.mass) total += v;
+        Check(total == 27f, "Потеря массы при вытеснении");
+    }
+
+    static void RoundFront()
+    {
+        var c = Make(81, 8, 81);
+        for (int x = 36; x <= 44; x++)
+        for (int z = 36; z <= 44; z++)
+        for (int y = 0; y < 5; y++) c.ops.Create(c.w.Idx(x, y, z), Water, 1f);
+        var flow = new LiquidSystem(c);
+        for (int t = 0; t < 300; t++) flow.Flow();
+        // Среднее cos(4θ) с весом r⁴ выделяет выступы вдоль осей и диагоналей.
+        double bias = 0, weight = 0;
+        for (int x = -40; x <= 40; x++)
+        for (int z = -40; z <= 40; z++)
+        {
+            if (c.w.mass[c.w.Idx(40 + x, 0, 40 + z)] <= 0f) continue;
+            int r2 = x * x + z * z;
+            weight += r2 * r2;
+            bias += r2 * r2 - 8 * x * x * z * z;
+        }
+        Check(weight > 0 && Math.Abs(bias / weight) < .15, "Неравномерное растекание по плоскости");
     }
 
     static void Check(bool ok, string message)

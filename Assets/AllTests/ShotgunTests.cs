@@ -1,0 +1,91 @@
+using System;
+
+public static class ShotgunTests
+{
+    static void Check(bool result, string feature)
+    {
+        if (!result) throw new Exception("ТОЗ-БМ: " + feature);
+    }
+
+    public static void Run()
+    {
+        var g = new Shotgun();
+        var start = g.Build(0);
+        Check(start.Count == 1 && start.round.body == GunCard.Stone && start.round.size == .5f, "старт");
+        Check(start.Muzzle(0) == 0 && g.Build(1).Muzzle(0) == 1, "выбор дула");
+        g.programs[0] = new[] {GunCard.Stone, GunCard.Contact, GunCard.Blast};
+        g.blocks = new[] {BarrelBlock.Split, BarrelBlock.Sine, BarrelBlock.Oil};
+        int stage = -1;
+        var stones = g.Build(0, (i, r, count) => {
+            Check(i == stage++ && count == (i < 0 ? 1 : 4), "порядок деления");
+            Check(r.body == GunCard.Stone && r.trigger == GunCard.Contact && r.payload == GunCard.Blast,
+                "взрыв наследуется на каждом этапе");
+            Check(r.sine == (i >= 1) && r.trail == (i == 2 ? BarrelBlock.Oil : BarrelBlock.Empty),
+                "траектория и след после деления");
+        });
+        Check(stage == 3 && stones.Count == 4 && stones.Muzzle(3) == 0, "четыре камня");
+        Check(start.SplitOffset(0) == (0f,0f), "одиночная пуля по центру");
+        for (int i = 1; i < 4; i++)
+            Check(stones.SplitOffset(i).x - stones.SplitOffset(i-1).x > .099f, "интервал веера");
+        Check(stones.SplitOffset(0).x == -stones.SplitOffset(3).x, "симметрия веера");
+        g.volley = true;
+        g.programs[0] = new[] {GunCard.Speed, GunCard.Water, GunCard.Ice};
+        g.blocks = new[] {BarrelBlock.Fire, BarrelBlock.Split, BarrelBlock.Sine};
+        Check(g.Fire(out var shot) && g.Next == 1 && !g.Fire(out _), "темп");
+        Check(shot.Count == 8 && shot.round.damage == .25f && shot.round.trail == BarrelBlock.Fire &&
+            shot.round.sine && shot.round.speed == start.round.speed && shot.round.body == GunCard.Ice, "наследование");
+        g.blocks[0] = BarrelBlock.Split;
+        g.blocks[1] = BarrelBlock.Water;
+        g.programs[0][2] = GunCard.Oil;
+        Check(shot.blocks[0] == BarrelBlock.Fire && shot.cards[2] == GunCard.Ice, "снимок");
+        g.Tick(.3f);
+        Check(g.Fire(out var second) && second.round.trail == BarrelBlock.Water && second.Count == 8 &&
+            g.Remaining > 0 && g.Next == 0, "перезарядка");
+        g.Resize(5,4);
+        Check(g.Build(4).round.body == GunCard.Stone && !g.Fire(out _), "рост");
+        g.Tick(2);
+        g.Fire(out _);
+        g.Reload();
+        Check(g.Next == 0 && g.programs[0][2] == GunCard.Oil, "досрочная зарядка");
+        g.Resize(1,3);
+        g.Resize(2,3);
+        Check(g.programs[1][0] == GunCard.Empty, "удаление хвоста");
+        g.triple = g.scope = g.precision = true;
+        g.blocks[1] = g.blocks[2] = BarrelBlock.Split;
+        var full = g.Build(0);
+        var directions = new System.Collections.Generic.HashSet<(int,float,float)>();
+        for (int i = 0; i < full.Count; i++)
+        {
+            var offset = full.SplitOffset(i);
+            Check(directions.Add((full.Muzzle(i),offset.x,offset.y)), "разные направления при лимите");
+        }
+        Check(full.Count == Shotgun.Limit && full.shield && full.round.spread < start.round.spread &&
+            full.round.range > start.round.range, "модули");
+        g.triple = false;
+        Check(!g.Shield, "смена ствола");
+        g.shield = true;
+        Check(g.Shield, "съёмный щит");
+        g.shield = false;
+        Check(!g.Shield, "снятие щита");
+        g.programs[0] = new[]{GunCard.Water,GunCard.Timer,GunCard.Empty};
+        Check(g.Build(0).round.trigger == GunCard.Empty, "пустой таймер");
+        g.programs[0][2] = GunCard.Deposit;
+        Check(g.Build(0).round.trigger == GunCard.Timer, "нагрузка");
+        g.programs[0][0] = GunMaterial.Body(254);
+        g.blocks[2] = GunMaterial.Trail(123);
+        var custom = g.Build(0).round;
+        Check(custom.body == GunMaterial.Body(254) && custom.trail == GunMaterial.Trail(123)
+            && custom.trigger == GunCard.Timer && custom.payload == GunCard.Deposit, "материалы библиотеки");
+        g.effects[0] = 9;
+        g.effects[1] = 7;
+        g.blocks[0] = g.blocks[1] = BarrelBlock.Split;
+        g.volley = false;
+        var fan = g.Build(0);
+        g.Resize(1, 3);
+        g.Resize(2, 3);
+        Check(g.effects[1] == 0 && g.effects[0] == 9, "эффект принадлежит патрону");
+        g.effects[0] = 0;
+        Check(fan.Count == 16 && fan.round.effect == 9 && fan.round.body == custom.body
+            && g.Build(0).round.effect == 0, "снимок эффекта при двойном делении");
+    }
+}

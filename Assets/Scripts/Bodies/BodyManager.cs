@@ -7,8 +7,8 @@ using UnityEngine.InputSystem;
 
 // Воксельные тела на PhysX по схеме Noita.
 // На время тика воксели тел записываются в мировую сетку как обычные клетки (внутри фонового потока),
-// после тика снимаются. Клетка, у которой за тик изменился материал (сгорела, растаяла), выбывает из тела,
-// и тело пересчитывается по связности (может разделиться).
+// после тика снимаются. Твёрдые превращения остаются на теле, а пепел и жидкость
+// отделяются. При потере вокселя тело пересчитывается по связности.
 // B - ящик из spawnMaterial, V - ящик из spawnMaterial2, C - вырезать связный кусок твёрдого под курсором,
 // N - убрать все тела.
 // Вытеснение сыпучего - BodyDisplace.cs, вода и плавучесть - BodyWater.cs (тот же класс);
@@ -48,12 +48,12 @@ public partial class BodyManager : MonoBehaviour
         public Rigidbody rb;
         public float vs;
         public float radius;
-        public byte[] gid;
-        public Matrix4x4[][] gm;
+        public VoxelRenderer.BodyVoxel[] surface;
 
         // Воксели тела: сетка nx*ny*nz (ID материала, 0 - пусто) и масса воды у клеток, которые её несут
         public byte[] vox;
         public byte[] cellState;
+        public bool materialsDirty;
         public float[] vm;
         public int nx, ny, nz;
 
@@ -98,10 +98,6 @@ public partial class BodyManager : MonoBehaviour
     bool[] isLiq;
     bool[] isPow;
     bool[] isSol;
-
-    Mesh cube;
-    Material[] mats;
-    Matrix4x4[] tmp = new Matrix4x4[1000];
 
     readonly List<Body> bodies = new List<Body>();
 
@@ -162,10 +158,6 @@ public partial class BodyManager : MonoBehaviour
         reg = rr;
         ops = oo;
 
-        var tmpGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        cube = tmpGo.GetComponent<MeshFilter>().sharedMesh;
-        Destroy(tmpGo);
-
         haloGo = new GameObject("BodyHalo");
         var hrb = haloGo.AddComponent<Rigidbody>();
         hrb.isKinematic = true;
@@ -192,30 +184,6 @@ public partial class BodyManager : MonoBehaviour
             isPow[i] = k == "Powder";
             isSol[i] = k == "Solid";
         }
-    }
-
-    Material GetMat(byte id)
-    {
-        if (mats == null || mats.Length < reg.n) mats = new Material[reg.n];
-        var m = mats[id];
-        if (m == null)
-        {
-            Shader sh = Shader.Find("Universal Render Pipeline/Lit");
-            if (sh == null) sh = Shader.Find("Standard");
-            if (sh == null) sh = Shader.Find("Unlit/Color");
-            m = new Material(sh);
-            m.enableInstancing = true;
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.1f);
-            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
-            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.1f);
-            mats[id] = m;
-        }
-        Color c = Color.gray;
-        if (wc.library != null && id < wc.library.materials.Count) c = wc.library.materials[id].color;
-        c.a = 1f;
-        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
-        if (m.HasProperty("_Color")) m.SetColor("_Color", c);
-        return m;
     }
 
     byte FindMaterial(string name)
@@ -347,7 +315,20 @@ public partial class BodyManager : MonoBehaviour
         b.last = new int[count];
         for (int i = 0; i < count; i++) b.last[i] = -1;
 
-        var lists = new Dictionary<byte, List<Matrix4x4>>();
+        RefreshBodyMaterials(b);
+        b.rb.linearVelocity = vel;
+        b.rb.angularVelocity = ang;
+        bodies.Add(b);
+        return b;
+    }
+
+    // При поджоге геометрия и индексы точек сохраняются, меняются цвет и плотность.
+    void RefreshBodyMaterials(Body b)
+    {
+        int nx = b.nx, ny = b.ny, nz = b.nz;
+        float vs = b.vs;
+        var vox = b.vox;
+        var surface = new List<VoxelRenderer.BodyVoxel>();
         float vol = vs * vs * vs;
         float msum = 0f;
         Vector3 com = Vector3.zero;
@@ -374,34 +355,22 @@ public partial class BodyManager : MonoBehaviour
 
                     bool exposed =
                         x == 0 || y == 0 || z == 0 || x == nx - 1 || y == ny - 1 || z == nz - 1 ||
-                        vox[i - 1] == 0 || vox[i + 1] == 0 ||
-                        vox[i - nx] == 0 || vox[i + nx] == 0 ||
-                        vox[i - nx * nz] == 0 || vox[i + nx * nz] == 0;
+                        Open(i - 1) || Open(i + 1) || Open(i - nx) || Open(i + nx) ||
+                        Open(i - nx * nz) || Open(i + nx * nz);
                     if (!exposed) continue;
 
-                    List<Matrix4x4> l;
-                    if (!lists.TryGetValue(id, out l)) { l = new List<Matrix4x4>(); lists[id] = l; }
-                    l.Add(Matrix4x4.TRS(lp, Quaternion.identity, Vector3.one * vs));
+                    surface.Add(new VoxelRenderer.BodyVoxel
+                    {
+                        center = lp, material = id, noise = VoxelRenderer.Hash(x, y, z)
+                    });
                 }
 
-        b.gid = new byte[lists.Count];
-        b.gm = new Matrix4x4[lists.Count][];
-        int gi = 0;
-        foreach (var kv in lists)
-        {
-            b.gid[gi] = kv.Key;
-            b.gm[gi] = kv.Value.ToArray();
-            gi++;
-        }
-
+        bool Open(int index) => vox[index] == 0 || reg.size[vox[index]] < 1f;
+        b.surface = surface.ToArray();
         b.rb.mass = Mathf.Max(0.2f, msum);
         b.rb.automaticCenterOfMass = false;
         b.rb.centerOfMass = com / Mathf.Max(msum, 1e-6f);
-        b.rb.linearVelocity = vel;
-        b.rb.angularVelocity = ang;
-
-        bodies.Add(b);
-        return b;
+        b.materialsDirty = false;
     }
 
     // Ящик из одного материала
@@ -627,7 +596,7 @@ public partial class BodyManager : MonoBehaviour
             byte gi = i >= 0 ? w.g[i] : (byte)0;
             if (i >= 0 && gi != 0 && budget > 0 && isLiq[gi])
             {
-                ops.EvictLiquid(i, -1, i >> VoxelWorld.ChunkShift);
+                ops.EvictLiquid(i, -1, i >> VoxelWorld.ChunkShift, fp);
                 budget--;
                 gi = w.g[i];
             }
@@ -639,6 +608,8 @@ public partial class BodyManager : MonoBehaviour
                     if (old >= 0) w.MarkDirty(old);
                     w.MarkDirty(i);
                 }
+                // Между BuildStamps и запуском тика мог попасть снаряд.
+                st[e].mat = b.vox[st[e].vi];
                 w.g[i] = st[e].mat;
                 w.materials.Add(i, st[e].mat);
                 w.mass[i] = st[e].mass;
@@ -663,8 +634,10 @@ public partial class BodyManager : MonoBehaviour
         {
             if (st[e].state != 1) continue;
             int i = st[e].cell;
-            if (w.g[i] == st[e].mat)
+            if (w.g[i] == st[e].mat || (isSol[st[e].mat] && isSol[w.g[i]]))
             {
+                if (w.g[i] != st[e].mat)
+                    SetSolidMaterial(st[e].body, st[e].k, w.g[i]);
                 st[e].body.cellState[st[e].vi] = w.state[i];
                 st[e].body.vm[st[e].vi] = w.mass[i];
                 w.state[i] = 0;
@@ -873,27 +846,13 @@ public partial class BodyManager : MonoBehaviour
 
     void RenderBodies()
     {
+        var renderer = wc.Voxels;
+        if (renderer == null || bodies.Count == 0) return;
+        renderer.shadows = wc.shadows;
         foreach (var b in bodies)
-        {
-            if (b.go == null) continue;
-            Matrix4x4 l2w = b.go.transform.localToWorldMatrix;
-            for (int gi = 0; gi < b.gid.Length; gi++)
-            {
-                var src = b.gm[gi];
-                var rp = new RenderParams(GetMat(b.gid[gi]));
-                rp.shadowCastingMode = wc.shadows ? UnityEngine.Rendering.ShadowCastingMode.On
-                                                  : UnityEngine.Rendering.ShadowCastingMode.Off;
-                rp.receiveShadows = wc.shadows;
-                int off = 0;
-                while (off < src.Length)
-                {
-                    int take = Mathf.Min(tmp.Length, src.Length - off);
-                    for (int i = 0; i < take; i++) tmp[i] = l2w * src[off + i];
-                    Graphics.RenderMeshInstanced(rp, cube, 0, tmp, take);
-                    off += take;
-                }
-            }
-        }
+            if (b.go != null)
+                renderer.QueueBody(b.surface, b.go.transform.localToWorldMatrix, b.vs, wc.voxelSize, wc.heightShade);
+        renderer.FlushBodies();
     }
 
     void Update()
@@ -905,6 +864,8 @@ public partial class BodyManager : MonoBehaviour
         RefreshCollidable();
 
         ProcessLost();
+        foreach (var b in bodies)
+            if (b.materialsDirty && b.go != null) RefreshBodyMaterials(b);
         HandleInput();
 
         for (int i = bodies.Count - 1; i >= 0; i--)
@@ -945,7 +906,6 @@ public partial class BodyManager : MonoBehaviour
             wc.simAfterSteps = null;
         }
         ClearBodies();
-        if (mats != null) foreach (var m in mats) if (m != null) Destroy(m);
         if (haloGo != null) Destroy(haloGo);
     }
 }

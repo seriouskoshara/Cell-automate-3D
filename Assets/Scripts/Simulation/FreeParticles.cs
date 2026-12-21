@@ -20,7 +20,7 @@ public class FreeParticles
     public float friction = 0.85f;     // множитель скорости по другим осям при ударе
     public float landSpeed = 8f;       // ниже этой скорости после удара об пол частица садится
     public int maxBounces = 3;
-    public float maxAge = 8f;          // принудительная посадка, с
+    public float maxAge = 8f;          // после этого времени садимся при следующем контакте с полом
     public int landRadius = 3;         // радиус поиска свободной клетки при посадке
 
     public bool protectBottom = true;  // слой y = 0 не разрушается взрывами (как в кисти)
@@ -28,6 +28,24 @@ public class FreeParticles
     public float lostMass;             // масса, которой не нашлось места
     public int lostCount;
     public int landedCount;
+    public int removalPercent;
+
+    public bool TryAddTrail(Vector3 pos, byte material)
+    {
+        if (count >= cap || material == 0 || material >= reg.n) return false;
+        var c = Vector3Int.FloorToInt(pos);
+        if (!w.In(c.x, c.y, c.z) || BodyManager.IsBodyCell(c.x, c.y, c.z)) return false;
+        int i = w.Idx(c.x, c.y, c.z);
+        if (!w.chunkLoaded[w.ChunkOf(i)] || w.g[i] != 0) return false;
+        int k = count++;
+        px[k] = pos.x; py[k] = pos.y; pz[k] = pos.z;
+        vx[k] = vy[k] = vz[k] = 0;
+        page[k] = 0; pbounce[k] = pstate[k] = 0;
+        pmat[k] = material;
+        pm[k] = IsLiquidId(material) ? 1f : 0f;
+        if (pm[k] > 0) ops.AddCreated(w.ChunkOf(i), pm[k]);
+        return true;
+    }
 
     // Прочность по ID материала (энергия до разрушения клетки), 0 = нет прочности
     readonly float[] strength = new float[256];
@@ -37,12 +55,30 @@ public class FreeParticles
     readonly byte[] dmgMat;
 
     float[] px, py, pz, vx, vy, vz, pm, page;
+
+    public void ReflectIncoming(Vector3 center, float radius)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            Vector3 offset = new Vector3(px[i], py[i], pz[i]) - center;
+            if (offset.sqrMagnitude > radius * radius) continue;
+            Vector3 velocity = new Vector3(vx[i], vy[i], vz[i]);
+            if (Vector3.Dot(velocity, offset) >= 0) continue;
+            velocity = Vector3.Reflect(velocity, offset.normalized);
+            vx[i] = velocity.x;
+            vy[i] = velocity.y;
+            vz[i] = velocity.z;
+        }
+    }
     byte[] pmat, pbounce, pstate;
     // Для чистой жидкости достаточно pmat и pm. Ключ смеси — текущий слот пула.
     readonly Dictionary<int, LiquidMix> mixtures = new Dictionary<int, LiquidMix>();
 
     Mesh mesh;
-    readonly Material[] mats = new Material[3];
+    Material particleMaterial;
+    MaterialPropertyBlock properties;
+    readonly Vector4[] colors = new Vector4[1023];
+    MaterialLibrary library;
     readonly Matrix4x4[] buf = new Matrix4x4[1023];
 
     public FreeParticles(VoxelWorld world, CellOperations operations, MaterialRegistry registry, int capacity)
@@ -63,26 +99,17 @@ public class FreeParticles
         mesh = tmp.GetComponent<MeshFilter>().sharedMesh;
         UnityEngine.Object.Destroy(tmp);
 
-        mats[0] = MakeMat(new Color(0.5f, 0.5f, 0.52f));   // твёрдое
-        mats[1] = MakeMat(new Color(0.8f, 0.7f, 0.4f));    // сыпучее
-        mats[2] = MakeMat(new Color(0.25f, 0.5f, 0.9f));   // жидкость
     }
 
-    static Material MakeMat(Color c)
+    public void Dispose()
     {
-        Shader sh = Shader.Find("Universal Render Pipeline/Lit");
-        if (sh == null) sh = Shader.Find("Standard");
-        if (sh == null) sh = Shader.Find("Unlit/Color");
-        var m = new Material(sh);
-        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
-        if (m.HasProperty("_Color")) m.SetColor("_Color", c);
-        m.enableInstancing = true;
-        return m;
+        if (particleMaterial != null) UnityEngine.Object.Destroy(particleMaterial);
     }
 
     // Пересчитать таблицу прочности по библиотеке материалов (вызывать при смене таблиц)
     public void SetLibrary(MaterialLibrary lib)
     {
+        library = lib;
         Array.Clear(strength, 0, strength.Length);
         if (lib == null) return;
         int n = Mathf.Min(lib.materials.Count, 255);
@@ -318,7 +345,7 @@ public class FreeParticles
         vx[k] *= damp; vy[k] *= damp; vz[k] *= damp;
 
         page[k] += dt;
-        if (page[k] > maxAge) { LandCurrent(k); return true; }
+
 
         float speed = Mathf.Sqrt(vx[k] * vx[k] + vy[k] * vy[k] + vz[k] * vz[k]);
         int n = Mathf.Max(1, Mathf.CeilToInt(speed * dt / 0.5f));
@@ -343,7 +370,13 @@ public class FreeParticles
 
         int cx = Mathf.FloorToInt(x), cy = Mathf.FloorToInt(y), cz = Mathf.FloorToInt(z);
 
-        if (cx < 0 || cz < 0 || cx >= w.sx || cz >= w.sz || cy < 0)
+        if (cx < 0 || cz < 0 || cx >= w.sx || cz >= w.sz)
+        {
+            if (axis == 0) vx[k] = 0;
+            if (axis == 2) vz[k] = 0;
+            return false;
+        }
+        if (cy < 0)
         {
             LandCurrent(k);
             return true;
@@ -358,7 +391,7 @@ public class FreeParticles
         byte g = w.g[hit];
 
         // [тела] Воксель тела твёрдый для частицы
-        if (Passable(g) && !BodyManager.IsBodyCell(cx, cy, cz))
+        if ((Passable(g) || (IsLiquidId(g) && reg.kind[pmat[k]] == MatKind.Solid)) && !BodyManager.IsBodyCell(cx, cy, cz))
         {
             px[k] = x; py[k] = y; pz[k] = z;
             return false;
@@ -372,7 +405,7 @@ public class FreeParticles
         }
 
         // Твёрдое: отскок по этой оси, трение по остальным
-        pbounce[k]++;
+        if (pbounce[k] < byte.MaxValue) pbounce[k]++;
         if (axis == 0) { vx[k] = -vx[k] * restitution; vy[k] *= friction; vz[k] *= friction; }
         else if (axis == 2) { vz[k] = -vz[k] * restitution; vx[k] *= friction; vy[k] *= friction; }
         else
@@ -383,23 +416,26 @@ public class FreeParticles
             if (floor)
             {
                 float sp = Mathf.Sqrt(vx[k] * vx[k] + vy[k] * vy[k] + vz[k] * vz[k]);
-                if (sp < landSpeed || pbounce[k] >= maxBounces)
+                if (page[k] >= maxAge || sp < landSpeed || pbounce[k] >= maxBounces)
                 {
                     LandCurrent(k);
                     return true;
                 }
             }
         }
-        if (pbounce[k] >= maxBounces * 2)
-        {
-            LandCurrent(k);
-            return true;
-        }
         return false;
     }
 
     void LandCurrent(int k, int hit = -1)
     {
+        if (removalPercent >= 100 || (removalPercent > 0 && UnityEngine.Random.Range(0, 100) < removalPercent))
+        {
+            int cell = w.Idx(Mathf.Clamp((int)px[k], 0, w.sx - 1),
+                Mathf.Clamp((int)py[k], 0, w.sy - 1), Mathf.Clamp((int)pz[k], 0, w.sz - 1));
+            if (pm[k] > 0) ops.AddDestroyed(w.ChunkOf(cell), pm[k]);
+            landedCount++;
+            return;
+        }
         bool liquid = IsLiquidId(pmat[k]);
         LiquidMix mix = default;
         if (liquid)
@@ -416,7 +452,17 @@ public class FreeParticles
         int x = Mathf.Clamp(Mathf.FloorToInt(px[k]), 0, w.sx - 1);
         int y = Mathf.Clamp(Mathf.FloorToInt(py[k]), 0, w.sy - 1);
         int z = Mathf.Clamp(Mathf.FloorToInt(pz[k]), 0, w.sz - 1);
-        int i = FindLanding(x, y, z, liquid, mix);
+        bool solid = reg.kind[pmat[k]] == MatKind.Solid;
+        int current = w.Idx(x, y, z);
+        // Камень на дне вытесняет жидкость в свободную клетку над столбом.
+        if (solid && IsLiquidId(w.g[current]) && Supported(x, y, z))
+        {
+            int top = y + 1;
+            while (top < w.sy && IsLiquidId(w.g[w.Idx(x, top, z)])) top++;
+            if (top < w.sy && w.g[w.Idx(x, top, z)] == 0 && !BodyManager.IsBodyCell(x, top, z))
+                ops.Swap(current, w.Idx(x, top, z));
+        }
+        int i = FindLanding(x, y, z, liquid, mix, solid);
         if (i < 0 || (liquid && !ops.TryDeposit(i, mix, pstate[k], w.ChunkOf(i))))
         {
             lostMass += pm[k];
@@ -441,11 +487,19 @@ public class FreeParticles
         return g == 0 || (IsLiquidId(g) && w.Mixture(i).CanCombine(mix));
     }
 
-    // Посадка: своя клетка, иначе ближайшая совместимая в радиусе landRadius.
-    int FindLanding(int x, int y, int z, bool liquid, LiquidMix mix)
+    // Для твёрдой частицы проверяем опору непосредственно под местом посадки.
+    bool Supported(int x, int y, int z)
+    {
+        if (BodyManager.IsBodyCell(x, y, z)) return false;
+        if (y == 0) return true;
+        byte below = w.g[w.Idx(x, y - 1, z)];
+        return below != 0 && below < reg.n && (reg.kind[below] == MatKind.Solid || reg.kind[below] == MatKind.Powder);
+    }
+
+    int FindLanding(int x, int y, int z, bool liquid, LiquidMix mix, bool solid)
     {
         int i0 = w.Idx(x, y, z);
-        if (CanLand(i0, liquid, mix)) return i0;
+        if (CanLand(i0, liquid, mix) && (!solid || Supported(x, y, z))) return i0;
 
         int bi = -1;
         float bd = float.MaxValue;
@@ -459,35 +513,35 @@ public class FreeParticles
                     float dd = dx * dx + dy * dy * 1.5f + dz * dz;
                     if (dd >= bd) continue;
                     int i = w.Idx(xx, yy, zz);
-                    if (CanLand(i, liquid, mix)) { bi = i; bd = dd; }
+                    if (CanLand(i, liquid, mix) && (!solid || Supported(xx, yy, zz))) { bi = i; bd = dd; }
                 }
         return bi;
     }
 
-    // ---- Отрисовка (инстансинг, три материала по типу вещества) ----
+    // Один пакет может содержать осколки разных материалов.
     public void Render(float vs)
     {
         if (count == 0) return;
-        for (int group = 0; group < 3; group++)
+        if (particleMaterial == null)
         {
-            int n = 0;
-            for (int k = 0; k < count; k++)
-            {
-                MatKind kd = reg.kind[pmat[k]];
-                int gi = kd == MatKind.Liquid ? 2 : (kd == MatKind.Powder ? 1 : 0);
-                if (gi != group) continue;
-                buf[n++] = Matrix4x4.TRS(
-                    new Vector3(px[k], py[k], pz[k]) * vs,
-                    Quaternion.identity,
-                    Vector3.one * (vs * 0.8f));
-                if (n == buf.Length)
-                {
-                    Graphics.DrawMeshInstanced(mesh, 0, mats[group], buf, n, null, ShadowCastingMode.Off, false);
-                    n = 0;
-                }
-            }
-            if (n > 0)
-                Graphics.DrawMeshInstanced(mesh, 0, mats[group], buf, n, null, ShadowCastingMode.Off, false);
+            particleMaterial = new Material(Shader.Find("Hidden/ShotVoxel")) { enableInstancing = true };
+            properties = new MaterialPropertyBlock();
+        }
+        bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
+        var scale = Vector3.one * (vs * 0.8f);
+        int n = 0;
+        for (int k = 0; k < count; k++)
+        {
+            int id = pmat[k];
+            var def = library != null && id < library.materials.Count ? library.materials[id] : null;
+            Color tint = def?.color ?? Color.white;
+            // SetVectorArray передаёт значения напрямую, без преобразования sRGB.
+            colors[n] = (linear ? tint.linear : tint) * (1f + (def?.glow ?? 0f));
+            buf[n++] = Matrix4x4.TRS(new Vector3(px[k], py[k], pz[k]) * vs, Quaternion.identity, scale);
+            if (n < buf.Length && k + 1 < count) continue;
+            properties.SetVectorArray("_Tint", colors);
+            Graphics.DrawMeshInstanced(mesh, 0, particleMaterial, buf, n, properties, ShadowCastingMode.Off, false);
+            n = 0;
         }
     }
 }

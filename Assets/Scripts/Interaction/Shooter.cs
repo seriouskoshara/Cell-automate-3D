@@ -3,8 +3,6 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 #endif
 
-// Стрельба персонажа: F - режим стрельбы, G - смена оружия, ЛКМ - огонь.
-// Выстрел создаёт физический снаряд, который летит и взрывается при ударе о вещество.
 public class Shooter
 {
     readonly VoxelWorld w;
@@ -15,76 +13,77 @@ public class Shooter
     readonly Projectiles proj;
 
     public bool active;
-    public int weapon;
-    float cooldown;
-
-    struct Weapon
+    readonly Shotgun gun;
+    readonly WeaponWorkshop workshop;
+    public bool Editing => workshop.open;
+    public void Draw() => workshop.Draw(gun);
+    readonly WeaponMount mount;
+    public void Dispose()
     {
-        public string name;
-        public float interval, speed, gravity, radius, power, debris, size, life;
-        public Weapon(string n, float interval, float speed, float gravity,
-                      float radius, float power, float debris, float size, float life)
-        {
-            name = n; this.interval = interval; this.speed = speed; this.gravity = gravity;
-            this.radius = radius; this.power = power; this.debris = debris;
-            this.size = size; this.life = life;
-        }
+        if (player.Actor) player.Actor.Posed -= DrawMounted;
+        proj.Dispose();
     }
 
-    // скорость и гравитация в клетках/с и клетках/с^2; size - ребро снаряда в клетках
-    static readonly Weapon[] weapons =
+    void DrawMounted()
     {
-        new Weapon("Винтовка", 0.12f, 160f, 8f,  1.6f, 22f, 0.6f, 0.4f, 3f),
-        new Weapon("Граната",  0.8f,  45f,  60f, 7f,   45f, 0.4f, 1.2f, 8f),
-    };
-
-    public string Label
-    {
-        get
-        {
-            string s = active ? "ОГОНЬ: " + weapons[weapon].name + " (F выкл, G оружие)" : "F - режим стрельбы";
-            if (proj.Count > 0) s += " | снарядов: " + proj.Count;
-            return s;
-        }
+        mount.SetVisible(active);
+        if (!active || !mount.Ready) return;
+        mount.Hinge(gun.Remaining > 0 ? 32 : 0);
+        proj.DrawAttachments(mount,gun);
     }
+    public void Clear() => proj.Clear();
+    public string Label => "F огонь · G мастерская" + (active ?
+        $" · ТОЗ-БМ {gun.Next + 1}/{gun.programs.Length} · L зарядить" +
+        (gun.Remaining > 0 ? $" · зарядка {gun.Remaining:F1}" : "") : "");
 
     public Shooter(VoxelWorld world, MaterialRegistry registry, FreeParticles particles,
-                   PlayerController p, CameraController c)
+                   PlayerController p, CameraController c, CellOperations ops, MaterialLibrary library)
     {
         w = world; reg = registry; fp = particles; player = p; cam = c;
-        proj = new Projectiles(w, reg, fp);
+        mount = new WeaponMount(player.Actor);
+        mount.SetVisible(false);
+        if (player.Actor) player.Actor.Posed += DrawMounted;
+        gun = new Shotgun(library, reg);
+        workshop = new WeaponWorkshop(library, reg);
+        proj = new Projectiles(w, reg, fp, ops, library);
     }
 
     public void Update(float dt, float vs, bool overUI)
     {
+        try { InputAndFire(dt,vs,overUI); }
+        finally { player.PrepareRig(dt,vs); }
+    }
+
+    void InputAndFire(float dt, float vs, bool overUI)
+    {
         // Снаряды живут независимо от режима стрельбы
+        gun.Tick(dt);
+        if (gun.Shield) fp.ReflectIncoming((player.pos + Vector3.up * player.height * .5f) / vs, player.height * .65f / vs);
         proj.Step(dt);
         proj.Render(vs);
 
-        bool toggle = false, cyc = false, fire = false;
+        bool toggle = false, cyc = false, fire = false, reload = false;
         Vector2 mpos = Vector2.zero;
-        bool typing = GUIUtility.keyboardControl != 0;
+        bool typing = !Editing && GUIUtility.keyboardControl != 0;
 
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current; var ms = Mouse.current;
         if (kb == null || ms == null) return;
         if (!typing) { toggle = kb.fKey.wasPressedThisFrame; cyc = kb.gKey.wasPressedThisFrame; }
-        fire = ms.leftButton.isPressed;
+        fire = ms.leftButton.wasPressedThisFrame;
+        reload = !typing && kb.lKey.wasPressedThisFrame;
         mpos = ms.position.ReadValue();
 #else
         if (!typing) { toggle = Input.GetKeyDown(KeyCode.F); cyc = Input.GetKeyDown(KeyCode.G); }
-        fire = Input.GetMouseButton(0);
+        fire = Input.GetMouseButtonDown(0);
+        reload = !typing && Input.GetKeyDown(KeyCode.L);
         mpos = Input.mousePosition;
 #endif
 
-        if (toggle) active = !active;
-        if (cyc) weapon = (weapon + 1) % weapons.Length;
-
-        cooldown -= dt;
-        if (!active || overUI || !fire || cooldown > 0f) return;
-
-        var wp = weapons[weapon];
-        cooldown = wp.interval;
+        if (cyc) workshop.open = !workshop.open;
+        if (toggle && !Editing) active = !active;
+        mount.SetVisible(active);
+        if (!active || overUI || Editing || typing || cyc) { player.Aim(Vector3.zero); return; }
 
         // Точка прицеливания: первая клетка вещества под курсором, иначе точка на луче вдаль
         Ray ray = cam.cam.ScreenPointToRay(new Vector3(mpos.x, mpos.y, 0f));
@@ -95,21 +94,49 @@ public class Shooter
         else
             target = ray.origin / vs + ray.direction.normalized * 150f;
 
-        // Дуло в клетках
+        // Колодка в клетках
         Vector3 muzzle = (player.pos + Vector3.up * (player.height * 0.7f)) / vs;
         Vector3 to = target - muzzle;
         float dist = to.magnitude;
-        if (dist < 0.5f) return;
+        player.Aim(to);
+        if (dist < .5f) return;
         Vector3 dir = to / dist;
-
-        // Скорость с поправкой на падение, чтобы снаряд шёл к цели по дуге
-        Vector3 vel = dir * wp.speed;
-        float tFlight = dist / wp.speed;
-        vel.y += 0.5f * wp.gravity * tFlight;
-
-        // Старт чуть впереди дула, чтобы не задеть собственное тело
-        Vector3 start = muzzle + dir * 2f;
-        proj.Spawn(start, vel, wp.gravity, wp.radius, wp.power, wp.debris, wp.size, wp.life);
+        Quaternion aim = Quaternion.LookRotation(dir);
+        if (reload && gun.Remaining <= 0)
+        {
+            gun.Reload();
+            player.ShowReload();
+        }
+        if (!mount.Ready) proj.DrawGun(muzzle, aim, vs, gun);
+        if (!fire || !gun.Fire(out var shot)) return;
+        if (mount.Ready)
+        {
+            player.Actor.Apply();
+            mount.Hinge(0);
+        }
+        var r = shot.round;
+        // Приклад отклоняет весь веер, сохраняя интервалы между копиями.
+        Vector2 fanSpread = shot.copies > 1 ? Random.insideUnitCircle * r.spread : Vector2.zero;
+        for (int i = 0; i < shot.Count; i++)
+        {
+            int muzzleIndex = shot.Muzzle(i);
+            float offset = (muzzleIndex - (gun.Muzzles - 1) * .5f) * .65f;
+            Vector3 start = muzzle + aim * new Vector3(offset, 0, 0);
+            Vector3 end = mount.Ready ? mount.Muzzle(muzzleIndex) / vs : start + dir * 5;
+            if (mount.Ready) start = end - mount.Left.forward * (4 * mount.Scale / vs);
+            Vector3 path = target - end;
+            Quaternion launch = Vector3.Dot(path,dir) > 0 ? Quaternion.LookRotation(path) : aim;
+            var split = shot.SplitOffset(i);
+            Vector3 lateral = launch * new Vector3(split.x, split.y, 0);
+            Vector3 aimPoint = target + lateral * path.magnitude;
+            Vector2 spread = shot.copies > 1 ? fanSpread : Random.insideUnitCircle * r.spread;
+            Vector3 localDir = new Vector3(split.x, split.y, 1).normalized;
+            Vector3 velocity = launch * Quaternion.Euler(spread.x, spread.y, 0) * localDir * r.speed;
+            velocity.y += .5f * r.gravity * path.magnitude / r.speed;
+            proj.Spawn(start, velocity, aimPoint, r, end - start);
+        }
+        player.ShowShot(dir);
+        if (gun.Remaining > 0) player.ShowReload();
     }
 
         bool IsSolidCell(int x, int y, int z)

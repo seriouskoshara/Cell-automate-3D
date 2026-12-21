@@ -635,6 +635,9 @@ public class CellOperations
         w.MarkDirtyFrom(owner, j);
     }
 
+    readonly List<int> pressureQueue = new List<int>();
+    readonly HashSet<int> pressureSeen = new HashSet<int>();
+
     // Бронирование до первой записи: при нехватке места тело ждёт,
     // песок может вернуть остаток в освобождённую им клетку back.
     bool SpreadLiquid(int src, LiquidMix mix, byte state, int back, int owner, HashSet<int> blocked = null)
@@ -647,28 +650,44 @@ public class CellOperations
         Span<LiquidMix> deposits = stackalloc LiquidMix[7];
         int count = 0;
         float left = amt;
-        for (int d = 0; d <= 6 && left > 0f; d++)
+        // Только последовательное вытеснение телами использует общую очередь.
+        // У падающего зерна есть собственная свободная клетка back.
+        if (back < 0)
         {
-            int j = back;
-            if (d < 6)
+            pressureQueue.Clear();
+            pressureSeen.Clear();
+            pressureQueue.Add(src);
+            pressureSeen.Add(src);
+        }
+        for (int head = 0; left > 0f && head < (back < 0 ? pressureQueue.Count : 1); head++)
+        {
+            if (head > 0) w.Coords(pressureQueue[head], out x, out y, out z);
+            for (int d = 0; d <= 6 && left > 0f; d++)
             {
-                int nx = x + EX[d], ny = y + EY[d], nz = z + EZ[d];
-                if (!w.In(nx, ny, nz)) continue;
-                j = w.Idx(nx, ny, nz);
-                if (j == back) continue;
+                int j = back;
+                if (d < 6)
+                {
+                    int nx = x + EX[d], ny = y + EY[d], nz = z + EZ[d];
+                    if (!w.In(nx, ny, nz)) continue;
+                    j = w.Idx(nx, ny, nz);
+                    if (j == back) continue;
+                }
+                if (j < 0 || j == src || (back < 0 && !pressureSeen.Add(j))) continue;
+                if (!EvictTarget(j, mix, out float cap)) continue;
+                // Вода внутри будущего следа ещё передаёт давление, но не принимает объём.
+                if (back < 0 && w.g[j] != 0 && w.mass[j] > 0f) pressureQueue.Add(j);
+                if (blocked != null && blocked.Contains(j)) continue;
+                float put = left <= cap + 1e-6f ? left : LiquidSystem.Units(cap) * LiquidSystem.Unit;
+                if (put <= 0f) continue;
+                var part = mix.Count == 1 ? LiquidMix.Pure(mix.Dominant, put) : mix.Scaled(put / amt);
+                var combined = w.Mixture(j);
+                if (!combined.TryCombine(part) || combined.Total > 1f + 1e-6f) continue;
+                if (count == targets.Length) return false;
+                deposits[count] = combined;
+                targets[count] = j;
+                amounts[count++] = put;
+                left -= put;
             }
-            if (j < 0 || j == src || (blocked != null && blocked.Contains(j))) continue;
-            if (!EvictTarget(j, mix, out float cap)) continue;
-            // Дробный остаток реакции переносится целиком, новые доли не создаём.
-            float put = left <= cap + 1e-6f ? left : LiquidSystem.Units(cap) * LiquidSystem.Unit;
-            if (put <= 0f) continue;
-            var part = mix.Count == 1 ? LiquidMix.Pure(mix.Dominant, put) : mix.Scaled(put / amt);
-            var combined = w.Mixture(j);
-            if (!combined.TryCombine(part) || combined.Total > 1f + 1e-6f) continue;
-            deposits[count] = combined;
-            targets[count] = j;
-            amounts[count++] = put;
-            left -= put;
         }
         if (left > 0f) return false;
         for (int k = 0; k < count; k++)

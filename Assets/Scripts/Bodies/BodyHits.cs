@@ -63,6 +63,34 @@ public partial class BodyManager
         return m.cellMap.ContainsKey(m.w.Idx(x, y, z));
     }
 
+    static void SetSolidMaterial(Body b, int k, byte id)
+    {
+        b.vox[b.ptsVox[k]] = b.ptsMat[k] = id;
+        b.materialsDirty = true;
+    }
+
+    internal static bool ReactToShot(VoxelWorld world, int cell, byte source, uint seed)
+    {
+        var m = Instance;
+        if (m == null || m.w != world || !m.cellMap.TryGetValue(cell, out var hit) ||
+            hit.b.go == null) return false;
+        if (!m.ReactVoxel(hit.b, hit.k, source, seed)) return false;
+        world.MarkDirty(cell);
+        return true;
+    }
+
+    bool ReactVoxel(Body b, int k, byte source, uint seed)
+    {
+        int vi = b.ptsVox[k];
+        byte target = b.vox[vi], state = b.cellState[vi];
+        if (!isSol[target] ||
+            !ShotContact.React(reg, ref target, ref source, b.vm[vi], ref state, seed, true) ||
+            !isSol[target] || (target == b.vox[vi] && state == b.cellState[vi])) return false;
+        if (target != b.vox[vi]) SetSolidMaterial(b, k, target);
+        b.cellState[vi] = state;
+        return true;
+    }
+
     // Взрыв или попадание в точке (клетки сетки): ломает воксели тел и толкает их
     public static void Blast(int cx, int cy, int cz, float radius, float power, Vector3 dir)
     {

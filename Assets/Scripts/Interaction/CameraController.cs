@@ -3,7 +3,10 @@ using UnityEngine;
 public class CameraController
 {
     public float yaw = 35f;
-    public float pitch = 50f;
+    public float pitch = 80f;
+    public enum HeightMode { Damped, Fixed, Direct }
+    float focusY, verticalSpeed;
+    bool hasFocus;
     public float dist = 90f;
     public readonly Camera cam;
 
@@ -85,13 +88,28 @@ public class CameraController
 
     public void Apply(int sx, int sz, float voxelSize)
     {
+        hasFocus = false;
         Vector3 target = new Vector3(sx * 0.5f, 8f, sz * 0.5f) * voxelSize;
         Place(target, voxelSize);
     }
 
     // Камера следует за точкой в мировых единицах (метрах)
-    public void Follow(Vector3 worldTarget, float voxelSize)
+    public void Follow(Vector3 worldTarget, float voxelSize, HeightMode mode,
+                       float baseLevel, float smoothTime, float deltaTime)
     {
+        if (mode == HeightMode.Damped && hasFocus)
+        {
+            if (deltaTime > 0f)
+                focusY = Mathf.SmoothDamp(focusY, worldTarget.y, ref verticalSpeed,
+                    smoothTime, Mathf.Infinity, deltaTime);
+        }
+        else
+        {
+            focusY = mode == HeightMode.Fixed ? baseLevel * voxelSize : worldTarget.y;
+            verticalSpeed = 0f;
+        }
+        hasFocus = true;
+        worldTarget.y = focusY;
         Place(worldTarget, voxelSize);
     }
 

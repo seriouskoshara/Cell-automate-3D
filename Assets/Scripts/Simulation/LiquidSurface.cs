@@ -154,13 +154,28 @@ internal sealed class LiquidSurface
         }
         int rate = c.reg.flow == null ? 8 : Math.Max(1, Math.Min(8, c.reg.flow[m]));
         int budget = Math.Max(1, (component.Count * rate + 7) / 8);
+        // На каждые 12 слоёв поиска разрешаем 5 диагональных шагов.
+        // 5/12 близко к sqrt(2)-1: фронт по диагонали проходит то же расстояние.
+        int nextLayer = roots, phase = rotation * 3;
         for (int head = 0; head < queue.Count && budget > 0; head++)
         {
+            if (head == nextLayer)
+            {
+                nextLayer = queue.Count;
+                phase = (phase + 5) % 12;
+            }
             int p = queue[head];
             if (route[p] == Done) continue;
-            for (int k = 0; k < 4; k++)
+            for (int k = 0; k < (phase < 5 ? 8 : 4); k++)
             {
                 int q = p + offsets[(rotation + k) & 3];
+                if (k >= 4)
+                {
+                    int side = p + offsets[(rotation + k + 1) & 3];
+                    // Оба ортогональных прохода должны быть открыты.
+                    if (!Passable(q, m) || !Passable(side, m)) continue;
+                    q += side - p;
+                }
                 if (route[q] != Member) continue;
                 int i = Cell(q), j = Cell(p);
                 if ((w.IsMixed(i) || w.IsMixed(j)) && !w.Mixture(j).CanCombine(w.Mixture(i))) continue;
@@ -173,6 +188,13 @@ internal sealed class LiquidSurface
                 else queue.Add(q);
             }
         }
+    }
+
+    bool Passable(int p, byte m)
+    {
+        if (route[p] == Border) return false;
+        int i = Cell(p);
+        return Available(i) && (w.g[i] == 0 || w.g[i] == m);
     }
 
     bool Relay(int p)

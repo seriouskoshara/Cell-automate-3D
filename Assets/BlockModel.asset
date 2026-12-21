@@ -1,0 +1,385 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe27aa5889db5b644801bc8ad9444e53, type: 3}
+  m_Name: BlockModel
+  m_EditorClassIdentifier: Assembly-CSharp::BlockModel
+  library: {fileID: 11400000, guid: 80d77cf0af7a97943b8f7ef82e410c2d, type: 2}
+  blocks:
+  - min: {x: -0.875, y: 0, z: -0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 0, z: -0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0, z: -0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0, z: 0}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0, z: -0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0, z: 0}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0, z: 0}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 0, z: 0}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.875, y: 0, z: 0}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0, z: -0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.875, y: 0, z: -0.25}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 0, z: -0.25}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0, z: -0.25}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0, z: -0.25}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0, z: -0.25}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0, z: 0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0, z: 0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0, z: 0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 0, z: 0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.875, y: 0, z: 0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.125, z: -0.25}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.5, y: 0.125, z: -0.25}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.625, y: 0.125, z: -0.25}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.75, y: 0.125, z: -0.25}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.875, y: 0.125, z: -0.25}
+    divisions: 8
+    materialId: 1
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.875, y: 0.125, z: 0.125}
+    divisions: 8
+    materialId: 1
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.75, y: 0.125, z: 0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.625, y: 0.125, z: 0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.5, y: 0.125, z: 0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.375, y: 0.125, z: 0.125}
+    divisions: 8
+    materialId: 13
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.75, y: 0.1875, z: -0.125}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.6875, y: 0.1875, z: -0.125}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.1875, z: -0.125}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5625, y: 0.1875, z: -0.125}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.1875, z: -0.125}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.4375, y: 0.1875, z: -0.125}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.1875, z: -0.125}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.3125, y: 0.1875, z: -0.125}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.3125, y: 0.1875, z: 0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.1875, z: 0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.4375, y: 0.1875, z: 0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.1875, z: 0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5625, y: 0.1875, z: 0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.1875, z: 0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.6875, y: 0.1875, z: 0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 0.1875, z: 0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.8125, y: 0.1875, z: 0.0625}
+    divisions: 16
+    materialId: 1
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.875, y: 0.1875, z: 0.0625}
+    divisions: 16
+    materialId: 1
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.875, y: 0.1875, z: -0.125}
+    divisions: 16
+    materialId: 1
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.8125, y: 0.1875, z: -0.125}
+    divisions: 16
+    materialId: 1
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.875, y: 0.1875, z: 0}
+    divisions: 16
+    materialId: 1
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.8125, y: 0.1875, z: 0}
+    divisions: 16
+    materialId: 1
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.875, y: 0.1875, z: -0.0625}
+    divisions: 16
+    materialId: 1
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.8125, y: 0.1875, z: -0.0625}
+    divisions: 16
+    materialId: 1
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.875, y: 0.125, z: 0}
+    divisions: 16
+    materialId: 1
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.875, y: 0.125, z: -0.0625}
+    divisions: 16
+    materialId: 1
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 0.1875, z: -0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.6875, y: 0.1875, z: -0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.625, y: 0.1875, z: -0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.5625, y: 0.1875, z: -0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.5, y: 0.1875, z: -0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.4375, y: 0.1875, z: -0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.375, y: 0.1875, z: -0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.3125, y: 0.1875, z: -0.0625}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: 1}
+    partId: 0
+  - min: {x: -0.75, y: 0.1875, z: 0}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.6875, y: 0.1875, z: 0}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.625, y: 0.1875, z: 0}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.5625, y: 0.1875, z: 0}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.5, y: 0.1875, z: 0}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.4375, y: 0.1875, z: 0}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.375, y: 0.1875, z: 0}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  - min: {x: -0.3125, y: 0.1875, z: 0}
+    divisions: 16
+    materialId: 13
+    slope: {x: 0, y: 1, z: -1}
+    partId: 0
+  parts: []
+  motions: []
+  idleClip: "\u041F\u043E\u043A\u043E\u0439"
+  walkClip: "\u0425\u043E\u0434\u044C\u0431\u0430"
+  jumpClip: "\u041F\u0440\u044B\u0436\u043E\u043A"
+  shotClip: "\u0412\u044B\u0441\u0442\u0440\u0435\u043B"
+  savedPoses: []
+  lastPartId: 0
+  attachments: []

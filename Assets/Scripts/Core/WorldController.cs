@@ -48,7 +48,16 @@ public class WorldController : MonoBehaviour
     public float autoRadiusScale = 0.8f;
     public int minFullRadius = 1;
     public int maxFullRadius = 6;
+    [Header("Top-down camera")]
+    public CameraController.HeightMode cameraHeightMode = CameraController.HeightMode.Damped;
+    [Tooltip("90° — строго сверху. Прежний наклон — 50°.")]
+    [Range(15f, 90f)] public float cameraPitch = 80f;
+    [Tooltip("Время сглаживания высоты в секундах. Больше — плавнее.")]
+    [Min(0.01f)] public float cameraSmoothTime = 0.4f;
+    [Tooltip("В режиме Fixed высота точки обзора в клетках от дна мира. При 90° высота камеры равна этому значению плюс дистанция.")]
+    public float cameraBaseLevel = 0f;
     public float maxCameraDist = 120f;
+    [Tooltip("Дистанция в клетках. 0 разрешает зум колесом.")]
     public float lockCameraDist = 0f;
 
 
@@ -96,12 +105,23 @@ public class WorldController : MonoBehaviour
 
     [Header("Player")]
     public bool playerEnabled = true;
+    public bool useBlockPlayer = true;
+    public BlockModel playerModel;
+    public BlockModel weaponModel;
+    BlockModel equippedPlayer;
+    [Range(4,6)] public float playerDiameterCells = 5;
+    BlockModel examplePlayer;
 
 
     // [Э8] Частицы и стрельба
     [Header("Particles and shooting")]
     public bool shooterEnabled = true;
     public int maxParticles = 6000;
+    [Range(0, 100), InspectorName("Шанс удаления при посадке (%)")]
+    [Tooltip("Для всех свободных частиц. 0 — возвращать в мир, 100 — удалять при посадке.")]
+    public int particleRemovalPercent;
+    [Min(0), InspectorName("Порог рассыпания (воксели)"), Tooltip("Максимум вокселей в куске для рассыпания. 0 отключает порог.")]
+    public int tinyPieceCells = 4;
 
 
     // [Э9] Хуки для воксельных тел: вызываются вокруг шагов тика (в фоновом потоке, если simInBackground)
@@ -116,6 +136,7 @@ public class WorldController : MonoBehaviour
     SimContext ctx;
     SimulationManager sim;
     VoxelRenderer vr;
+    internal VoxelRenderer Voxels => vr;
     CameraController camCtl;
     VoxelBrush vb;
     SandboxUI ui;
@@ -183,14 +204,25 @@ public class WorldController : MonoBehaviour
         foreach (var msg in reg.warnings) Debug.LogWarning("[MaterialRegistry] " + msg);
 
 
-        if (playerEnabled) player = new PlayerController(w, reg);
+        if (playerEnabled)
+        {
+            var source = useBlockPlayer ? playerModel : null;
+            if (useBlockPlayer && (!source || source.blocks.Count == 0))
+                source = examplePlayer = BlockModelExample.Create(library);
+            if (source)
+            {
+                equippedPlayer = WeaponMount.Equip(source, shooterEnabled ? weaponModel : null);
+                if (equippedPlayer) source = equippedPlayer;
+            }
+            player = new PlayerController(w, reg, source, voxelSize, playerDiameterCells);
+        }
 
 
         // [Э8]
         fp = new FreeParticles(w, ops, reg, maxParticles);
         sim.SetParticles(fp);
         fp.SetLibrary(library);   // [Э8б]
-        if (player != null && shooterEnabled) shooter = new Shooter(w, reg, fp, player, camCtl);
+        if (player != null && shooterEnabled) shooter = new Shooter(w, reg, fp, player, camCtl, ops, library);
 
 
         if (FindFirstObjectByType<Light>() == null)
@@ -219,6 +251,15 @@ public class WorldController : MonoBehaviour
     {
         JoinSimulation();
         ui?.Dispose();
+        shooter?.Dispose();
+        fp?.Dispose();
+        player?.Dispose();
+        if (equippedPlayer) Destroy(equippedPlayer);
+        if (examplePlayer)
+        {
+            Destroy(examplePlayer.attachments[0].mounted);
+            Destroy(examplePlayer);
+        }
     }
 
 
@@ -305,6 +346,7 @@ public class WorldController : MonoBehaviour
 
     void BuildWorld()
     {
+        shooter?.Clear();
         // Перед генерацией все колонки возвращаются в мир
         store.LoadAll();
         currentSeed = randomSeed ? (Environment.TickCount & 0x7FFFFFFF) : seed;
@@ -335,6 +377,7 @@ public class WorldController : MonoBehaviour
 
 
         // Ограничения камеры задаются в Inspector, применяются самой камерой
+        camCtl.pitch = cameraPitch;
         camCtl.lockDist = lockCameraDist;
         if (maxCameraDist > 0f) camCtl.maxDist = maxCameraDist;
 
@@ -359,7 +402,7 @@ public class WorldController : MonoBehaviour
 
         if (player != null)
         {
-            if (!EditingRules) player.Tick(Time.deltaTime, camCtl.yaw, voxelSize);
+            if (!EditingRules && shooter?.Editing != true) player.Tick(Time.deltaTime, camCtl.yaw, voxelSize);
             int fx, fy, fz;
             player.CellPos(voxelSize, out fx, out fy, out fz);
             sim.SetFocus(fx, fy, fz);
@@ -367,6 +410,7 @@ public class WorldController : MonoBehaviour
 
             // [Э8] Стрельба
             if (shooter != null && !EditingRules) shooter.Update(Time.deltaTime, voxelSize, pointerOverUI);
+            if (!EditingRules && shooter == null) player.PrepareRig(Time.deltaTime, voxelSize);
 
 
             if (streamColumns)
@@ -381,7 +425,11 @@ public class WorldController : MonoBehaviour
 
 
         // [Э8] Частицы летят, пока фоновый тик не запущен
-        if (fp != null && !paused) fp.Step(Time.deltaTime);
+        if (fp != null && !paused)
+        {
+            fp.removalPercent = particleRemovalPercent;
+            fp.Step(Time.deltaTime);
+        }
 
 
         sim.useLevels = simLevels && player != null;
@@ -466,13 +514,15 @@ public class WorldController : MonoBehaviour
     void LateUpdate()
     {
         if (!ready) return;
-        if (player != null) camCtl.Follow(player.CameraTarget(), voxelSize);
+        if (player != null) camCtl.Follow(player.CameraTarget(), voxelSize,
+            cameraHeightMode, cameraBaseLevel, cameraSmoothTime, Time.deltaTime);
         else camCtl.Apply(sx, sz, voxelSize);
     }
 
 
     void HandleInput()
     {
+        if (shooter?.Editing == true) { pointerOverUI = true; return; }
         int n = reg.n;
         int rot = 0; float scroll = 0f; bool lmb = false, rmb = false;
         Vector2 mpos = Vector2.zero;
@@ -583,7 +633,8 @@ public class WorldController : MonoBehaviour
         st.seedLabel = "Seed мира: " + currentSeed + (randomSeed ? " (случайный)" : " (фиксированный)") + chunks;
 
 
-        ui.Draw(st, library, reg, ops);
+        if (shooter?.Editing == true) shooter.Draw();
+        else ui.Draw(st, library, reg, ops);
 
 
         paused = st.paused;

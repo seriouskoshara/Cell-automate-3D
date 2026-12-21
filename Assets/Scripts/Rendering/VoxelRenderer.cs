@@ -185,7 +185,7 @@ public class VoxelRenderer
         return mix.Total > 0f ? tint / mix.Total : palette[w.g[i] * S + shade];
     }
 
-    static float Hash(int x, int y, int z)
+    internal static float Hash(int x, int y, int z)
     {
         unchecked
         {
@@ -193,6 +193,46 @@ public class VoxelRenderer
             h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
             return (h & 1023u) / 1023f;
         }
+    }
+
+    static int Shade(float noise, float variation, float relativeHeight, float strength)
+    {
+        // Оставляем место для разброса оттенков даже у верхней и нижней границ мира.
+        float margin = variation * 0.5f;
+        float brightness = Mathf.Clamp(0.5f + (relativeHeight - 0.3f) * strength, margin, 1f - margin);
+        float t = brightness + (noise - 0.5f) * variation;
+        return Mathf.Clamp(Mathf.RoundToInt(t * (S - 1)), 0, S - 1);
+    }
+
+    internal struct BodyVoxel
+    {
+        public Vector3 center;
+        public byte material;
+        public float noise;
+    }
+
+    internal void QueueBody(BodyVoxel[] surface, Matrix4x4 transform, float step, float worldStep, float strength)
+    {
+        if (mats == null) return;
+        foreach (var voxel in surface)
+        {
+            int id = voxel.material;
+            if (id >= mats.Length / S) continue;
+            var center = transform.MultiplyPoint3x4(voxel.center);
+            float y = center.y / worldStep - 0.5f;
+            int k = id * S + Shade(voxel.noise, reg.vari[id], y / w.sy, strength);
+            var matrix = transform * Matrix4x4.Scale(Vector3.one * (step * reg.size[id]));
+            matrix.SetColumn(3, new Vector4(center.x, center.y, center.z, 1f));
+            if (buf[k] == null) buf[k] = new Matrix4x4[BATCH];
+            buf[k][cnt[k]++] = matrix;
+            if (cnt[k] == BATCH) Flush(k);
+        }
+    }
+
+    internal void FlushBodies()
+    {
+        if (cnt == null) return;
+        for (int k = S; k < cnt.Length; k++) Flush(k);
     }
 
     void Flush(int k)
@@ -374,8 +414,7 @@ public class VoxelRenderer
                     if (!exposed) continue;
 
                     float noise = Hash(x, y, z);
-                    float t = 0.5f + (noise - 0.5f) * vari[m] + ((y / (float)sy) - 0.3f) * hs;
-                    int s = Mathf.Clamp(Mathf.RoundToInt(t * (S - 1)), 0, S - 1);
+                    int s = Shade(noise, vari[m], y / (float)sy, hs);
                     int k = m * S + s;
 
                     float sc = size[m];

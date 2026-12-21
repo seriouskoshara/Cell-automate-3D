@@ -16,8 +16,6 @@ public partial class BodyManager
     public bool indestructibleAnchors = true;
     [Tooltip("Если связная область больше этого числа клеток и якорь не найден, считаем её опёртой")]
     public int supportScanLimit = 60000;
-    [Tooltip("Куски не больше этого числа клеток рассыпаются частицами, а не становятся телом")]
-    public int tinyPieceCells = 4;
     [Tooltip("Сколько клеток обрушаемого рассыпается в частицы за кадр")]
     public int crumblePerFrame = 800;
     [Tooltip("Запас вокруг радиуса разрушения, в клетках")]
@@ -270,7 +268,7 @@ public partial class BodyManager
             int n = grp.cells.Count;
             bool done = false;
 
-            if (n > tinyPieceCells && n <= maxCutCells && bodies.Count < maxBodies)
+            if (n > wc.tinyPieceCells && n <= maxCutCells && bodies.Count < maxBodies)
             {
                 if (Detach(grp.cells))
                 {

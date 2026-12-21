@@ -520,13 +520,13 @@ MonoBehaviour:
   gen:
     genHeight: 64
     baseHeight: 40
-    amplitude: 10
+    amplitude: 30
     detail: 2
     scale: 0
     waterLevel: 2
     treeCount: 40
     treeMinHeight: 4
-    treeMaxHeight: 6
+    treeMaxHeight: 10
   ventAtCeiling: 1
   stepsPerSecond: 60
   brush: 3
@@ -540,6 +540,10 @@ MonoBehaviour:
   autoRadiusScale: 2
   minFullRadius: 2
   maxFullRadius: 4
+  cameraHeightMode: 0
+  cameraPitch: 80
+  cameraSmoothTime: 0.4
+  cameraBaseLevel: 60
   maxCameraDist: 120
   lockCameraDist: 30
   streamColumns: 1
@@ -561,8 +565,14 @@ MonoBehaviour:
   shadows: 1
   uiScale: 1
   playerEnabled: 1
+  useBlockPlayer: 1
+  playerModel: {fileID: 11400000, guid: af90776a2d9b3894b8f9637ed152b3c5, type: 2}
+  weaponModel: {fileID: 11400000, guid: d939dfadd8db4d66869f322ea21db596, type: 2}
+  playerDiameterCells: 5
   shooterEnabled: 1
   maxParticles: 6000
+  particleRemovalPercent: 0
+  tinyPieceCells: 4
 --- !u!4 &982770630
 Transform:
   m_ObjectHideFlags: 0
@@ -585,7 +595,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 982770628}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 53b255984af526c46b5d364c98827d41, type: 3}
   m_Name: 
@@ -613,7 +623,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 982770628}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 84525f40b830a4a4aab8d57aefeda67a, type: 3}
   m_Name: 
@@ -636,7 +646,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 982770628}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 36476e566a5684c4ea3e81cd315bfb40, type: 3}
   m_Name: 
@@ -650,7 +660,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 982770628}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 4c59538106c8f2a47a9625fa26ee0b89, type: 3}
   m_Name: 
@@ -669,7 +679,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 982770628}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ee113ad73e2d07b409a12134d66662c8, type: 3}
   m_Name: 
@@ -687,7 +697,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 982770628}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 6dd72446e8139984c9009185402ecb62, type: 3}
   m_Name: 
