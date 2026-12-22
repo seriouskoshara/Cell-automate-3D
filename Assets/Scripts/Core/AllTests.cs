@@ -50,6 +50,7 @@ public class AllTests : MonoBehaviour
     [ContextMenu("Run All Tests")]
     public void RunAll()
     {
+        Passed = false;
         var wc = FindAnyObjectByType<WorldController>();
         if (wc != null) wc.JoinSimulation();
         if (library == null && wc != null) library = wc.library;
@@ -134,6 +135,9 @@ public class AllTests : MonoBehaviour
         sb.AppendLine("=== Колонки: буферное кольцо и стриминг (4d-2) ===");
         try { RingTests.Run(sb, fix); }
         catch (Exception e) { sb.AppendLine("ОШИБКА ТЕСТА " + e.GetType().Name + ": " + e.Message); }
+        sb.AppendLine("=== Петли и ткань ===");
+        try { BodyManager.TestMechanics(fix, sb); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
         sb.AppendLine();
         sb.AppendLine("=== Адаптивная частота воды ===");
         try { AdaptiveTests.Run(sb, fix); }
@@ -154,7 +158,8 @@ public class AllTests : MonoBehaviour
             + (fail == 0 && err == 0 ? " => ВСЁ В ПОРЯДКЕ" : " => ЕСТЬ ПРОБЛЕМЫ");
         text += summary + "\n";
 
-        GUIUtility.systemCopyBuffer = text;
+        Passed = pass > 0 && fail == 0 && err == 0 && !text.Contains("не найден на сцене");
+        if (!Application.isBatchMode) GUIUtility.systemCopyBuffer = text;
         try
         {
             System.IO.File.WriteAllText(System.IO.Path.Combine(Application.persistentDataPath, "AllTestsReport.txt"), text, Encoding.UTF8);
@@ -162,6 +167,8 @@ public class AllTests : MonoBehaviour
         catch (Exception e) { Debug.LogWarning("Не записан отчёт: " + e.Message); }
         Debug.Log(text + "\n(Отчёт скопирован в буфер обмена)");
     }
+
+    public bool Passed { get; private set; }
 
     static int Count(string s, string sub)
     {

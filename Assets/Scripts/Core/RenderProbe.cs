@@ -4,6 +4,7 @@ using System.Text;
 using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 // F10: автоматический замер рендера. Четыре прохода (база, свет, грани, без теней), по framesToMeasure кадров каждый.
 // Отчёт: экран слева внизу, Console, файл RenderProbeReport.txt в persistentDataPath.
@@ -26,6 +27,17 @@ public class RenderProbe : MonoBehaviour
 
     static readonly string[] names = { "База", "Свет", "Свет + грани", "Без теней" };
     static readonly bool[] shadowFlags = { true, true, true, false };
+    static readonly string[] studyNames = { "Кубы 4/36", "Меш 4/36", "Меш 3/36", "Меш 2/36",
+        "Меш 4/24", "Medium 4/36", "Жёсткие 4/36", "Medium 2/24", "Без теней" };
+    [System.NonSerialized] public bool studyShadows;
+    public System.Action<int> capturePhase;
+    int PhaseCount => studyShadows ? studyNames.Length : names.Length;
+    UniversalRenderPipelineAsset pipeline;
+    UniversalAdditionalLightData sunData;
+    int oldCascades;
+    SoftShadowQuality oldQuality;
+    float oldDistance;
+    bool oldChunk, oldSoft, oldSimple;
 
     readonly List<Res> results = new List<Res>();
     readonly FrameTiming[] ft = new FrameTiming[1];
@@ -87,6 +99,17 @@ public class RenderProbe : MonoBehaviour
         origShadows = wc.shadows;
         origGrid = wc.graphics.cellLight;
         origRounded = wc.graphics.rounded;
+        if (studyShadows)
+        {
+            pipeline = (UniversalRenderPipelineAsset)GraphicsSettings.currentRenderPipeline;
+            sunData = RenderSettings.sun.GetUniversalAdditionalLightData();
+            oldQuality = sunData.softShadowQuality;
+            oldCascades = pipeline.shadowCascadeCount;
+            oldDistance = wc.graphics.shadowDistance;
+            oldSoft = wc.graphics.softShadows;
+            oldSimple = wc.graphics.simpleRoundedShadows;
+            oldChunk = wc.graphics.chunkShadows;
+        }
         results.Clear();
 
         rBatches = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Batches Count");
@@ -104,12 +127,21 @@ public class RenderProbe : MonoBehaviour
 
     void BeginPhase()
     {
-        cur = new Res { name = names[phase] };
-        wc.shadows = shadowFlags[phase];
-        wc.graphics.cellLight = phase > 0;
-        wc.graphics.rounded = phase >= 2;
+        cur = new Res { name = studyShadows ? studyNames[phase] : names[phase] };
+        wc.shadows = studyShadows ? phase != 8 : shadowFlags[phase];
+        wc.graphics.cellLight = studyShadows || phase > 0;
+        wc.graphics.rounded = studyShadows || phase >= 2;
+        if (studyShadows)
+        {
+            wc.graphics.simpleRoundedShadows = true;
+            wc.graphics.chunkShadows = phase != 0;
+            wc.graphics.softShadows = phase != 6;
+            wc.graphics.shadowDistance = phase == 4 || phase == 7 ? 24 : 36;
+            pipeline.shadowCascadeCount = phase == 2 ? 3 : phase == 3 || phase == 7 ? 2 : 4;
+            sunData.softShadowQuality = phase == 5 || phase == 7 ? SoftShadowQuality.Medium : SoftShadowQuality.High;
+        }
         warm = 0;
-        status = "Замер: " + cur.name + " (" + (phase + 1) + "/" + names.Length + ")...";
+        status = "Замер: " + cur.name + " (" + (phase + 1) + "/" + PhaseCount + ")...";
     }
 
     void Update()
@@ -179,8 +211,9 @@ public class RenderProbe : MonoBehaviour
         cur.curved /= n;
         if (cur.gpuN > 0) cur.gpu /= cur.gpuN;
         results.Add(cur);
+        capturePhase?.Invoke(phase);
         phase++;
-        if (phase < names.Length) BeginPhase();
+        if (phase < PhaseCount) BeginPhase();
         else Finish();
     }
 
@@ -200,6 +233,15 @@ public class RenderProbe : MonoBehaviour
             wc.shadows = origShadows;
             wc.graphics.cellLight = origGrid;
             wc.graphics.rounded = origRounded;
+            if (studyShadows)
+            {
+                wc.graphics.chunkShadows = oldChunk;
+                wc.graphics.simpleRoundedShadows = oldSimple;
+                wc.graphics.softShadows = oldSoft;
+                wc.graphics.shadowDistance = oldDistance;
+                if (pipeline) pipeline.shadowCascadeCount = oldCascades;
+                if (sunData) sunData.softShadowQuality = oldQuality;
+            }
         }
         Dispose(ref rBatches); Dispose(ref rSetPass); Dispose(ref rDraws); Dispose(ref rTris);
         Dispose(ref rVerts); Dispose(ref rCasters); Dispose(ref rGc);

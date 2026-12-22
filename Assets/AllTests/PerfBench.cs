@@ -97,6 +97,7 @@ public static class PerfBench
             + " (копия массы " + (PerfStats.ToMs(PerfStats.phFlowCopy) / measure).ToString("F2")
             + ", обход " + (PerfStats.ToMs(PerfStats.phFlowMain) / measure).ToString("F2")
             + ", остатки " + (PerfStats.ToMs(PerfStats.phFlowRem) / measure).ToString("F2")
+            + $" [заявки {PerfStats.ToMs(PerfStats.phClaims)/measure:F2}, слияния и отбор {PerfStats.ToMs(PerfStats.phResidue)/measure:F2}, поверхность {PerfStats.ToMs(PerfStats.phBalance)/measure:F2}]"
             + ", возврат " + (PerfStats.ToMs(PerfStats.phFlowCommit) / measure).ToString("F2") + ")"
             + ", сон " + (PerfStats.ToMs(PerfStats.phSleep) / measure).ToString("F2") + "]";
         double avg;
@@ -158,6 +159,28 @@ public static class PerfBench
     public static void Run(StringBuilder sb, MaterialLibrary lib, MaterialRegistry reg, float stepsPerSecond, int seed, byte idWater)
     {
         double budget = 1000.0 / Math.Max(1f, stepsPerSecond);
+        if (Application.isBatchMode)
+        {
+            bool enabled = SimulationManager.ParallelEnabled;
+            int previous = SimulationManager.ParallelThreads;
+            try
+            {
+                foreach (int limit in new[] { 1, 2, 4, 6, 8, 12, 16 })
+                {
+                    SimulationManager.ParallelEnabled = limit > 1;
+                    SimulationManager.ParallelThreads = limit;
+                    var flood = Make(reg, seed);
+                    Terrain(flood, lib, seed);
+                    Flood(flood, idWater);
+                    Tick(sb, "MT" + limit + " Потоп", flood, false, false, 5, 60, budget);
+                }
+            }
+            finally
+            {
+                SimulationManager.ParallelThreads = previous;
+                SimulationManager.ParallelEnabled = enabled;
+            }
+        }
         sb.AppendLine("Система: " + SystemInfo.processorType + ", " + SystemInfo.processorCount + " потоков, " + SystemInfo.graphicsDeviceName
             + ", " + (Application.isEditor ? "редактор" : "сборка"));
         sb.AppendLine("Мир " + SX + "x" + SY + "x" + SZ + " = " + (SX * SY * SZ) + " клеток, бюджет тика " + budget.ToString("F1") + " мс");

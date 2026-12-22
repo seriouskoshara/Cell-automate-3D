@@ -36,6 +36,12 @@ public static class SurfaceCheck
         Batch();
     }
 
+    public static void Shadows()
+    {
+        SessionState.SetBool("SurfaceCheck.Shadows", true);
+        Profile();
+    }
+
     static void StartProfile()
     {
         SessionState.SetBool("SurfaceCheck.Profile", false);
@@ -56,6 +62,20 @@ public static class SurfaceCheck
         if (!probe) probe = new GameObject("Profile").AddComponent<RenderProbe>();
         probe.warmupFrames = 20;
         probe.framesToMeasure = 90;
+        probe.studyShadows = SessionState.GetBool("SurfaceCheck.Shadows", false);
+        SessionState.SetBool("SurfaceCheck.Shadows", false);
+        if (probe.studyShadows) probe.capturePhase = phase =>
+        {
+            var old = RenderTexture.active;
+            var shot = new Texture2D(1920,1080,TextureFormat.RGB24,false);
+            try
+            {
+                RenderTexture.active = probe.offscreen.targetTexture;
+                shot.ReadPixels(new Rect(0,0,1920,1080),0,0);
+                System.IO.File.WriteAllBytes($"Logs/Shadow-{phase}.png", shot.EncodeToPNG());
+            }
+            finally { RenderTexture.active = old; Object.Destroy(shot); }
+        };
         bool started = false;
         var start = EditorApplication.timeSinceStartup;
         EditorApplication.update += Tick;

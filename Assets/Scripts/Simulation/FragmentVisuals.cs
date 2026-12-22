@@ -218,6 +218,9 @@ public partial class FreeParticles
         if (count == 0 && detailCount == 0) return;
         if (particleMaterial == null)
         {
+            var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            mesh = tmp.GetComponent<MeshFilter>().sharedMesh;
+            UnityEngine.Object.Destroy(tmp);
             particleMaterial = new Material(Shader.Find("Hidden/ShotVoxel")) { enableInstancing = true };
             properties = new MaterialPropertyBlock();
         }

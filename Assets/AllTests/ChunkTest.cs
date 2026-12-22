@@ -261,13 +261,26 @@ public class ChunkTest : MonoBehaviour
         Array.Clear(w.chunkDirty, 0, w.chunkDirty.Length);
         ops.Create(w.Idx(e0, e0, e0), idStone);
         int corner = DirtyCount(w);
+        // Диагонали нужны для углов поверхности. Сверяем обе фазы по адресам.
+        var direct = (bool[])w.chunkDirty.Clone();
+        Array.Clear(w.chunkDirty, 0, w.chunkDirty.Length);
+        w.deferEvents = true;
+        w.MarkDirty(w.Idx(e0, e0, e0));
+        bool matches = DirtyCount(w) == 1;
+        w.ApplyPendingFlags();
+        w.deferEvents = false;
+        for (int c = 0; c < w.chunkCount; c++)
+        {
+            w.ChunkCoords(c, out int x, out int y, out int z);
+            matches &= direct[c] == (x <= 1 && y <= 1 && z <= 1) && direct[c] == w.chunkDirty[c];
+        }
 
         Array.Clear(w.chunkDirty, 0, w.chunkDirty.Length);
         ops.Swap(w.Idx(e0, 10, 10), w.Idx(e1, 10, 10));
         int swapped = DirtyCount(w);
 
-        bool ok = interior == 1 && edgeX == 2 && edgeXok && corner == 4 && swapped == 2;
+        bool ok = interior == 1 && edgeX == 2 && edgeXok && corner == 8 && matches && swapped == 2;
         sb.AppendLine("C5 Пометки (чанк " + cs + "): внутри " + interior + " (ожидается 1), у грани X " + edgeX + " (2), угол " + corner
-            + " (4), обмен через границу " + swapped + " (2) => " + (ok ? "PASS" : "FAIL"));
+            + " (8), адреса и отложенные пометки " + matches + ", обмен через границу " + swapped + " (2) => " + (ok ? "PASS" : "FAIL"));
     }
 }

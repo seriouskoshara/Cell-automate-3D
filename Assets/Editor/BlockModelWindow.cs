@@ -35,10 +35,13 @@ public partial class BlockModelWindow : EditorWindow
         minSize = new Vector2(810, 510);
         wantsMouseMove = true;
         Undo.undoRedoPerformed += AfterUndo;
+        EditorApplication.update += FurnitureUpdate;
     }
 
     void AfterUndo()
     {
+        ResetFurniturePreview();
+        furniturePicking = false;
         ClearSelection();
         ReleaseMeshes();
         if (studio == 2 && Clip != null) Seek(cursor);
@@ -50,6 +53,8 @@ public partial class BlockModelWindow : EditorWindow
         EndStroke();
         ReleaseMeshes();
         Undo.undoRedoPerformed -= AfterUndo;
+        EditorApplication.update -= FurnitureUpdate;
+        ReleaseFurniturePreview();
         preview?.Cleanup();
         preview = null;
         if (solid) DestroyImmediate(solid);
@@ -87,9 +92,22 @@ public partial class BlockModelWindow : EditorWindow
         {
             if (tool == 4) UpdatePoses();
             foreach (var b in model.blocks)
-                if (Visible(b)) IncludeBlock(b, tool == 4 && poses.TryGetValue(b.partId, out var pose)
+                if (Visible(b) && !(studio == 7 && furniturePreview)) IncludeBlock(b, studio == 6 ? FurniturePose() : tool == 4 && poses.TryGetValue(b.partId, out var pose)
                     ? pose : Matrix4x4.identity);
-            VisitAssembly(true);
+            if (studio < 6) VisitAssembly(true);
+            if (studio == 6 && model.furnitureKind == BlockModel.FurnitureKind.Door && model.door != null)
+            {
+                var bounds = new Bounds(model.door.pivot, Vector3.zero);
+                if (frameBox.HasValue) bounds.Encapsulate(frameBox.Value);
+                frameBox = bounds;
+            }
+            if (studio == 7 && model.furnitureKind == BlockModel.FurnitureKind.Cloth && model.cloth != null && model.cloth.ValidAxes)
+                foreach (var p in ClothCorners(model.cloth))
+                {
+                    var bounds = new Bounds(p, Vector3.zero);
+                    if (frameBox.HasValue) bounds.Encapsulate(frameBox.Value);
+                    frameBox = bounds;
+                }
         }
         var box = frameBox ?? new Bounds(Vector3.up * 2, Vector3.one * 4);
         pivot = box.center;
@@ -108,11 +126,19 @@ public partial class BlockModelWindow : EditorWindow
             Event.current.Use();
             Repaint();
         }
+        if (furniturePicking && Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape)
+        {
+            furniturePicking = false;
+            Event.current.Use();
+            Repaint();
+        }
         EditorGUIUtility.labelWidth = 125;
         DrawHeader();
         if (!model && GUI.Button(new Rect(36, 152, 270, 27), "Создать пример с анимациями")) ExampleAsset();
         if (model != oldModel)
         {
+            furniturePicking = false;
+            ResetFurniturePreview();
             ResetVisibility();
             point = null;
             guestModel = null;
@@ -133,20 +159,26 @@ public partial class BlockModelWindow : EditorWindow
         int previous = tool;
         int oldPage = studio;
         studio = GUI.Toolbar(new Rect(8, 39, position.width - 16, 26), studio,
-            new[] { "1  Модель", "2  Суставы", "3  Анимация", "4  Меши", "5  Игра", "6  Движение" });
-        if (oldPage != studio) tool = studio == 0 ? 0 : 4;
+            new[] { "1  Модель", "2  Суставы", "3  Анимация", "4  Меши", "5  Игра", "6  Движение", "7  Петли", "8  Ткань" });
+        if (oldPage != studio)
+        {
+            tool = studio == 0 ? 0 : studio >= 6 ? 5 : 4;
+            furniturePicking = false;
+            ResetFurniturePreview();
+        }
         if (studio == 0)
         {
             tool = GUI.Toolbar(new Rect(8, 71, 394, 27), tool, new[] {"Кисть", "Цвет", "Ластик", "Выбор", "Детали"});
             if (tool == 4) studio = 1;
         }
-        else GUI.Label(new Rect(12, 72, 390, 24), studio == 1 ? "Детали, суставы и крепления" : studio == 2 ? "Ключевые кадры и события" : studio == 3 ? "Геометрия модели" : studio == 4 ? "Подключение к сцене" : "Обратная кинематика и движение", EditorStyles.boldLabel);
+        else GUI.Label(new Rect(12, 72, 390, 24), studio == 1 ? "Детали, суставы и крепления" : studio == 2 ? "Ключевые кадры и события" : studio == 3 ? "Геометрия модели" : studio == 4 ? "Подключение к сцене" : studio == 6 ? "Петля створки" : studio == 7 ? "Полотно и крепления" : "Обратная кинематика и движение", EditorStyles.boldLabel);
         DrawCameraBar();
         float sidebar = Mathf.Clamp(position.width * .30f, 294, 360);
         GUILayout.BeginArea(new Rect(8, 106, sidebar - 16, position.height - 114));
-        EditorGUILayout.HelpBox(studio == 5 ? "IK сгибает цепочку суставов к цели. Настройте конечности и проверьте шаг, хват и прицел." : studio == 4 ? "Назначьте персонажа или добавьте отдельный объект. Сохраните сцену перед запуском. Изменения можно отменить через Ctrl+Z." : studio == 3 ? "Внутренние грани удалены внутри каждой детали. Сечение показывает исходные блоки. Экспорт создаёт отдельную копию." : studio == 2 ? "Выберите время, настройте суставы и запишите ключ. Смена времени загружает позу из клипа." : ToolHint(), MessageType.None);
+        EditorGUILayout.HelpBox(studio == 6 ? "Все блоки модели образуют одну створку. Жёлтая линия показывает ось петли." : studio == 7 ? "Голубая рамка показывает полотно. Размеры заданы в клетках мира." : studio == 5 ? "IK сгибает цепочку суставов к цели. Настройте конечности и проверьте шаг, хват и прицел." : studio == 4 ? "Назначьте персонажа или добавьте отдельный объект. Сохраните сцену перед запуском. Изменения можно отменить через Ctrl+Z." : studio == 3 ? "Внутренние грани удалены внутри каждой детали. Сечение показывает исходные блоки. Экспорт создаёт отдельную копию." : studio == 2 ? "Выберите время, настройте суставы и запишите ключ. Смена времени загружает позу из клипа." : ToolHint(), MessageType.None);
         if (previous != tool || oldPage != studio || oldModel != model)
         {
+            anchor = null;
             ClearSelection();
             pickingPivot = placingPoint = false;
             playing = false;
@@ -171,6 +203,8 @@ public partial class BlockModelWindow : EditorWindow
             else if (studio == 3) MeshControls();
             else if (studio == 4) SceneControls();
             else if (studio == 5) RigControls();
+            else if (studio == 6) DoorControls();
+            else if (studio == 7) ClothControls();
             else PartControls();
         }
         else
@@ -336,6 +370,13 @@ public partial class BlockModelWindow : EditorWindow
         if (tool == 3 && SelectInView(rect, target, cam, unit, hit)) return;
         bool drawing = tool == 0 && shape != BlockShapes.Shape.Single;
         bool click = inside && e.type == EventType.MouseDown && e.button == 0;
+        if (tool == 5 && click && furniturePicking && hit >= 0)
+        {
+            PickFurniturePoint(model.blocks[hit], ray.GetPoint(nearest));
+            e.Use();
+            Repaint();
+            return;
+        }
         if (tool == 4 && click)
         {
             if (placingPoint) PlaceAttachment(hit, ray, nearest);
@@ -355,7 +396,7 @@ public partial class BlockModelWindow : EditorWindow
             e.Use();
             return;
         }
-        if (click && !drawing && tool != 3 && (tool == 2 || colors.ContainsKey(materialId)) &&
+        if (click && !drawing && tool < 3 && (tool == 2 || colors.ContainsKey(materialId)) &&
             (tool != 0 || surface || onPlane))
         {
             BeginStroke(strokeId, ray, faceAxis, surface ? ray.GetPoint(nearest) : ray.GetPoint(dist), next);
@@ -412,7 +453,8 @@ public partial class BlockModelWindow : EditorWindow
                 if (axis != planeAxis) DrawWorkGrid(rect, unit, axis, Layers[axis], false);
         bool merged = studio == 3 && !compareOriginal && cutMode == 0 && surfaceMaterial;
         if (merged) DrawBaked();
-        for (int i = 0; !merged && i < model.blocks.Count; i++)
+        bool clothPreview = tool == 5 && furniturePreview && model.furnitureKind == BlockModel.FurnitureKind.Cloth;
+        for (int i = 0; !merged && !clothPreview && i < model.blocks.Count; i++)
         {
             var b = model.blocks[i];
             if (!Visible(b)) continue;
@@ -430,17 +472,19 @@ public partial class BlockModelWindow : EditorWindow
                 if (Transforming && !duplicate) continue;
                 c = Color.Lerp(c, Color.cyan, .65f);
             }
-            else if (strokeControl == 0 && inside && tool != 0 && (hit == i || partner == i)) c = tool == 2 ? Color.red : Color.cyan;
-            DrawBlock(b, c, Matrix4x4.identity);
+            else if (strokeControl == 0 && inside && (tool != 0 && tool != 5 || furniturePicking) && (hit == i || partner == i)) c = tool == 2 ? Color.red : Color.cyan;
+            DrawBlock(b, c, tool == 5 ? FurniturePose() : Matrix4x4.identity);
         }
         foreach (var b in pending)
             DrawBlock(b, valid ? Color.cyan : Color.red, Matrix4x4.identity);
         if (tool == 3 && Transforming)
             foreach (var b in groupPreview)
                 DrawBlock(b, groupValid ? Color.green : Color.red, Matrix4x4.identity);
-        VisitAssembly(false);
+        if (tool != 5) VisitAssembly(false);
+        if (clothPreview) DrawFurnitureCloth();
         preview.Render();
         GUI.DrawTexture(rect, preview.EndPreview());
+        if (tool == 5 && ActiveMechanism && !furniturePreview) DrawFurnitureGuides(rect, cam, unit);
         if (tool == 0)
         {
             string label = $"{PlaneNames[planeAxis]}    {AxisName} = {layer:0.####}";

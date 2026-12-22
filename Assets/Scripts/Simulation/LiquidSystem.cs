@@ -132,7 +132,7 @@ public class LiquidSystem
         long f0 = PerfStats.Now();
 
         // mass и state остаются снимком источников до завершения всех переносов.
-        w.BuildFlowSet();
+        w.BuildFlowSet(c.ops.chunkLiquid);
         w.CopyMassForSet();
         System.Array.Clear(c.ops.flowMaterial, 0, w.chunkCount);
         System.Array.Clear(c.ops.flowCellsReady, 0, w.chunkCount);
@@ -412,6 +412,8 @@ public class LiquidSystem
         // до прохода по остаткам: чанк, получивший воду, должен попасть в обработку остатков
         ops.ApplyFlow();
         ops.ApplyPending();
+        long applied = PerfStats.Now();
+        PerfStats.phClaims += applied - f2;
 
         // Остатки (серийно): пустые клетки очищаются, малые остатки сливаются в соседей,
         // изолированные капли сохраняются до появления места (в том числе при лимите 4).
@@ -467,6 +469,7 @@ public class LiquidSystem
 
         long f3 = PerfStats.Now();
         PerfStats.phFlowRem += f3 - f2;
+        PerfStats.phResidue += f3 - applied;
 
         // Возвращаем mass и state только для затронутых чанков.
         w.CommitMassForSet();
@@ -474,6 +477,8 @@ public class LiquidSystem
         long f4 = PerfStats.Now();
         PerfStats.phFlowCommit += f4 - f3;
         surface.Balance(flowCount);
-        PerfStats.phFlowRem += PerfStats.Now() - f4;
+        long balance = PerfStats.Now() - f4;
+        PerfStats.phBalance += balance;
+        PerfStats.phFlowRem += balance;
     }
 }

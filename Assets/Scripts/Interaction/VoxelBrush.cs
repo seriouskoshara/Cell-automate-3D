@@ -20,6 +20,7 @@ public class VoxelBrush
     // mat == 0: стереть; иначе поставить материал в свободную клетку у поверхности
     public void Paint(Camera cam, Vector2 mpos, byte mat, int radius, float voxelSize)
     {
+        if (mat < reg.n && reg.kind[mat] == MatKind.Cloth) return;
         Ray r = cam.ScreenPointToRay(mpos);
         int px = -1, py = -1, pz = -1;
         float stepLen = voxelSize * 0.5f;

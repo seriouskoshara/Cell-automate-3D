@@ -18,6 +18,7 @@ public class VoxelRenderer
         public Vector4[][] wear;
         public List<Emitter> emitters;
         public Vector4[][] corners;
+        public ChunkShadow shadow;
         public ChunkCache(int keys) { a = new Matrix4x4[keys][]; c = new int[keys]; }
     }
 
@@ -137,6 +138,9 @@ public class VoxelRenderer
     readonly BreakDust dust = new BreakDust();
     FreeParticles particles;
     RenderOptions settings;
+    readonly bool[] shadowBlock = new bool[256];
+    bool mergeShadows, drawingGrid;
+    Material caster;
     Mesh rounded;
     float lastRadius;
     bool useGrid;
@@ -262,6 +266,8 @@ public class VoxelRenderer
     {
         int n = reg.n;
         lighting.Refresh(library);
+        System.Array.Clear(shadowBlock, 0, shadowBlock.Length);
+        caster = null;
         if (mats == null || mats.Length != n * S)
         {
             if (mats != null) foreach (var m in mats) if (m != null) Object.Destroy(m);
@@ -286,6 +292,9 @@ public class VoxelRenderer
             var d = library.materials[i];
             emission[i] = new Vector4(d.color.r,d.color.g,d.color.b,d.glow);
             transmitting[i] = d.transmission > 0;
+            shadowBlock[i] = !transmitting[i] && reg.size[i] == 1f &&
+                (d.kind == MatKind.Solid || d.kind == MatKind.Powder);
+            if (shadowBlock[i] && !caster) caster = mats[i*S];
             optics[i] = new Vector4(Mathf.Clamp01(d.transmission), 1-Mathf.Clamp01(d.roughness),
                 d.pattern == SurfacePattern.Ripples ? Mathf.Clamp01(d.detail) : 0, Mathf.Clamp01(d.metallic));
             parting[i] = d.kind == MatKind.Plant && d.passThrough ? Mathf.Clamp01(d.parting) : 0;
@@ -322,6 +331,7 @@ public class VoxelRenderer
         mixed.SetShaderPassEnabled("ShadowCaster", false);
         if (cc == null || cc.Length != w.chunkCount || cc[0].c.Length != mats.Length)
         {
+            if (cc != null) foreach (var cache in cc) cache.shadow?.Dispose();
             cc = new ChunkCache[w.chunkCount];
             for (int c = 0; c < cc.Length; c++) cc[c] = new ChunkCache(mats.Length);
         }
@@ -330,6 +340,7 @@ public class VoxelRenderer
 
     public void Dispose()
     {
+        if (cc != null) foreach (var cache in cc) cache.shadow?.Dispose();
         foreach (var light in lights) if (light) Object.Destroy(light.gameObject);
         Suspend();
         if (rounded) Object.Destroy(rounded);
@@ -527,7 +538,9 @@ public class VoxelRenderer
             wearProps.SetVectorArray("_Wear",wearBatch[k]);
             rp.matProps = wearProps;
         }
-        if (curvedBatch[k] && shadows && settings.simpleRoundedShadows && !transmitting[k/S])
+        if (drawingGrid && mergeShadows && shadowBlock[k/S])
+            rp.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        else if (curvedBatch[k] && shadows && settings.simpleRoundedShadows && !transmitting[k/S])
         {
             rp.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
             Graphics.RenderMeshInstanced(rp,cube,0,buf[k],cnt[k]);
@@ -650,6 +663,7 @@ public class VoxelRenderer
     void Rebuild(int chunk)
     {
         var cache = cc[chunk];
+        uint[] rows = mergeShadows ? ChunkShadow.Begin() : null;
         cache.emitters?.Clear();
         cache.wear = null;
         System.Array.Clear(cache.c, 0, cache.c.Length);
@@ -689,6 +703,7 @@ public class VoxelRenderer
                     if (m == 0 || m >= n) continue;
 
                     int x = bx + lx, y = by + ly, z = bz + lz;
+                    if (rows != null && shadowBlock[m]) ChunkShadow.Add(rows,w,shadowBlock,x,y,z);
 
                     bool exposed;
                     if (rowInner && lx > 0 && lx < ex - 1)
@@ -796,6 +811,7 @@ public class VoxelRenderer
                     cache.c[k] = cn + 1;
                 }
             }
+        if (rows != null) (cache.shadow ??= new ChunkShadow()).Build(rows);
     }
 
     // Transient contact volumes. Only the draw buffer moves, never the chunk cache.
@@ -854,6 +870,10 @@ public class VoxelRenderer
         }
 
         drawn = curved = 0;
+        bool useMerged = shadows && caster && settings != null && settings.chunkShadows &&
+            (!settings.rounded || settings.simpleRoundedShadows);
+        if (useMerged && !mergeShadows) w.MarkAllDirty();
+        mergeShadows = useMerged;
         UpdateVisibility();
 
         // Пересобираем только видимые грязные чанки; невидимые остаются грязными до появления в кадре
@@ -884,6 +904,11 @@ public class VoxelRenderer
         for (int c = 0; c < cc.Length; c++)
         {
             if (!visible[c]) continue;
+            if (mergeShadows && cc[c].shadow != null && cc[c].shadow.Quads > 0)
+            {
+                w.ChunkCoords(c, out int x, out int y, out int z);
+                cc[c].shadow.Draw(caster, new Vector3(x,y,z) * (voxelSize * VoxelWorld.ChunkSize), voxelSize);
+            }
             if (!useGrid && budget > 0 && cc[c].emitters != null)
                 foreach (var e in cc[c].emitters) Offer(e);
         }
@@ -900,6 +925,7 @@ public class VoxelRenderer
             else dirtyList[--farStart] = c;
         }
         int keys = mats.Length;
+        drawingGrid = true;
         for (int k = 0; k < keys; k++)
         {
             int batch = Smooth(k) ? MixedBatch : BATCH;
@@ -939,6 +965,7 @@ public class VoxelRenderer
             }
             Flush(k);
         }
+        drawingGrid = false;
         contacts.Clear();
         if (settings != null) dust.Render(particles,settings,cube,voxelSize);
     }

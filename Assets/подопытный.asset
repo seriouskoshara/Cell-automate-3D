@@ -154,6 +154,31 @@ MonoBehaviour:
     materialId: 14
     slope: {x: 0, y: 0, z: 0}
     partId: 0
+  - min: {x: -1, y: 0.5, z: 2}
+    divisions: 2
+    materialId: 1
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 1, z: 2}
+    divisions: 2
+    materialId: 1
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 1.5, z: 2}
+    divisions: 2
+    materialId: 1
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 2, z: 2}
+    divisions: 2
+    materialId: 1
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 2.5, z: 2}
+    divisions: 2
+    materialId: 1
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
   parts: []
   rig:
     enabled: 0
@@ -214,6 +239,25 @@ MonoBehaviour:
     partId: 0
     position: {x: 0, y: 0, z: 1.25}
     euler: {x: 0, y: 0, z: 0}
+  doorConfigured: 1
+  clothConfigured: 0
+  furnitureKind: 1
+  door:
+    pivot: {x: -0.5, y: 0.75, z: 2}
+    axis: 2
+    openAngle: 105
+  cloth:
+    corner: {x: 0, y: 0, z: 0}
+    widthAxis: 0
+    downAxis: 3
+    width: 4
+    height: 6
+    columns: 9
+    rows: 11
+    pins: 0
+    iterations: 6
+    windScale: 1
+    materialId: 1
 --- !u!114 &11400000
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1446,3 +1490,22 @@ MonoBehaviour:
     partId: 13
     position: {x: 2.5, y: 5, z: 0}
     euler: {x: 0, y: 0, z: 0}
+  doorConfigured: 0
+  clothConfigured: 0
+  furnitureKind: 0
+  door:
+    pivot: {x: 0, y: 0, z: 0}
+    axis: 2
+    openAngle: 105
+  cloth:
+    corner: {x: 0, y: 0, z: 0}
+    widthAxis: 0
+    downAxis: 3
+    width: 4
+    height: 6
+    columns: 9
+    rows: 11
+    pins: 0
+    iterations: 6
+    windScale: 1
+    materialId: 1

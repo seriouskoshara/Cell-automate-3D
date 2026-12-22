@@ -98,7 +98,9 @@ public partial class BodyManager
     internal static void Blast(VoxelWorld world, FreeParticles particles, int cx, int cy, int cz, float radius, float power, Vector3 dir)
     {
         var m = Instance;
-        if (m == null || m.w != world || m.bodies.Count == 0) return;
+        if (m == null || m.w != world) return;
+        m.BlastCloth(new Vector3(cx + .5f, cy + .5f, cz + .5f), radius, power);
+        if (m.bodies.Count == 0) return;
         m.BlastImpl(particles, cx, cy, cz, radius, power, dir);
     }
 

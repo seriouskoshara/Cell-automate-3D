@@ -122,6 +122,9 @@ public class WorldController : MonoBehaviour
     [Range(0, 100), InspectorName("Шанс удаления при посадке (%)")]
     [Tooltip("Для всех свободных частиц. 0 — возвращать в мир, 100 — удалять при посадке.")]
     public int particleRemovalPercent;
+    [InspectorName("Возвращать обломки в мир")]
+    [Tooltip("При выключении твёрдые и сыпучие осколки исчезают при посадке. Жидкости используют прежний шанс удаления.")]
+    public bool returnDebrisToWorld;
     [Min(0), InspectorName("Порог рассыпания (воксели)"), Tooltip("Максимум вокселей в куске для рассыпания. 0 отключает порог.")]
     public int tinyPieceCells = 4;
 
@@ -146,6 +149,7 @@ public class WorldController : MonoBehaviour
     SandboxState st;
     PlayerController player;
     ColumnStore store;
+    internal ColumnStore Columns => store;
     ColumnStreamer streamer;
     [Header("Визуал")]
     [Range(0,32)] public int materialLights = 12;
@@ -160,7 +164,7 @@ public class WorldController : MonoBehaviour
     WorldLook look;
     FreeParticles fp;       // [Э8]
     int displayedParticles;
-    float displayedMass;
+    float displayedMass, displayedClothWater;
     Shooter shooter;        // [Э8]
     bool pointerOverUI;     // [Э8]
 
@@ -453,6 +457,7 @@ public class WorldController : MonoBehaviour
         if (!paused)
         {
             fp.removalPercent = particleRemovalPercent;
+            fp.returnDebrisToWorld = returnDebrisToWorld;
             fp.Step(Time.deltaTime);
         }
 
@@ -543,6 +548,7 @@ public class WorldController : MonoBehaviour
             // После LaunchSimulation взрыв может пополнять пул, пока рисуется OnGUI.
             displayedParticles = fp.count;
             displayedMass = fp.InFlightMass();
+            displayedClothWater = BodyManager.ClothWater(w);
         }
         PerfStats.renderTicks += PerfStats.Now() - r0;
         if (graphics.counters) quality.Measure(r0,vr);
@@ -592,6 +598,7 @@ public class WorldController : MonoBehaviour
             regen = kb.rKey.wasPressedThisFrame;
         }
         scroll = ms.scroll.ReadValue().y * 0.01f;
+        bool click = ms.leftButton.wasPressedThisFrame;
         lmb = ms.leftButton.isPressed; rmb = ms.rightButton.isPressed;
         mpos = ms.position.ReadValue();
 #else
@@ -610,6 +617,7 @@ public class WorldController : MonoBehaviour
             regen = Input.GetKeyDown(KeyCode.R);
         }
         scroll = Input.mouseScrollDelta.y;
+        bool click = Input.GetMouseButtonDown(0);
         lmb = Input.GetMouseButton(0); rmb = Input.GetMouseButton(1);
         mpos = Input.mousePosition;
 #endif
@@ -631,7 +639,11 @@ public class WorldController : MonoBehaviour
 
         // [Э8] В режиме стрельбы кисть отключена
         bool shooting = shooter != null && shooter.active;
-        if (!over && !shooting && (lmb || rmb))
+        if (!over && !shooting && click && selected < reg.n && reg.kind[selected] == MatKind.Cloth)
+        {
+            if (BodyManager.Instance) BodyManager.Instance.HangSelectedCloth(camCtl.cam.ScreenPointToRay(mpos), library.materials[selected]);
+        }
+        else if (!over && !shooting && (lmb || rmb))
             vb.Paint(camCtl.cam, mpos, lmb ? selected : (byte)0, brush, voxelSize);
     }
 
@@ -672,7 +684,8 @@ public class WorldController : MonoBehaviour
         // [Э8]
         if (fp != null)
             chunks += " | частиц: " + displayedParticles + " (масса " + displayedMass.ToString("F2")
-                + ", села " + fp.landedCount + ", потеряно " + fp.lostMass.ToString("F3") + ")";
+                + ", село " + fp.landedCount + ", убрано " + fp.discardedDebris + ", потеряно " + fp.lostMass.ToString("F3") + ")";
+        if (displayedClothWater > 0) chunks += " | в ткани: " + displayedClothWater.ToString("F3");
         if (shooter != null)
             chunks += " | " + shooter.Label;
         st.seedLabel = "Seed мира: " + currentSeed + (randomSeed ? " (случайный)" : " (фиксированный)") + chunks;

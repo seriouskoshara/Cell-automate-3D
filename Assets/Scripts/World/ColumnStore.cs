@@ -20,6 +20,15 @@ public class ColumnStore
     readonly Column[] stored;
     readonly Stack<Column> pool = new Stack<Column>();
 
+    // Только для чтения между тиками. При загрузке колонка возвращается в пул.
+    internal ReadOnlySpan<byte> StoredChunk(int chunk)
+    {
+        w.ChunkCoords(chunk, out int x, out int y, out int z);
+        var column = stored[z * w.ncx + x];
+        return column == null ? default :
+            new ReadOnlySpan<byte>(column.g, y << VoxelWorld.ChunkShift, VoxelWorld.ChunkVolume);
+    }
+
     // Сколько буферов создано за всё время (рост этого числа = новые выделения памяти)
     public int allocated;
 
@@ -32,15 +41,7 @@ public class ColumnStore
 
     public int PoolFree { get { return pool.Count; } }
 
-    public int StoredCount
-    {
-        get
-        {
-            int n = 0;
-            for (int i = 0; i < stored.Length; i++) if (stored[i] != null) n++;
-            return n;
-        }
-    }
+    public int StoredCount { get; private set; }
 
     public bool IsLoaded(int cx, int cz)
     {
@@ -99,6 +100,7 @@ public class ColumnStore
             w.chunkDirty[chunk] = true;
         }
         stored[ci] = col;
+        StoredCount++;
         w.loadVersion++;
         DirtyNeighbors(cx, cz);
         return true;
@@ -141,6 +143,7 @@ public class ColumnStore
             w.chunkQuiet[chunk] = 0;
         }
         stored[ci] = null;
+        StoredCount--;
         pool.Push(col);
         w.loadVersion++;
         DirtyNeighbors(cx, cz);

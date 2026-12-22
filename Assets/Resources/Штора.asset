@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe27aa5889db5b644801bc8ad9444e53, type: 3}
+  m_Name: Штора
+  m_EditorClassIdentifier: Assembly-CSharp::BlockModel
+  library: {fileID: 11400000, guid: 80d77cf0af7a97943b8f7ef82e410c2d, type: 2}
+  blocks: []
+  furnitureKind: 2
+  clothConfigured: 1
+  cloth:
+    corner: {x: -3, y: 8, z: 0}
+    widthAxis: 0
+    downAxis: 3
+    width: 6
+    height: 8
+    columns: 13
+    rows: 17
+    pins: 0
+    iterations: 8
+    windScale: 1
+    materialId: 20

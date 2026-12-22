@@ -55,7 +55,6 @@ public class VoxelWorld
     // Отложенные события. Внутри тика чанк пишет только свои флаги; просьбы к соседям
     // копятся в масках своего чанка и применяются в ApplyPendingFlags (фаза 5 контракта)
     public bool deferEvents;
-    readonly uint[] pendFace;
     readonly uint[] pendWake;
 
     // Пометки клеток в чужих чанках: список принадлежит чанку-источнику (тот, что обрабатывает клетку),
@@ -90,7 +89,6 @@ public class VoxelWorld
         chunkLoaded = new bool[chunkCount];
         flowSet = new int[chunkCount];
         flowMark = new bool[chunkCount];
-        pendFace = new uint[chunkCount];
         pendWake = new uint[chunkCount];
         xList = new int[chunkCount][];
         xCnt = new int[chunkCount];
@@ -214,13 +212,6 @@ public class VoxelWorld
         return -1;
     }
 
-    void FaceDirty(int c, int f)
-    {
-        if (deferEvents) { pendFace[c] |= 1u << f; return; }
-        int n = nb[c * 6 + f];
-        if (n >= 0) chunkDirty[n] = true;
-    }
-
     void WakeNb(int c, int k)
     {
         if (deferEvents) { pendWake[c] |= 1u << k; return; }
@@ -250,12 +241,6 @@ public class VoxelWorld
         int az = lz == 0 ? 0 : (lz == ChunkMask ? 2 : 1);
         if (ax == 1 && ay == 1 && az == 1) return;
 
-        if (ax == 0) FaceDirty(c, 0);
-        else if (ax == 2) FaceDirty(c, 1);
-        if (az == 0) FaceDirty(c, 2);
-        else if (az == 2) FaceDirty(c, 3);
-        if (ay == 0) FaceDirty(c, 4);
-        else if (ay == 2) FaceDirty(c, 5);
 
         int xa = ax == 1 ? 1 : 2;
         int ya = ay == 1 ? 1 : 2;
@@ -319,17 +304,6 @@ public class VoxelWorld
 
         for (int c = 0; c < chunkCount; c++)
         {
-            uint pf = pendFace[c];
-            if (pf != 0)
-            {
-                pendFace[c] = 0;
-                for (int f = 0; f < 6; f++)
-                {
-                    if ((pf & (1u << f)) == 0) continue;
-                    int n = nb[c * 6 + f];
-                    if (n >= 0) chunkDirty[n] = true;
-                }
-            }
             uint pw = pendWake[c];
             if (pw != 0)
             {
@@ -364,7 +338,6 @@ public class VoxelWorld
         Array.Clear(moved, 0, moved.Length);
         Array.Clear(state, 0, state.Length);        // [Правила]
         Array.Clear(newState, 0, newState.Length);  // [Правила]
-        Array.Clear(pendFace, 0, pendFace.Length);
         Array.Clear(pendWake, 0, pendWake.Length);
         Array.Clear(xCnt, 0, xCnt.Length);
         MarkAllDirty();
@@ -395,7 +368,7 @@ public class VoxelWorld
     }
 
     // Активные чанки и их соседи по граням (масса переносится только между соседними клетками)
-    public void BuildFlowSet()
+    public void BuildFlowSet(bool[] liquid = null)
     {
         flowSetCount = 0;
         Array.Clear(flowMark, 0, flowMark.Length);
@@ -409,6 +382,23 @@ public class VoxelWorld
                 if (n >= 0) AddFlow(n);
             }
         }
+        if (liquid == null) return;
+        // Сохраняем исходный порядок слияний, включая спящих соседей с водой.
+        // В сухой чанк перенос возможен лишь через грань от активного источника.
+        int kept = 0;
+        for (int k = 0; k < flowSetCount; k++)
+        {
+            int ch = flowSet[k];
+            bool needed = liquid[ch];
+            for (int f = 0; !needed && f < 6; f++)
+            {
+                int n = nb[ch * 6 + f];
+                needed = n >= 0 && chunkActive[n] && liquid[n];
+            }
+            if (needed) flowSet[kept++] = ch;
+            else flowMark[ch] = false;
+        }
+        flowSetCount = kept;
     }
 
     // [Правила] mass и state -> newMass и newState для чанков набора

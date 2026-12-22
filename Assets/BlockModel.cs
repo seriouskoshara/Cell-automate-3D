@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 [CreateAssetMenu(menuName = "Cell Automate 3D/Block Model")]
-public class BlockModel : ScriptableObject
+public partial class BlockModel : ScriptableObject
 {
     // Coordinates are in world cells, independent of the current editing grid.
     [Serializable]

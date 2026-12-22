@@ -393,7 +393,33 @@ MonoBehaviour:
     flowRange: 4
     size: 1
     brushVolume: 1
+  - id: 20
+    name: Хлопок
+    kind: 7
+    color: {r: 0.78, g: 0.32, b: 0.21, a: 1}
+    density: 0.5
+    strength: 8
+    clothStiffness: 0.8
+    clothStretch: 0.75
+    clothSail: 1
+    absorbency: 0.5
+    flammability: 0.8
+    size: 1
   rules:
+  - enabled: 1
+    materialX: Хлопок
+    materialY: Fire
+    sets:
+    - weight: 100
+      results:
+      - {target: 0, action: 0, material: Fire, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Хлопок
+    materialY: Water
+    sets:
+    - weight: 100
+      results:
+      - {target: 0, action: 0, material: Хлопок, mass: 1, amount: 0, chance: 1, radius: 1, stateMode: 3}
   - enabled: 1
     materialX: Sand
     materialY: Water

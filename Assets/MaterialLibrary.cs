@@ -6,7 +6,7 @@ using CellRules;
 
 public enum FragmentStyle { Auto, Cube, Chip, Splinter, Drop, Grain, Spark }
 
-public enum MatKind { Empty, Gas, Effect, Liquid, Powder, Solid, Plant }
+public enum MatKind { Empty, Gas, Effect, Liquid, Powder, Solid, Plant, Cloth }
 public enum SurfacePattern { Plain, Rock, Earth, Sand, Bark, Ice, Ripples, Ember }
 public enum PlantAnchor { None, Ground, Wood }
 
@@ -31,6 +31,11 @@ public class MatDef
     public Color color = Color.white;
     [Range(0, 1)] public float colorVariation = 0.3f;
     public float density = 1f;
+    [Range(.05f, 1)] public float clothStiffness = .8f;
+    [Range(.05f, 3)] public float clothStretch = .75f;
+    [Range(0, 4)] public float clothSail = 1f;
+    [Range(0, 1)] public float absorbency = .5f;
+    [Range(0, 1)] public float flammability = .8f;
     // Объём порции кисти в единицах клетки. В старых JSON нет поля (0 = полная).
     [Range(.25f, 1)] public float brushVolume = 1f;
     public float BrushVolume => brushVolume > 0 ? Mathf.Clamp(Mathf.RoundToInt(brushVolume * 4f), 1, 4) * .25f : 1f;
@@ -87,10 +92,17 @@ public class MaterialLibrary : ScriptableObject
             data.materials.Count == 0 || data.materials.Count > 255)
             throw new FormatException("Неверный формат библиотеки");
         // До появления растений стандартная библиотека заканчивалась на Ash (16).
-        if (data.materials.Count == 17 && materials.Count == 20 &&
+        if (data.materials.Count == 17 && materials.Count >= 20 &&
             materials[17].name == "Grass" && materials[18].name == "Leaves" && materials[19].name == "LeafWater")
         {
             for (int i = 17; i < 20; i++) data.materials.Add(materials[i].Copy());
+        }
+        if (data.materials.Count == 20 && materials.Count == 21 && materials[20].name == "Хлопок" &&
+            data.materials[19]?.name == "LeafWater")
+        {
+            data.materials.Add(materials[20].Copy());
+            foreach (var rule in rules)
+                if (rule?.materialX == "Хлопок") data.rules.Add(rule);
         }
         if (data.materials.Count < materials.Count)
             throw new FormatException("В сохранении нет всех ID текущего мира");
@@ -101,7 +113,7 @@ public class MaterialLibrary : ScriptableObject
             if (m == null || m.id != i || string.IsNullOrWhiteSpace(m.name) || !names.Add(m.name) ||
                 (i == 0 && (m.name != "Air" || m.kind != MatKind.Empty)))
                 throw new FormatException("Ошибка материала #" + i);
-            if ((uint)m.kind > (uint)MatKind.Plant || (uint)m.pattern > (uint)SurfacePattern.Ember ||
+            if ((uint)m.kind > (uint)MatKind.Cloth || (uint)m.pattern > (uint)SurfacePattern.Ember ||
                 (uint)m.anchor > (uint)PlantAnchor.Wood || !(m.parting >= 0 && m.parting <= 1))
                 throw new FormatException("Ошибка визуала #" + i);
         }
@@ -247,6 +259,10 @@ public class MaterialLibrary : ScriptableObject
             new RuleResult { action = ResultAction.Call, function = "TransformAtZero", material = "Ash" });
         Card("Grass", "Fire", 65, Change("Fire"));
         Card("Leaves", "Fire", 50, Change("Fire"));
+        M("Хлопок", MatKind.Cloth, new Color(.78f, .32f, .21f), .5f);
+        materials[20].strength = 8f;
+        Card("Хлопок", "Fire", 100, Change("Fire"));
+        Card("Хлопок", "Water", 100, Change("Хлопок", ResultTarget.X, MassMode.Move));
         Card("Leaves", "Water", 100, Change("Air", ResultTarget.X, MassMode.Destroy), Change("LeafWater", ResultTarget.Y));
     }
 }

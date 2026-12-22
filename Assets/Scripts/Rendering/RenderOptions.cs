@@ -39,6 +39,7 @@ public sealed class RenderOptions
     [Range(.5f,1.25f)] public float renderScale = 1;
     public bool softShadows = true;
     public bool simpleRoundedShadows = true;
+    public bool chunkShadows = true;
     [Range(3,120)] public float shadowDistance = 36;
     public bool surfaceDetail = true;
     public bool refraction = true;

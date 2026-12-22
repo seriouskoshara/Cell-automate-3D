@@ -512,7 +512,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WorldController
   sx: 256
-  sy: 64
+  sy: 128
   sz: 256
   voxelSize: 0.25
   seed: 0
@@ -524,7 +524,7 @@ MonoBehaviour:
     detail: 2
     scale: 0
     waterLevel: 2
-    grassDensity: 0.65
+    grassDensity: 0.615
     crownRadius: 2
     branchCount: 3
     branchLength: 2
@@ -541,15 +541,15 @@ MonoBehaviour:
   simSleep: 1
   sleepAfter: 20
   simRadiusAuto: 1
-  autoRadiusScale: 2
-  minFullRadius: 2
-  maxFullRadius: 4
+  autoRadiusScale: 4
+  minFullRadius: 4
+  maxFullRadius: 8
   cameraHeightMode: 0
   cameraPitch: 61.6
   cameraSmoothTime: 0.4
   cameraBaseLevel: 60
   maxCameraDist: 120
-  lockCameraDist: 82.3
+  lockCameraDist: 90.8
   streamColumns: 1
   streamLoadRadius: 1
   borderRing: 1
@@ -570,21 +570,59 @@ MonoBehaviour:
   uiScale: 1
   playerEnabled: 1
   useBlockPlayer: 1
-  playerModel: {fileID: 11400000, guid: af90776a2d9b3894b8f9637ed152b3c5, type: 2}
+  playerModel: {fileID: 11400000, guid: 2c43bc87ef3c638479c6da031a9521a0, type: 2}
   weaponModel: {fileID: 11400000, guid: d939dfadd8db4d66869f322ea21db596, type: 2}
   playerDiameterCells: 5
   shooterEnabled: 1
   maxParticles: 6000
   animateFragments: 1
   detailBudget: 2048
-  particleRemovalPercent: 0
-  tinyPieceCells: 4
+  particleRemovalPercent: 70
+  returnDebrisToWorld: 1
+  tinyPieceCells: 10
+  materialLights: 12
+  hazeDensity: 0.006
+  hazeColor: {r: 0.67, g: 0.78, b: 0.89, a: 1}
   visualFilters: 1
   smoothEdges: 1
   bloomIntensity: 0.32
   contrast: 6
   saturation: 5
   edgeShade: 0.13
+  graphics:
+    cellLight: 1
+    lightSteps: 7
+    updatesPerSecond: 10
+    caveBrightness: 0.13
+    bounce: 0.85
+    rounded: 1
+    radius: 0.075
+    roundDistance: 24
+    frustumCulling: 1
+    cracks: 0.9
+    scorch: 0.65
+    dustLimit: 128
+    dustSeconds: 1.1
+    dustSize: 1.8
+    dustDensity: 0.48
+    dustColor: {r: 0.56, g: 0.48, b: 0.39, a: 1}
+    cycle: 0
+    hour: 12
+    daySeconds: 600
+    freezeTime: 0
+    daylight: 1
+    moonlight: 0.09
+    azimuth: 145
+    moonColor: {r: 0.47, g: 0.61, b: 1, a: 1}
+    renderScale: 1
+    softShadows: 1
+    simpleRoundedShadows: 1
+    chunkShadows: 1
+    shadowDistance: 36
+    surfaceDetail: 1
+    refraction: 1
+    volumeSamples: 6
+    counters: 1
 --- !u!4 &982770630
 Transform:
   m_ObjectHideFlags: 0

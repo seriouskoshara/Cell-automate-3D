@@ -38,6 +38,7 @@ public partial class BlockModelWindow
         gameScroll = GUILayout.BeginScrollView(gameScroll);
         if (!sceneWorld) sceneWorld = FindAnyObjectByType<WorldController>();
         sceneWorld = (WorldController)EditorGUILayout.ObjectField("Мир", sceneWorld, typeof(WorldController), true);
+        StandControls();
         if (sceneWorld) sceneCellSize = sceneWorld.voxelSize;
         using (new EditorGUI.DisabledScope(sceneWorld))
             sceneCellSize = Mathf.Max(.0001f,EditorGUILayout.FloatField("Размер клетки", sceneCellSize));

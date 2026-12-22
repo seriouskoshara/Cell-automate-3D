@@ -124,6 +124,7 @@ public class Projectiles
         int steps = Mathf.CeilToInt(barrel.magnitude * 4);
         for (int i = 1; i <= steps; i++)
         {
+            BodyManager.ShootCloth(w, p.pos, barrel / steps, p.vel.magnitude);
             p.pos = start + barrel * ((float)i / steps);
             var c = Vector3Int.FloorToInt(p.pos);
             if (w.In(c.x,c.y,c.z) &&
@@ -242,6 +243,7 @@ public class Projectiles
             Vector3 step = p.vel * h + p.side * (wave - p.wave);
             p.wave = wave;
             p.distance += step.magnitude;
+            BodyManager.ShootCloth(w, p.pos, step, p.vel.magnitude);
             p.pos += step;
             var c = Vector3Int.FloorToInt(p.pos);
             if (c.x < 0 || c.z < 0 || c.y < 0 || c.x >= w.sx || c.z >= w.sz) return true;

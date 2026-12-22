@@ -80,6 +80,7 @@ internal sealed class GraphicsPanel
         if (w.shadows)
         {
             o.softShadows=GUILayout.Toggle(o.softShadows,"Мягкие тени");
+            o.chunkShadows=GUILayout.Toggle(o.chunkShadows,"Объединять тени блоков по чанкам");
             if (o.rounded) o.simpleRoundedShadows=GUILayout.Toggle(o.simpleRoundedShadows,"Упрощённые тени скруглённых кубов");
             o.shadowDistance=Slider("Дальность теней",o.shadowDistance,3,120);
         }
@@ -110,6 +111,7 @@ internal sealed class GraphicsPanel
         o.dustSize=Slider("Размер облаков",o.dustSize,.3f,4);
         o.dustSeconds=Slider("Время жизни пыли",o.dustSeconds,.1f,4);
         w.animateFragments=GUILayout.Toggle(w.animateFragments,"Декоративные осколки");
+        w.returnDebrisToWorld=GUILayout.Toggle(w.returnDebrisToWorld,"Возвращать обломки в мир");
         w.detailBudget=Mathf.RoundToInt(Slider("Лимит осколков",w.detailBudget,0,4096));
         w.visualFilters=GUILayout.Toggle(w.visualFilters,"Фильтры игры");
         if (w.visualFilters)

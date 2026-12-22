@@ -134,7 +134,7 @@ public class SimulationManager
         hasFocus = true;
     }
 
-    static int ThreadCount()
+    internal static int ThreadCount()
     {
         int t = ParallelThreads;
         if (t <= 0) t = Math.Min(8, Environment.ProcessorCount);
@@ -170,6 +170,12 @@ public class SimulationManager
     {
         if (cnt == 0) return;
         int nw = curThreads < cnt ? curThreads : cnt;
+        if (nw == 1)
+        {
+            if (mode == 0) WalkChunk(workers[0], batch[0], salt, matCount);
+            else workers[0].liquid.FlowChunk(batch[0], salt);
+            return;
+        }
         Parallel.For(0, nw, popt, wi =>
         {
             var wk = workers[wi];
@@ -430,7 +436,7 @@ public class SimulationManager
         for (int m = 1; m < matCount; m++)
             inert[m] = reg.kind[m] == MatKind.Solid && !reg.hasRule[m] && reg.lifeCh[m] <= 0f;
 
-        curThreads = ThreadCount();
+        curThreads = Math.Min(w.chunkCount, ThreadCount());
         curPar = ParallelEnabled && curThreads > 1;
         if (curPar)
         {
@@ -466,7 +472,9 @@ public class SimulationManager
                 for (int k = from; k < to; k++)
                 {
                     int ch = colorOrder[k];
-                    if (w.chunkActive[ch]) batch[cnt++] = ch;
+                    // Список строится после барьера предыдущего цвета. Вытеснение
+                    // в пустой чанк успевает перевести walkCount в -1.
+                    if (w.chunkActive[ch] && c.ops.walkCount[ch] != 0) batch[cnt++] = ch;
                 }
                 RunBatch(cnt, 0, salt, matCount);
             }

@@ -25,6 +25,7 @@ public static class PerfStats
     public static long phFlowCopy;
     public static long phFlowMain;
     public static long phFlowRem;
+    public static long phClaims, phResidue, phBalance;
     public static long phFlowCommit;
 
     public static void Reset()
@@ -35,6 +36,7 @@ public static class PerfStats
         cubes = 0; chunksRebuilt = 0; chunksTotal = 0;
         phSched = 0; phNorm = 0; phMain = 0; phFlow = 0; phSleep = 0;
         phFlowCopy = 0; phFlowMain = 0; phFlowRem = 0; phFlowCommit = 0;
+        phClaims = phResidue = phBalance = 0;
     }
 
     public static double ToMs(long ticks)

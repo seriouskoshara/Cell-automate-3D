@@ -34,7 +34,14 @@ public static class ReactionTests
             var json = lib.ExportJson();
             lib.rules.Clear();
             lib.ImportJson(json);
-            Check(lib.rules.Count == 16 && lib.materials[15].stateKind == StateKind.Timer, "Библиотека JSON");
+            Check(lib.rules.Count == 18 && lib.materials[15].stateKind == StateKind.Timer, "Библиотека JSON");
+            var cotton = lib.materials[20];
+            var fire = lib.rules.Find(r => r.materialX == cotton.name && r.materialY == "Fire");
+            var water = lib.rules.Find(r => r.materialX == cotton.name && r.materialY == "Water");
+            Check(cotton.kind == MatKind.Cloth && cotton.absorbency == .5f && cotton.strength == 8f &&
+                fire?.sets[0].results[0].material == "Fire" &&
+                water?.sets[0].results[0].mass == MassMode.Move &&
+                water.sets[0].results[0].material == cotton.name, "Хлопок и реакции после JSON");
             Plants(lib);
             Burning(lib);
             Mass(lib);

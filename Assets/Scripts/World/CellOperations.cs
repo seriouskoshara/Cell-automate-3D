@@ -847,10 +847,25 @@ public class CellOperations
     // освободила четверть на предыдущем ребре. Пишем оба буфера.
     internal void RelayQuarter(int i, int j)
     {
-        var src = w.Mixture(i);
-        float f = Math.Min(LiquidSystem.Unit, src.Total);
-        if (!TransferPortion(i, j, w.g[i], f, src, w.Mixture(j), w.state))
-            throw new InvalidOperationException("Несовместимые смеси на пути");
+        byte m = w.g[i];
+        if (m != 0 && (w.g[j] == 0 || w.g[j] == m) && !w.IsMixed(i) && !w.IsMixed(j))
+        {
+            float amount = Math.Min(LiquidSystem.Unit, w.mass[i]);
+            float before = w.g[j] == 0 ? 0f : w.mass[j];
+            w.state[j] = StateUtil.Merge(mergeOf[m], w.state[j], before, w.state[i], amount);
+            w.newMass[i] = w.mass[i] -= amount;
+            w.newMass[j] = w.mass[j] = before + amount;
+            if (w.mass[i] == 0f) w.g[i] = w.state[i] = 0;
+            if (w.g[j] == 0) w.materials.Add(j, m);
+            w.g[j] = m;
+        }
+        else
+        {
+            var src = w.Mixture(i);
+            float f = Math.Min(LiquidSystem.Unit, src.Total);
+            if (!TransferPortion(i, j, m, f, src, w.Mixture(j), w.state))
+                throw new InvalidOperationException("Несовместимые смеси на пути");
+        }
         w.newState[i] = w.state[i];
         w.newState[j] = w.state[j];
         chunkLiquid[w.ChunkOf(j)] = true;

@@ -29,6 +29,8 @@ public partial class FreeParticles
     public int lostCount;
     public int landedCount;
     public int removalPercent;
+    public bool returnDebrisToWorld = true;
+    public int discardedDebris;
 
     public bool TryAddTrail(Vector3 pos, byte material)
     {
@@ -96,10 +98,6 @@ public partial class FreeParticles
         dmg = new byte[w.Length];
         dmgMat = new byte[w.Length];
 
-        var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        mesh = tmp.GetComponent<MeshFilter>().sharedMesh;
-        UnityEngine.Object.Destroy(tmp);
-
     }
 
     public void Dispose()
@@ -137,6 +135,7 @@ public partial class FreeParticles
     public void ResetStats()
     {
         lostMass = 0f; lostCount = 0; landedCount = 0;
+        discardedDebris = 0;
         Array.Clear(dmg, 0, dmg.Length);
         Array.Clear(dmgMat, 0, dmgMat.Length);
         breaks = 0;
@@ -190,6 +189,7 @@ public partial class FreeParticles
     // Масса перешла в частицу, поэтому не списываем её как уничтоженную.
     void ClearSource(int i)
     {
+        if (reg.kind[w.g[i]] == MatKind.Solid) SupportEvents.Lost(i);
         w.ClearMixture(i);
         w.state[i] = 0;
         w.g[i] = 0;
@@ -265,6 +265,31 @@ public partial class FreeParticles
             visualImpact = new Vector4(x+.5f,y+.5f,z+.5f,radius);
     }
 
+    // У каждого слоя свой список. Изменение сетки и случайные числа остаются в порядке Y/Z/X.
+    List<int>[] blastLayers;
+    void ScanBlast(int cx, int cy, int cz, int r, float r2, int low, int high)
+    {
+        blastLayers ??= new List<int>[w.sy];
+        var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = SimulationManager.ThreadCount() };
+        System.Threading.Tasks.Parallel.For(low, high, options, y =>
+        {
+            var cells = blastLayers[y] ??= new List<int>();
+            cells.Clear();
+            float dy = y - cy;
+            for (int z = Math.Max(0, cz - r); z <= Math.Min(w.sz - 1, cz + r); z++)
+            {
+                float dz = z - cz;
+                if (dy * dy + dz * dz > r2) continue;
+                for (int x = Math.Max(0, cx - r); x <= Math.Min(w.sx - 1, cx + r); x++)
+                {
+                    float dx = x - cx;
+                    if (dx * dx + dy * dy + dz * dz <= r2 && w.g[w.Idx(x,y,z)] != 0)
+                        cells.Add(z * w.sx + x);
+                }
+            }
+        });
+    }
+
     public int Explode(int cx, int cy, int cz, float radius, float power, float debris, Vector3 impactDir)
     {
         // [тела] Взрыв ломает воксели тел и толкает их
@@ -277,15 +302,21 @@ public partial class FreeParticles
         Vector3 nrm = SurfaceNormal(cx, cy, cz);
         Vector3 dirN = impactDir.sqrMagnitude > 1e-6f ? impactDir.normalized : Vector3.zero;
 
-        for (int y = cy - r; y <= cy + r; y++)
+        int low = Math.Max(0, cy - r), high = Math.Min(w.sy, cy + r + 1);
+        bool scanned = r >= 16 && high > low && SimulationManager.ParallelEnabled && SimulationManager.ThreadCount() > 1;
+        if (scanned) ScanBlast(cx, cy, cz, r, r2, low, high);
+        for (int y = low; y < high; y++)
         {
-            if (y < 0 || y >= w.sy) continue;
-            for (int z = cz - r; z <= cz + r; z++)
+            int minX = Math.Max(0, cx - r), maxX = Math.Min(w.sx - 1, cx + r);
+            int minZ = Math.Max(0, cz - r), maxZ = Math.Min(w.sz - 1, cz + r);
+            if (minX > maxX || minZ > maxZ) continue;
+            int width = maxX - minX + 1;
+            int length = scanned ? blastLayers[y].Count : width * (maxZ - minZ + 1);
+            for (int index = 0; index < length; index++)
             {
-                if (z < 0 || z >= w.sz) continue;
-                for (int x = cx - r; x <= cx + r; x++)
-                {
-                    if (x < 0 || x >= w.sx) continue;
+                    int packed = scanned ? blastLayers[y][index] : index;
+                    int x = scanned ? packed % w.sx : minX + packed % width;
+                    int z = scanned ? packed / w.sx : minZ + packed / width;
                     float dx = x - cx, dy = y - cy, dz = z - cz;
                     float d2 = dx * dx + dy * dy + dz * dz;
                     if (d2 > r2) continue;
@@ -347,42 +378,65 @@ public partial class FreeParticles
 
                     if (!liquid) RecordBreak(i);
                     ClearSource(i);
-                }
             }
         }
 
         // [опоры] Проверить, не осталось ли рядом твёрдое без опоры
-        BodyManager.CheckSupport(cx, cy, cz, radius, power, impactDir);
+        BodyManager.CheckSupport(cx, cy, cz, radius, power, impactDir, w);
         if (made > 0) Flash(new Vector3(cx + .5f, cy + .5f, cz + .5f), radius);
         return made;
     }
 
     // ---- Шаг частиц ----
+    struct Flight { public float x, y, z; public int steps; }
+    Flight[] flights;
+
+    Flight PrepareFlight(int k, float dt)
+    {
+        float damp = Mathf.Max(0f, 1f - drag * dt);
+        float x = vx[k] * damp, y = (vy[k] - gravity * dt) * damp, z = vz[k] * damp;
+        float speed = Mathf.Sqrt(x * x + y * y + z * z);
+        return new Flight { x = x, y = y, z = z, steps = Mathf.Max(1, Mathf.CeilToInt(speed * dt / 0.5f)) };
+    }
+
+    void PrepareBatch(float dt, int workers)
+    {
+        flights ??= new Flight[cap];
+        System.Threading.Tasks.Parallel.For(0, workers, worker =>
+        {
+            int end = count * (worker + 1) / workers;
+            for (int i = count * worker / workers; i < end; i++) flights[i] = PrepareFlight(i, dt);
+        });
+    }
+
     public void Step(float dt)
     {
         dt = Mathf.Min(dt, 0.05f);
         StepDetails(dt);
+        int workers = SimulationManager.ParallelEnabled ? Math.Min(count / 2048, SimulationManager.ThreadCount()) : 0;
+        if (workers > 1) PrepareBatch(dt, workers);
         int k = 0;
         while (k < count)
         {
             OnFirstFlight(k);
-            if (Advance(k, dt)) Remove(k);
+            if (Advance(k, dt, workers > 1 ? flights[k] : PrepareFlight(k, dt)))
+            {
+                Remove(k);
+                if (workers > 1 && k < count) flights[k] = flights[count];
+            }
             else k++;
         }
     }
 
     // true - частица приземлилась и удалена
-    bool Advance(int k, float dt)
+    bool Advance(int k, float dt, Flight flight)
     {
-        vy[k] -= gravity * dt;
-        float damp = Mathf.Max(0f, 1f - drag * dt);
-        vx[k] *= damp; vy[k] *= damp; vz[k] *= damp;
+        vx[k] = flight.x; vy[k] = flight.y; vz[k] = flight.z;
 
         page[k] += dt;
 
 
-        float speed = Mathf.Sqrt(vx[k] * vx[k] + vy[k] * vy[k] + vz[k] * vz[k]);
-        int n = Mathf.Max(1, Mathf.CeilToInt(speed * dt / 0.5f));
+        int n = flight.steps;
         float h = dt / n;
 
         for (int s = 0; s < n; s++)
@@ -463,6 +517,15 @@ public partial class FreeParticles
     void LandCurrent(int k, int hit = -1)
     {
         Scatter(k, true);
+        var kind = reg.kind[pmat[k]];
+        if (!returnDebrisToWorld && (kind == MatKind.Solid || kind == MatKind.Powder))
+        {
+            if (pm[k] > 0) ops.AddDestroyed(w.ChunkOf(w.Idx(
+                Mathf.Clamp((int)px[k], 0, w.sx - 1), Mathf.Clamp((int)py[k], 0, w.sy - 1),
+                Mathf.Clamp((int)pz[k], 0, w.sz - 1))), pm[k]);
+            discardedDebris++;
+            return;
+        }
         if (removalPercent >= 100 || (removalPercent > 0 && UnityEngine.Random.Range(0, 100) < removalPercent))
         {
             int cell = w.Idx(Mathf.Clamp((int)px[k], 0, w.sx - 1),

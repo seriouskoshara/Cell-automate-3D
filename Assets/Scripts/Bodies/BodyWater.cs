@@ -115,7 +115,7 @@ public partial class BodyManager
     }
 
     // Силу и момент считаем по вытесненной массе каждого вокселя; сопротивление — по объёму.
-    void FixedUpdate()
+    void ApplyWaterForces()
     {
         float g = Mathf.Abs(Physics.gravity.y);
         float dt = Time.fixedDeltaTime;

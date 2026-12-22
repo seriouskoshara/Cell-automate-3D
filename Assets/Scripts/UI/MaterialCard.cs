@@ -8,7 +8,7 @@ using static RuleWidgets;
 internal sealed class MaterialCard
 {
     // Пустота зарезервирована за Air с ID 0. Другие ID менять нельзя.
-    internal static readonly string[] Kinds = { "Газ", "Эффект", "Жидкость", "Порошок", "Твёрдое", "Растение" };
+    internal static readonly string[] Kinds = { "Газ", "Эффект", "Жидкость", "Порошок", "Твёрдое", "Растение", "Ткань" };
     static readonly string[] States = { "Нет", "Таймер", "Заряд", "Направление" };
     static readonly string[] Merges = { "Среднее по массе", "Максимум", "Минимум", "Своё", "Чужое" };
     static readonly Color[] Channels = { new Color32(244, 122, 116, 255), Accent, Blue };
@@ -58,6 +58,7 @@ internal sealed class MaterialCard
             ChangedLayout();
         });
         Appearance(parent);
+        if (mat.kind == MatKind.Cloth) { Physics(parent); return; }
         Surface(parent);
         Fragments(parent);
         Physics(parent);
@@ -232,6 +233,15 @@ internal sealed class MaterialCard
             case MatKind.Effect:
                 Range(right, "Подъём", () => mat.buoyancy, v => mat.buoyancy = v);
                 break;
+            case MatKind.Cloth:
+                Range(left, "Жёсткость", () => mat.clothStiffness, v => mat.clothStiffness = v, 1, .05f);
+                Range(left, "Растяжимость", () => mat.clothStretch, v => mat.clothStretch = v, 3, .05f);
+                Range(left, "Прочность", () => mat.strength, v => mat.strength = v, 100, 0);
+                Range(right, "Парусность", () => mat.clothSail, v => mat.clothSail = v, 4);
+                Range(right, "Впитываемость", () => mat.absorbency, v => mat.absorbency = v);
+                Range(right, "Горючесть", () => mat.flammability, v => mat.flammability = v);
+                ui.Label(box, "ЛКМ по стене — полотно из выбранной ткани. J — ткань модели.");
+                return;
             case MatKind.Plant:
                 ui.Choice(right, "Столкновения", new[] { "Можно ходить сверху", "Можно пройти сквозь" },
                     mat.passThrough ? 1 : 0, i => { mat.passThrough = i == 1; ChangedLayout(); });

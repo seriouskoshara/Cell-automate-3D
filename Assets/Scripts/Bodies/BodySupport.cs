@@ -14,8 +14,6 @@ public partial class BodyManager
     public string[] anchorMaterials = new string[0];
     [Tooltip("Неразрушаемые материалы (Bedrock и т.п.) считать якорями")]
     public bool indestructibleAnchors = true;
-    [Tooltip("Если связная область больше этого числа клеток и якорь не найден, считаем её опёртой")]
-    public int supportScanLimit = 60000;
     [Tooltip("Сколько клеток обрушаемого рассыпается в частицы за кадр")]
     public int crumblePerFrame = 800;
     [Tooltip("Запас вокруг радиуса разрушения, в клетках")]
@@ -64,9 +62,10 @@ public partial class BodyManager
     int supCrumbled;
 
     // Запрос проверки опор вокруг точки разрушения (клетки сетки). Вызывается из взрыва и кисти
-    public static void CheckSupport(int cx, int cy, int cz, float radius, float power, Vector3 dir)
+    public static void CheckSupport(int cx, int cy, int cz, float radius, float power, Vector3 dir, VoxelWorld source = null)
     {
         var m = Instance;
+        if (source != null && (m == null || m.w != source)) return;
         if (m == null) { Debug.LogWarning("[Опоры] BodyManager.Instance не задан"); return; }
         if (!m.supportEnabled) { Debug.LogWarning("[Опоры] supportEnabled выключен в Inspector"); return; }
         if (m.w == null) { Debug.LogWarning("[Опоры] BodyManager ещё не инициализирован"); return; }
@@ -121,7 +120,6 @@ public partial class BodyManager
         return false;
     }
 
-    static int Pack(int x, int y, int z) { return x | (y << 10) | (z << 20); }
 
     // Поиск в глубину от клетки si (сначала вниз). Опёрта ли связная область
     void CheckComponent(int sx, int sy, int sz, int si, int reqIndex)
@@ -136,13 +134,13 @@ public partial class BodyManager
         supComp.Add(si);
 
         bool supported = IsAnchorCell(si, sy);
-        if (!supported) supStack.Add(Pack(sx, sy, sz));
+        if (!supported) supStack.Add(si);
 
         while (!supported && supStack.Count > 0)
         {
             int p = supStack[supStack.Count - 1];
             supStack.RemoveAt(supStack.Count - 1);
-            int x = p & 1023, y = (p >> 10) & 1023, z = (p >> 20) & 1023;
+            w.Coords(p, out int x, out int y, out int z);
 
             for (int d = 0; d < 6; d++)
             {
@@ -165,8 +163,7 @@ public partial class BodyManager
 
                 supVis[j] = id;
                 supComp.Add(j);
-                supStack.Add(Pack(nx, ny, nz));
-                if (supComp.Count > supportScanLimit) { supported = true; break; }
+                supStack.Add(j);
             }
         }
 

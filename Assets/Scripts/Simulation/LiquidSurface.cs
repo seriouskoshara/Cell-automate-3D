@@ -10,7 +10,7 @@ internal sealed class LiquidSurface
     readonly SimContext c;
     readonly VoxelWorld w;
     readonly int pitch;
-    readonly int[] route, offsets;
+    readonly int[] route, offsets, horizontal, vertical;
     readonly List<int>[] layers;
     readonly List<int> component = new List<int>();
     readonly List<int> queue = new List<int>();
@@ -25,6 +25,13 @@ internal sealed class LiquidSurface
         pitch = w.sx + 2;
         offsets = new[] { 1, pitch, -1, -pitch };
         route = new int[pitch * (w.sz + 2)];
+        // В адресе клетки биты Y не пересекаются с X/Z.
+        horizontal = new int[route.Length];
+        vertical = new int[w.sy];
+        for (int level = 0; level < w.sy; level++) vertical[level] = w.Idx(0, level, 0);
+        for (int z = 0; z < w.sz; z++)
+            for (int x = 0; x < w.sx; x++)
+                horizontal[(z + 1) * pitch + x + 1] = w.Idx(x, 0, z);
         layers = new List<int>[w.sy];
         for (int x = 0; x < pitch; x++)
             route[x] = route[(w.sz + 1) * pitch + x] = Border;
@@ -39,7 +46,7 @@ internal sealed class LiquidSurface
         (layers[level] ??= new List<int>()).Add(changed ? -p : p);
     }
 
-    int Cell(int p) => w.Idx(p % pitch - 1, y, p / pitch - 1);
+    int Cell(int p) => horizontal[p] + vertical[y];
 
     bool Available(int i)
     {
@@ -47,14 +54,14 @@ internal sealed class LiquidSurface
         return w.chunkLoaded[ch] && (w.chunkActive[ch] || w.chunkSleep[ch] || w.chunkReduced[ch]);
     }
 
-    bool Open(int p) => y + 1 == w.sy || w.g[w.Idx(p % pitch - 1, y + 1, p / pitch - 1)] == 0;
+    bool Open(int p) => y + 1 == w.sy || w.g[horizontal[p] + vertical[y + 1]] == 0;
 
     // Над полной клеткой может оставаться четверть, окружённая полосой
     // полных соседей. Давление передаётся по нижнему слою до свободного места.
     int Feed(int p, int i)
     {
         if (y + 1 >= w.sy || w.mass[i] < 1f - Eps) return -1;
-        int top = w.Idx(p % pitch - 1, y + 1, p / pitch - 1);
+        int top = horizontal[p] + vertical[y + 1];
         if (w.g[top] != w.g[i] || w.mass[top] < LiquidSystem.Unit - Eps || !Available(top)) return -1;
         if (!w.IsMixed(i) && !w.IsMixed(top)) return top;
         return w.Mixture(i).CanCombine(w.Mixture(top)) ? top : -1;
@@ -65,7 +72,7 @@ internal sealed class LiquidSurface
     bool Drop(int p, byte m)
     {
         if (y == 0) return false;
-        int below = w.Idx(p % pitch - 1, y - 1, p / pitch - 1);
+        int below = horizontal[p] + vertical[y - 1];
         return Available(below) && (w.g[below] == 0 ||
             (w.g[below] == m && w.mass[below] <= 1f - LiquidSystem.Unit + Eps));
     }
