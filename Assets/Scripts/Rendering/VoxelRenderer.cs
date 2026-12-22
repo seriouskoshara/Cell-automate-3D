@@ -1,4 +1,5 @@
 using UnityEngine;
+using System.Collections.Generic;
 
 public class VoxelRenderer
 {
@@ -13,19 +14,195 @@ public class VoxelRenderer
     {
         public Matrix4x4[][] a;
         public int[] c;
-        public Vector4[] tints;
+        public Vector4[] tints, mixOptics;
+        public Vector4[][] wear;
+        public List<Emitter> emitters;
+        public Vector4[][] corners;
         public ChunkCache(int keys) { a = new Matrix4x4[keys][]; c = new int[keys]; }
     }
 
+    struct Emitter
+    {
+        public Vector3 position;
+        public int id;
+        public float score;
+    }
+
+    readonly Light[] lights = new Light[32];
+    readonly Emitter[] selected = new Emitter[32];
+    readonly bool[] transmitting = new bool[256];
+    readonly Vector4[] emission = new Vector4[256];
+    Vector3 eye;
+    int budget, count;
+    public void BeginLights(Camera camera, int limit)
+    {
+        eye = camera.transform.position;
+        budget = Mathf.Clamp(limit, 0, lights.Length);
+        count = 0;
+    }
+
+    // One representative per local cluster. Keep the brightest nearby sources.
+    void Offer(Emitter e)
+    {
+        if (budget == 0) return;
+        float unit = voxelSize * voxelSize;
+        e.score = emission[e.id].w / (64 * unit + (eye - e.position).sqrMagnitude);
+        int slot = count, weakest = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if ((selected[i].position - e.position).sqrMagnitude < 16 * unit)
+            {
+                if (selected[i].score >= e.score) return;
+                slot = i;
+                break;
+            }
+            if (selected[i].score < selected[weakest].score) weakest = i;
+        }
+        if (slot == budget)
+        {
+            if (selected[weakest].score >= e.score) return;
+            slot = weakest;
+        }
+        if (slot == count) count++;
+        selected[slot] = e;
+    }
+
+    internal void ProjectileLight(Vector3 cell, byte body, byte effect)
+    {
+        int id = emission[body].w >= emission[effect].w ? body : effect;
+        if (emission[id].w > 0) Offer(new Emitter { position = cell * voxelSize, id = id });
+    }
+
+    Vector4 impact;
+    float age = 2;
+    Light flash;
+    static readonly int ImpactId = Shader.PropertyToID("_CellImpact");
+    static readonly int AgeId = Shader.PropertyToID("_CellImpactAge");
+
+    internal void Impact(Vector4 hit)
+    {
+        age += Time.deltaTime;
+        if (hit.w > 0)
+        {
+            impact = hit * voxelSize;
+            age = 0;
+        }
+        Shader.SetGlobalVector(ImpactId, age < 1 ? impact : Vector4.zero);
+        Shader.SetGlobalFloat(AgeId,age);
+        if (age >= .16f || budget == 0)
+        {
+            if (flash) flash.enabled = false;
+            return;
+        }
+        budget--;
+        if (!flash) flash = new GameObject("Impact light").AddComponent<Light>();
+        flash.type = LightType.Point;
+        flash.transform.position = (Vector3)impact;
+        flash.color = new Color(1,.52f,.18f);
+        flash.range = impact.w*4;
+        flash.intensity = impact.w*impact.w*14*(1-age/.16f);
+        flash.enabled = true;
+    }
+
+    public void EndLights()
+    {
+        for (int i = 0; i < lights.Length; i++)
+        {
+            if (i >= count)
+            {
+                if (lights[i]) lights[i].enabled = false;
+                continue;
+            }
+            if (!lights[i]) lights[i] = new GameObject("Material light").AddComponent<Light>();
+            Light l = lights[i];
+            Vector4 c = emission[selected[i].id];
+            l.type = LightType.Point;
+            l.shadows = LightShadows.None;
+            l.transform.position = selected[i].position;
+            l.color = new Color(c.x,c.y,c.z);
+            l.range = voxelSize * 10;
+            l.intensity = 18 * voxelSize * voxelSize * c.w;
+            l.enabled = true;
+        }
+    }
+
+    readonly float[] parting = new float[256];
+    readonly Vector4[] optics = new Vector4[256];
+    readonly Vector4[] opticsBatch = new Vector4[MixedBatch];
+    static readonly int LiquidOptics = Shader.PropertyToID("_LiquidOptics");
     readonly VoxelWorld w;
     readonly MaterialRegistry reg;
     readonly Mesh cube;
+    readonly GridLighting lighting;
+    readonly BreakDust dust = new BreakDust();
+    FreeParticles particles;
+    RenderOptions settings;
+    Mesh rounded;
+    float lastRadius;
+    bool useGrid;
+    bool[] curvedBatch, hasWear;
+    Vector4[][] wearBatch;
+    readonly MaterialPropertyBlock wearProps = new MaterialPropertyBlock();
+    internal int drawn, curved;
+
+    public void Configure(RenderOptions options, FreeParticles fp, float daylight = 1)
+    {
+        settings = options;
+        particles = fp;
+        cullChunks = options.frustumCulling;
+        useGrid = lighting.Update(options,voxelSize,daylight);
+        Shader.SetGlobalVector("_VoxelQuality", new Vector4(options.cracks,options.scorch,
+            options.surfaceDetail ? 0 : 1,options.refraction ? 0 : 1));
+        Shader.SetGlobalInt("_VolumeSamples",Mathf.Clamp(options.volumeSamples,2,8));
+        if (options.rounded && (!rounded || lastRadius != options.radius))
+        {
+            if (rounded) Object.Destroy(rounded);
+            lastRadius = options.radius;
+            rounded = RoundedBlock.Build(Mathf.Clamp(lastRadius,.01f,.25f));
+        }
+    }
+
+    internal void ResetEffects() { dust.Clear(); age=2; }
+
+    internal void Suspend()
+    {
+        lighting.Dispose();
+        useGrid = false;
+        Shader.SetGlobalVector("_LightResponse",Vector4.zero);
+        Shader.SetGlobalVector("_VoxelQuality",Vector4.zero);
+        Shader.SetGlobalInt("_VolumeSamples",0);
+        foreach (var light in lights) if (light) light.enabled = false;
+        if (flash) flash.enabled = false;
+    }
+
+    bool Near(int k, float distanceSquared)
+    {
+        if (settings == null || !settings.rounded || !rounded || k == MixedKey) return false;
+        var kind = reg.kind[k/S];
+        return (kind == MatKind.Solid || kind == MatKind.Plant || kind == MatKind.Powder) &&
+            distanceSquared < settings.roundDistance * settings.roundDistance;
+    }
+
+    void SelectMesh(int k, bool near)
+    {
+        if (curvedBatch[k] == near) return;
+        Flush(k);
+        curvedBatch[k] = near;
+    }
+
+    void AddWear(int k, int start, Vector4 value)
+    {
+        wearBatch[k] ??= new Vector4[BATCH];
+        wearBatch[k][start] = value;
+        hasWear[k] = true;
+    }
 
     Material[] mats;
     Matrix4x4[][] buf;
     int[] cnt;
     ChunkCache[] cc;
     Vector4[] palette;
+    readonly Vector4[] cornerBatch = new Vector4[MixedBatch];
     readonly Vector4[] tintBatch = new Vector4[MixedBatch];
     readonly MaterialPropertyBlock liquidProps = new MaterialPropertyBlock();
 
@@ -70,6 +247,7 @@ public class VoxelRenderer
     public VoxelRenderer(VoxelWorld world, MaterialRegistry registry)
     {
         w = world;
+        lighting = new GridLighting(world);
         reg = registry;
         var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
         cube = tmp.GetComponent<MeshFilter>().sharedMesh;
@@ -83,51 +261,65 @@ public class VoxelRenderer
     public void Refresh(MaterialLibrary library)
     {
         int n = reg.n;
+        lighting.Refresh(library);
         if (mats == null || mats.Length != n * S)
         {
             if (mats != null) foreach (var m in mats) if (m != null) Object.Destroy(m);
-            Shader sh = Shader.Find("Universal Render Pipeline/Lit");
-            if (sh == null) sh = Shader.Find("Standard");
-            if (sh == null) sh = Shader.Find("Unlit/Color");
             Shader liquidShader = Resources.Load<Shader>("VoxelLiquid");
             mats = new Material[n * S];
             palette = new Vector4[mats.Length];
             for (int k = 0; k < mats.Length; k++)
             {
-                mats[k] = new Material(k == MixedKey ? liquidShader : sh);
+                mats[k] = new Material(liquidShader);
                 mats[k].enableInstancing = true;
-                if (mats[k].HasProperty("_Smoothness")) mats[k].SetFloat("_Smoothness", 0.1f);
-                if (mats[k].HasProperty("_Metallic")) mats[k].SetFloat("_Metallic", 0f);
-                if (mats[k].HasProperty("_Glossiness")) mats[k].SetFloat("_Glossiness", 0.1f);
+                if (k == MixedKey) mats[k].EnableKeyword("_MIXED_TINT");
             }
             buf = new Matrix4x4[n * S][];
             cnt = new int[n * S];
+            curvedBatch = new bool[n*S];
+            hasWear = new bool[n*S];
+            wearBatch = new Vector4[n*S][];
         }
 
         for (int i = 1; i < n; i++)
         {
             var d = library.materials[i];
+            emission[i] = new Vector4(d.color.r,d.color.g,d.color.b,d.glow);
+            transmitting[i] = d.transmission > 0;
+            optics[i] = new Vector4(Mathf.Clamp01(d.transmission), 1-Mathf.Clamp01(d.roughness),
+                d.pattern == SurfacePattern.Ripples ? Mathf.Clamp01(d.detail) : 0, Mathf.Clamp01(d.metallic));
+            parting[i] = d.kind == MatKind.Plant && d.passThrough ? Mathf.Clamp01(d.parting) : 0;
             for (int s = 0; s < S; s++)
             {
                 float f = Mathf.Lerp(0.55f, 1.3f, s / (float)(S - 1));
                 Color c = new Color(d.color.r * f, d.color.g * f, d.color.b * f, 1f);
                 palette[i * S + s] = new Vector4(c.r, c.g, c.b, Mathf.Max(0f, d.glow));
                 var m = mats[i * S + s];
-                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
-                if (m.HasProperty("_Color")) m.SetColor("_Color", c);
-                if (d.glow > 0f && m.HasProperty("_EmissionColor"))
-                {
-                    m.EnableKeyword("_EMISSION");
-                    m.SetColor("_EmissionColor", c * d.glow);
-                }
-                else if (m.HasProperty("_EmissionColor"))
-                {
-                    m.DisableKeyword("_EMISSION");
-                    m.SetColor("_EmissionColor", Color.black);
-                }
+                m.SetColor("_BaseColor", c);
+                bool gas = transmitting[i] && d.kind == MatKind.Gas;
+                m.renderQueue = transmitting[i] ? (gas ? 3050 : 3000) : 2000;
+                m.SetFloat("_WriteDepth", gas ? 0 : 1);
+                m.SetFloat("_Transmission", Mathf.Clamp01(d.transmission));
+                m.SetFloat("_Bevel", Mathf.Clamp(d.bevel,0,.2f));
+                m.SetShaderPassEnabled("ShadowCaster", !transmitting[i]);
+                if (gas) m.EnableKeyword("_CELL_GAS"); else m.DisableKeyword("_CELL_GAS");
+                if (transmitting[i] && !gas) m.EnableKeyword("_CELL_CLEAR"); else m.DisableKeyword("_CELL_CLEAR");
+                m.SetTexture("_BaseMap", d.surfaceTexture);
+                m.SetTexture("_BumpMap", d.normalMap);
+                if (d.normalMap) m.EnableKeyword("_NORMALMAP"); else m.DisableKeyword("_NORMALMAP");
+                m.SetFloat("_CustomMap", d.surfaceTexture ? 1f : 0f);
+                m.SetFloat("_Smoothness", 1f - Mathf.Clamp01(d.roughness));
+                m.SetFloat("_Metallic", Mathf.Clamp01(d.metallic));
+                m.SetFloat("_CellVariant", s);
+                m.SetVector("_Pattern", new Vector4((int)d.pattern, Mathf.Clamp01(d.detail),
+                    Mathf.Clamp(d.patternScale, .25f, 4), d.glow));
             }
         }
 
+        var mixed = mats[MixedKey];
+        mixed.renderQueue = 3000;
+        mixed.EnableKeyword("_CELL_CLEAR");
+        mixed.SetShaderPassEnabled("ShadowCaster", false);
         if (cc == null || cc.Length != w.chunkCount || cc[0].c.Length != mats.Length)
         {
             cc = new ChunkCache[w.chunkCount];
@@ -136,11 +328,26 @@ public class VoxelRenderer
         w.MarkAllDirty();
     }
 
+    public void Dispose()
+    {
+        foreach (var light in lights) if (light) Object.Destroy(light.gameObject);
+        Suspend();
+        if (rounded) Object.Destroy(rounded);
+        dust.Dispose();
+        Shader.SetGlobalVector(ImpactId,Vector4.zero);
+        if (flash) Object.Destroy(flash.gameObject);
+        if (mats != null) foreach (var m in mats) if (m != null) Object.Destroy(m);
+    }
+
+    internal bool OpenVisual(int id) => transmitting[id] || parting[id] > 0 || reg.size[id] < 1f;
+
     // Медленный путь: проверка с границами мира (для клеток на краю чанка), вертикальные соседи
+    bool OpenCell(int i) => openTab[w.g[i]] || w.IsMixed(i);
+
     bool Open(int x, int y, int z)
     {
         if (!w.In(x, y, z)) return true;
-        return openTab[w.g[w.Idx(x, y, z)]];
+        return OpenCell(w.Idx(x, y, z));
     }
 
     // Медленный путь для горизонтальных соседей: открытым считается и жидкость, нарисованная ниже полной клетки
@@ -155,7 +362,7 @@ public class VoxelRenderer
     bool SideOpen(int j, int y)
     {
         byte t = w.g[j];
-        if (openTab[t]) return true;
+        if (OpenCell(j)) return true;
         if (t >= reg.n || reg.kind[t] != MatKind.Liquid) return false;
         return LiquidSystem.Height(w.mass[j]) < 1f && !Capped(j, y);
     }
@@ -176,13 +383,52 @@ public class VoxelRenderer
         return t < reg.n && reg.kind[t] == MatKind.Liquid;
     }
 
-    Vector4 MixedTint(int i, int shade)
+    bool IsBank(int x, int y, int z)
+    {
+        if (!w.In(x,y,z)) return false;
+        int id = w.g[w.Idx(x,y,z)];
+        if (id >= reg.n || reg.kind[id] == MatKind.Liquid) return false;
+        if (reg.Walkable(id)) return true;
+        // A dry shore may be one level below the free surface.
+        if (y == 0) return false;
+        int below = w.g[w.Idx(x,y-1,z)];
+        return below < reg.n && reg.Walkable(below);
+    }
+
+    // Sample in the same order on both sides of every edge, including chunk boundaries.
+    float Corner(int x, int y, int z)
+    {
+        float sum = 0;
+        int count = 0, air = 0;
+        for (int dz = -1; dz <= 0; dz++)
+        for (int dx = -1; dx <= 0; dx++)
+        {
+            if (!w.In(x + dx, y, z + dz)) continue;
+            int j = w.Idx(x + dx, y, z + dz);
+            byte id = w.g[j];
+            if (id == 0) { air++; continue; }
+            if (id >= reg.n || reg.kind[id] != MatKind.Liquid) continue;
+            if (Capped(j, y)) return 1f;
+            sum += LiquidSystem.Height(w.mass[j]);
+            count++;
+        }
+        return count == 0 ? 0 : sum / (count + .3f * air);
+    }
+
+    bool Smooth(int key) => key == MixedKey || reg.kind[key / S] == MatKind.Liquid;
+
+    Vector4 MixedTint(int i, int shade, out Vector4 properties)
     {
         var mix = w.Mixture(i);
         Vector4 tint = Vector4.zero;
+        properties = Vector4.zero;
         for (int k = 0; k < mix.Count; k++)
-            tint += palette[mix.Id(k) * S + shade] * mix.Volume(k);
-        return mix.Total > 0f ? tint / mix.Total : palette[w.g[i] * S + shade];
+        {
+            float weight = mix.Volume(k) / mix.Total;
+            tint += palette[mix.Id(k) * S + shade] * weight;
+            properties += optics[mix.Id(k)] * weight;
+        }
+        return tint;
     }
 
     internal static float Hash(int x, int y, int z)
@@ -208,25 +454,48 @@ public class VoxelRenderer
     {
         public Vector3 center;
         public byte material;
+        public int index;
         public float noise;
     }
 
-    internal void QueueBody(BodyVoxel[] surface, Matrix4x4 transform, float step, float worldStep, float strength)
+    internal void QueueBody(BodyVoxel[] surface, Matrix4x4 transform, float step, float worldStep, float strength, byte[] damage)
     {
         if (mats == null) return;
         foreach (var voxel in surface)
         {
             int id = voxel.material;
             if (id >= mats.Length / S) continue;
+            if (emission[id].w > 0)
+                Offer(new Emitter { position = transform.MultiplyPoint3x4(voxel.center), id = id });
             var center = transform.MultiplyPoint3x4(voxel.center);
             float y = center.y / worldStep - 0.5f;
             int k = id * S + Shade(voxel.noise, reg.vari[id], y / w.sy, strength);
             var matrix = transform * Matrix4x4.Scale(Vector3.one * (step * reg.size[id]));
             matrix.SetColumn(3, new Vector4(center.x, center.y, center.z, 1f));
             if (buf[k] == null) buf[k] = new Matrix4x4[BATCH];
+            SelectMesh(k,Near(k,(center-eye).sqrMagnitude));
+            if (damage != null && voxel.index < damage.Length && damage[voxel.index] > 0)
+            {
+                float amount = damage[voxel.index]/255f;
+                AddWear(k,cnt[k],new Vector4(amount,amount,0,0));
+            }
+            if (Smooth(k)) cornerBatch[cnt[k]] = Vector4.one;
             buf[k][cnt[k]++] = matrix;
-            if (cnt[k] == BATCH) Flush(k);
+            if (cnt[k] == (Smooth(k) ? MixedBatch : BATCH)) Flush(k);
         }
+    }
+
+    internal void QueueLeaf(byte material, Matrix4x4 transform, Vector3 center, float step, float noise)
+    {
+        if (material >= reg.n) return;
+        var world = transform.MultiplyPoint3x4(center);
+        int k = material * S + Shade(noise,reg.vari[material],world.y/(voxelSize*w.sy),heightShade);
+        var matrix = transform * Matrix4x4.Scale(Vector3.one * (step * reg.size[material]));
+        matrix.SetColumn(3,new Vector4(world.x,world.y,world.z,1));
+        SelectMesh(k,Near(k,(world-eye).sqrMagnitude));
+        buf[k] ??= new Matrix4x4[BATCH];
+        buf[k][cnt[k]++] = matrix;
+        if (cnt[k] == BATCH) Flush(k);
     }
 
     internal void FlushBodies()
@@ -243,12 +512,35 @@ public class VoxelRenderer
         rp.shadowCastingMode = shadows ? UnityEngine.Rendering.ShadowCastingMode.On
                                        : UnityEngine.Rendering.ShadowCastingMode.Off;
         rp.receiveShadows = shadows;
-        if (k == MixedKey)
+        if (Smooth(k))
         {
-            liquidProps.SetVectorArray(LiquidTint, tintBatch);
+            liquidProps.SetVectorArray("_Corners", cornerBatch);
+            if (k == MixedKey)
+            {
+                liquidProps.SetVectorArray(LiquidTint, tintBatch);
+                liquidProps.SetVectorArray(LiquidOptics, opticsBatch);
+            }
             rp.matProps = liquidProps;
         }
-        Graphics.RenderMeshInstanced(rp, cube, 0, buf[k], cnt[k]);
+        else if (hasWear[k])
+        {
+            wearProps.SetVectorArray("_Wear",wearBatch[k]);
+            rp.matProps = wearProps;
+        }
+        if (curvedBatch[k] && shadows && settings.simpleRoundedShadows && !transmitting[k/S])
+        {
+            rp.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+            Graphics.RenderMeshInstanced(rp,cube,0,buf[k],cnt[k]);
+            rp.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+        Graphics.RenderMeshInstanced(rp, curvedBatch[k] ? rounded : cube, 0, buf[k], cnt[k]);
+        if (hasWear[k])
+        {
+            System.Array.Clear(wearBatch[k],0,cnt[k]);
+            hasWear[k] = false;
+        }
+        drawn += cnt[k];
+        if (curvedBatch[k]) curved += cnt[k];
         PerfStats.cubes += cnt[k];
         cnt[k] = 0;
         PerfStats.flushTicks += PerfStats.Now() - t0;
@@ -348,9 +640,8 @@ public class VoxelRenderer
     // Таблица "клетка не закрывает соседа": заполняется один раз перед пересборкой
     void FillOpenTab()
     {
-        var size = reg.size;
         int n = reg.n;
-        for (int q = 0; q < 256; q++) openTab[q] = q == 0 || (q < n && size[q] < 1f);
+        for (int q = 0; q < 256; q++) openTab[q] = q == 0 || (q < n && OpenVisual(q));
     }
 
     // Пересобрать кэш матриц одного чанка.
@@ -359,6 +650,8 @@ public class VoxelRenderer
     void Rebuild(int chunk)
     {
         var cache = cc[chunk];
+        cache.emitters?.Clear();
+        cache.wear = null;
         System.Array.Clear(cache.c, 0, cache.c.Length);
 
         var g = w.g;
@@ -401,7 +694,7 @@ public class VoxelRenderer
                     if (rowInner && lx > 0 && lx < ex - 1)
                     {
                         // Все шесть соседей в этом же чанке; сверху и снизу вертикальные, по сторонам горизонтальные
-                        exposed = openTab[g[i + strideY]] || openTab[g[i - strideY]]
+                        exposed = OpenCell(i + strideY) || OpenCell(i - strideY)
                                || SideOpen(i + 1, y) || SideOpen(i - 1, y)
                                || SideOpen(i + strideZ, y) || SideOpen(i - strideZ, y);
                     }
@@ -412,44 +705,141 @@ public class VoxelRenderer
                                || OpenSide(x, y, z + 1) || OpenSide(x, y, z - 1);
                     }
                     if (!exposed) continue;
+                    // Omit interior cells within a homogeneous transparent volume.
+                    if (transmitting[m] && kind[m] != MatKind.Gas && rowInner && lx > 0 && lx < ex-1 &&
+                        g[i+1] == m && g[i-1] == m && g[i+strideY] == m && g[i-strideY] == m &&
+                        g[i+strideZ] == m && g[i-strideZ] == m && !w.IsMixed(i)) continue;
+                    if (emission[m].w > 0)
+                    {
+                        cache.emitters ??= new List<Emitter>();
+                        cache.emitters.Add(new Emitter { id = m, position = new Vector3(x+.5f,y+.5f,z+.5f)*vs });
+                    }
 
                     float noise = Hash(x, y, z);
-                    int s = Shade(noise, vari[m], y / (float)sy, hs);
+                    // Keep the water surface continuous. The ripple shader provides local variation.
+                    bool fluid = kind[m] == MatKind.Liquid;
+                    int s = Shade(fluid ? .5f : noise, vari[m], y / (float)sy, hs);
                     int k = m * S + s;
 
                     float sc = size[m];
                     float h = sc;
-                    bool liquid = kind[m] == MatKind.Liquid;
-                    if (liquid)
+                    bool capped = fluid && Capped(i, y);
+                    if (fluid)
                     {
-                        h = Capped(i, y) ? 1f : LiquidSystem.Height(mass[i]);
+                        h = capped ? 1f : LiquidSystem.Height(mass[i]);
                         if (h <= 0f) continue;
                         if (w.IsMixed(i)) k = MixedKey;
                     }
+                    Vector4 corners = Vector4.one;
+                    if (!capped && fluid)
+                    {
+                        corners = new Vector4(Corner(x,y,z), Corner(x+1,y,z),
+                            Corner(x,y,z+1), Corner(x+1,y,z+1));
+                        // Magnitudes are heights. Signs flag the four shoreline edges
+                        // (-X,+X,-Z,+Z) without another per-instance buffer.
+                        if (k == MixedKey || transmitting[m])
+                        {
+                            if (IsBank(x-1,y,z)) corners.x = -corners.x;
+                            if (IsBank(x+1,y,z)) corners.y = -corners.y;
+                            if (IsBank(x,y,z-1)) corners.z = -corners.z;
+                            if (IsBank(x,y,z+1)) corners.w = -corners.w;
+                        }
+                    }
 
+                    if (fluid) h = 1f; // Shader displaces the top within full cell bounds.
+                    if (kind[m] == MatKind.Gas && transmitting[m])
+                    {
+                        // Overlap density fields without changing the physical size.
+                        sc *= 2.7f + .6f * noise;
+                        h = sc * 1.32f;
+                    }
                     var mat = new Matrix4x4();
                     mat.m00 = sc * vs;
                     mat.m11 = h * vs;
                     mat.m22 = sc * vs;
                     mat.m33 = 1f;
                     mat.m03 = (x + 0.5f) * vs;
-                    mat.m13 = (y + (liquid ? h * 0.5f : 0.5f)) * vs;
+                    mat.m13 = (y + .5f) * vs;
                     mat.m23 = (z + 0.5f) * vs;
 
                     var arr = cache.a[k];
                     int cn = cache.c[k];
                     if (arr == null) { arr = new Matrix4x4[64]; cache.a[k] = arr; }
                     else if (cn == arr.Length) { System.Array.Resize(ref arr, cn * 2); cache.a[k] = arr; }
+                    if (particles != null && kind[m] == MatKind.Solid)
+                    {
+                        Vector4 wear = particles.Wear(i,m);
+                        if (wear.x > 0 || wear.y > 0)
+                        {
+                            cache.wear ??= new Vector4[cache.a.Length][];
+                            if (cache.wear[k] == null || cache.wear[k].Length < arr.Length)
+                                System.Array.Resize(ref cache.wear[k],arr.Length);
+                            cache.wear[k][cn] = wear;
+                        }
+                    }
                     if (k == MixedKey)
                     {
                         if (cache.tints == null || cache.tints.Length < arr.Length)
                             System.Array.Resize(ref cache.tints, arr.Length);
-                        cache.tints[cn] = MixedTint(i, s);
+                        if (cache.mixOptics == null || cache.mixOptics.Length < arr.Length)
+                            System.Array.Resize(ref cache.mixOptics, arr.Length);
+                        cache.tints[cn] = MixedTint(i, s, out cache.mixOptics[cn]);
+                    }
+                    if (fluid)
+                    {
+                        cache.corners ??= new Vector4[cache.a.Length][];
+                        if (cache.corners[k] == null || cache.corners[k].Length < arr.Length)
+                            System.Array.Resize(ref cache.corners[k], arr.Length);
+                        cache.corners[k][cn] = corners;
                     }
                     arr[cn] = mat;
                     cache.c[k] = cn + 1;
                 }
             }
+    }
+
+    // Transient contact volumes. Only the draw buffer moves, never the chunk cache.
+    struct Contact
+    {
+        public Vector3 center, half;
+        public Quaternion inverse;
+        public float radius;
+    }
+    readonly List<Contact> contacts = new List<Contact>();
+
+    public void PlantContact(Vector3 center, Vector3 half, Quaternion rotation)
+    {
+        contacts.Add(new Contact { center = center, half = half,
+            inverse = Quaternion.Inverse(rotation), radius = half.magnitude + 1.5f * voxelSize });
+    }
+
+    void PartPlants(Matrix4x4[] batch, int start, int length, Bounds bounds, float strength)
+    {
+        foreach (var contact in contacts)
+        {
+            if (bounds.SqrDistance(contact.center) > contact.radius * contact.radius) continue;
+            for (int j = start; j < start + length; j++)
+            {
+                ref var m = ref batch[j];
+                Vector3 delta = new Vector3(m.m03,m.m13,m.m23) - contact.center;
+                if (delta.sqrMagnitude > contact.radius * contact.radius) continue;
+                Vector3 p = contact.inverse * delta;
+                Vector3 gap = Vector3.Max(Vector3.zero, new Vector3(Mathf.Abs(p.x), Mathf.Abs(p.y),
+                    Mathf.Abs(p.z)) - contact.half);
+                float t = Mathf.Clamp01(1 - gap.magnitude / (1.45f * voxelSize));
+                if (t <= 0) continue;
+                float amount = strength * t*t*(3-2*t);
+                delta.y = 0;
+                Vector3 push = delta * (amount * .65f * voxelSize /
+                    Mathf.Sqrt(delta.sqrMagnitude + .25f*voxelSize*voxelSize));
+                m.m03 += push.x;
+                m.m23 += push.z;
+                m.m13 -= m.m11 * .32f * amount;
+                m.m11 *= 1 - .64f * amount;
+                m.m00 *= 1 - .18f * amount;
+                m.m22 *= 1 - .18f * amount;
+            }
+        }
     }
 
     public void Render()
@@ -463,6 +853,7 @@ public class VoxelRenderer
             lastHeightShade = heightShade;
         }
 
+        drawn = curved = 0;
         UpdateVisibility();
 
         // Пересобираем только видимые грязные чанки; невидимые остаются грязными до появления в кадре
@@ -490,15 +881,35 @@ public class VoxelRenderer
         PerfStats.chunksRebuilt += dn;
         PerfStats.chunksTotal += w.chunkCount;
 
+        for (int c = 0; c < cc.Length; c++)
+        {
+            if (!visible[c]) continue;
+            if (!useGrid && budget > 0 && cc[c].emitters != null)
+                foreach (var e in cc[c].emitters) Offer(e);
+        }
+
+        // The parallel rebuild has joined. Reuse its scratch space to group the
+        // visible chunks by LOD. At most one mesh change per material and shade.
+        int nearCount = 0, farStart = cc.Length;
+        bool rounding = settings != null && settings.rounded && rounded;
+        for (int c = 0; c < cc.Length; c++)
+        {
+            if (!visible[c]) continue;
+            if (!rounding || chunkBounds[c].SqrDistance(eye) < settings.roundDistance*settings.roundDistance)
+                dirtyList[nearCount++] = c;
+            else dirtyList[--farStart] = c;
+        }
         int keys = mats.Length;
         for (int k = 0; k < keys; k++)
         {
-            int batch = k == MixedKey ? MixedBatch : BATCH;
-            for (int c = 0; c < cc.Length; c++)
+            int batch = Smooth(k) ? MixedBatch : BATCH;
+            bool canRound = Near(k,0);
+            for (int j = 0; j < nearCount + cc.Length - farStart; j++)
             {
-                if (!visible[c]) continue;
+                int c = dirtyList[j < nearCount ? j : farStart + j - nearCount];
                 int cn = cc[c].c[k];
                 if (cn == 0) continue;
+                SelectMesh(k,canRound && j < nearCount);
                 var src = cc[c].a[k];
                 if (buf[k] == null) buf[k] = new Matrix4x4[batch];
                 int off = 0;
@@ -506,7 +917,21 @@ public class VoxelRenderer
                 {
                     int take = Mathf.Min(batch - cnt[k], cn - off);
                     System.Array.Copy(src, off, buf[k], cnt[k], take);
-                    if (k == MixedKey) System.Array.Copy(cc[c].tints, off, tintBatch, cnt[k], take);
+                    var wear = cc[c].wear?[k];
+                    if (wear != null && off < wear.Length)
+                    {
+                        wearBatch[k] ??= new Vector4[BATCH];
+                        System.Array.Copy(wear,off,wearBatch[k],cnt[k],Mathf.Min(take,wear.Length-off));
+                        hasWear[k] = true;
+                    }
+                    if (parting[k/S] > 0 && contacts.Count > 0)
+                        PartPlants(buf[k], cnt[k], take, chunkBounds[c], parting[k/S]);
+                    if (Smooth(k)) System.Array.Copy(cc[c].corners[k], off, cornerBatch, cnt[k], take);
+                    if (k == MixedKey)
+                    {
+                        System.Array.Copy(cc[c].tints, off, tintBatch, cnt[k], take);
+                        System.Array.Copy(cc[c].mixOptics, off, opticsBatch, cnt[k], take);
+                    }
                     cnt[k] += take;
                     off += take;
                     if (cnt[k] == batch) Flush(k);
@@ -514,5 +939,7 @@ public class VoxelRenderer
             }
             Flush(k);
         }
+        contacts.Clear();
+        if (settings != null) dust.Render(particles,settings,cube,voxelSize);
     }
 }

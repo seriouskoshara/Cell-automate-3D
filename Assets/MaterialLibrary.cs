@@ -4,12 +4,26 @@ using UnityEngine;
 using CellRules;
 
 
-public enum MatKind { Empty, Gas, Effect, Liquid, Powder, Solid }
+public enum FragmentStyle { Auto, Cube, Chip, Splinter, Drop, Grain, Spark }
 
+public enum MatKind { Empty, Gas, Effect, Liquid, Powder, Solid, Plant }
+public enum SurfacePattern { Plain, Rock, Earth, Sand, Bark, Ice, Ripples, Ember }
+public enum PlantAnchor { None, Ground, Wood }
 
 [Serializable]
 public class MatDef
 {
+    [Tooltip("Optional repeating albedo, tinted by material color. Overrides procedural pattern.")]
+    public Texture2D surfaceTexture;
+    public Texture2D normalMap;
+    public SurfacePattern pattern;
+    [Range(0, 1)] public float detail = .55f;
+    [Range(.25f, 4)] public float patternScale = 1;
+    [Range(0, 1)] public float roughness = .9f;
+    [Range(0, 1)] public float metallic;
+    public PlantAnchor anchor;
+    public bool passThrough = true;
+    [Range(0,1)] public float parting;
     public MatDef Copy() => (MatDef)MemberwiseClone();
     public int id = -1;
     public string name = "New";
@@ -27,6 +41,13 @@ public class MatDef
     public string decayInto = "";
     [Range(0.2f, 1f)] public float size = 1f;
     [Range(0, 3)] public float glow = 0f;
+    [Range(0, 1)] public float transmission;
+    [Range(0, .2f)] public float bevel;
+    public FragmentStyle fragmentStyle;
+    [Range(.2f, 1.5f)] public float fragmentSize = .8f;
+    [Range(0, 1080)] public float fragmentSpin = 360f;
+    [Range(0, 1)] public float fragmentStretch = .35f;
+    [Range(0, 5)] public int fragmentExtras = 2;
 
 
     // Только для жидкостей; 0 = использовать общее значение из настроек мира
@@ -65,6 +86,12 @@ public class MaterialLibrary : ScriptableObject
         if (data == null || data.version != 1 || data.materials == null || data.rules == null ||
             data.materials.Count == 0 || data.materials.Count > 255)
             throw new FormatException("Неверный формат библиотеки");
+        // До появления растений стандартная библиотека заканчивалась на Ash (16).
+        if (data.materials.Count == 17 && materials.Count == 20 &&
+            materials[17].name == "Grass" && materials[18].name == "Leaves" && materials[19].name == "LeafWater")
+        {
+            for (int i = 17; i < 20; i++) data.materials.Add(materials[i].Copy());
+        }
         if (data.materials.Count < materials.Count)
             throw new FormatException("В сохранении нет всех ID текущего мира");
         var names = new HashSet<string>();
@@ -74,6 +101,9 @@ public class MaterialLibrary : ScriptableObject
             if (m == null || m.id != i || string.IsNullOrWhiteSpace(m.name) || !names.Add(m.name) ||
                 (i == 0 && (m.name != "Air" || m.kind != MatKind.Empty)))
                 throw new FormatException("Ошибка материала #" + i);
+            if ((uint)m.kind > (uint)MatKind.Plant || (uint)m.pattern > (uint)SurfacePattern.Ember ||
+                (uint)m.anchor > (uint)PlantAnchor.Wood || !(m.parting >= 0 && m.parting <= 1))
+                throw new FormatException("Ошибка визуала #" + i);
         }
         // Не публикуем частично прочитанные данные. Ошибки ссылок в черновиках
         // карточек допустимы: их покажет конструктор, а реестр пропустит.
@@ -113,6 +143,10 @@ public class MaterialLibrary : ScriptableObject
             id = materials.Count,
             name = n, kind = k, color = c, density = dens, viscosity = visc,
             lifetime = life, decayInto = decay, buoyancy = buoy, size = size,
+            transmission = n switch {
+                "Water" or "LeafWater" => .74f, "Ice" or "FrozenWater" => .48f,
+                "Smoke" => .45f, "Steam" => .72f, _ => 0f },
+            bevel = k == MatKind.Solid ? .045f : 0f,
             glow = glow, colorVariation = vari, flowRange = flow
         });
     }
@@ -167,6 +201,34 @@ public class MaterialLibrary : ScriptableObject
         materials[materials.Count - 1].stateKind = StateKind.Timer;
         M("Ash", MatKind.Powder, new Color(0.27f, 0.25f, 0.24f), 0.7f);
 
+        M("Grass", MatKind.Plant, new Color(.39f, .67f, .18f), .18f);
+        materials[17].parting = .75f;
+        materials[17].anchor = PlantAnchor.Ground;
+        M("Leaves", MatKind.Plant, new Color(.26f, .56f, .16f), .14f);
+        materials[18].anchor = PlantAnchor.Wood;
+        M("LeafWater", MatKind.Liquid, materials[6].color, 2f, vari: .15f, flow: 4);
+
+        void Surface(int id, SurfacePattern pattern, float roughness, float detail)
+        {
+            materials[id].pattern = pattern;
+            materials[id].roughness = roughness;
+            materials[id].detail = detail;
+        }
+        Surface(1, SurfacePattern.Rock, .84f, .52f);
+        Surface(2, SurfacePattern.Earth, .96f, .48f);
+        Surface(3, SurfacePattern.Sand, .86f, .48f);
+        Surface(4, SurfacePattern.Sand, .52f, .46f);
+        Surface(5, SurfacePattern.Earth, .44f, .55f);
+        Surface(6, SurfacePattern.Ripples, .24f, .48f);
+        Surface(7, SurfacePattern.Ripples, .14f, .32f);
+        Surface(8, SurfacePattern.Bark, .86f, .68f);
+        Surface(9, SurfacePattern.Ice, .2f, .72f);
+        Surface(13, SurfacePattern.Ice, .31f, .5f);
+        Surface(14, SurfacePattern.Rock, .9f, .74f);
+        Surface(15, SurfacePattern.Ember, .86f, .86f);
+        Surface(16, SurfacePattern.Sand, .98f, .65f);
+        Surface(19, SurfacePattern.Ripples, .24f, .48f);
+
         Card("Sand", "Water", 25, Change("WetSand", ResultTarget.X, MassMode.Move));
         Card("Dirt", "Water", 4, Change("Mud", ResultTarget.X, MassMode.Move));
         Card("Wood", "Fire", 8, Ignite());
@@ -183,5 +245,8 @@ public class MaterialLibrary : ScriptableObject
             new RuleResult { action = ResultAction.AddState, stateMin = -1 },
             new RuleResult { action = ResultAction.Call, function = "Spawn", material = "Fire", chance = 0.08f },
             new RuleResult { action = ResultAction.Call, function = "TransformAtZero", material = "Ash" });
+        Card("Grass", "Fire", 65, Change("Fire"));
+        Card("Leaves", "Fire", 50, Change("Fire"));
+        Card("Leaves", "Water", 100, Change("Air", ResultTarget.X, MassMode.Destroy), Change("LeafWater", ResultTarget.Y));
     }
 }

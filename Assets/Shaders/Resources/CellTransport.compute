@@ -1,0 +1,46 @@
+#pragma kernel Seed
+#pragma kernel Spread
+
+StructuredBuffer<uint> _Cells;
+StructuredBuffer<float4> _Palette;
+Texture3D<float4> _Read;
+RWTexture3D<float4> _Write;
+int3 _Size;
+float _Falloff;
+
+// Match VoxelWorld.Idx. Four one-byte IDs share one buffer element.
+uint MaterialAt(uint3 p)
+{
+    uint chunk = ((p.y >> 4) * ((_Size.z+15)>>4) + (p.z >> 4)) * ((_Size.x+15)>>4) + (p.x >> 4);
+    uint i = (chunk<<12) | ((p.y&15)<<8) | ((p.z&15)<<4) | (p.x&15);
+    return (_Cells[i>>2] >> ((i&3)*8)) & 255;
+}
+
+[numthreads(8,8,1)]
+void Seed(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _Size.x || id.y >= _Size.z) return;
+    float sky = 1;
+    for (int y = _Size.y-1; y >= 0; --y)
+    {
+        uint3 p = uint3(id.x,y,id.y);
+        float4 m = _Palette[MaterialAt(p)];
+        sky *= m.a;
+        // A negative marker stops transport, including through single-cell walls.
+        _Write[p] = float4(m.rgb, m.a == 0 ? -1 : sky);
+    }
+}
+
+[numthreads(8,4,4)]
+void Spread(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id >= (uint3)_Size)) return;
+    int3 p = id;
+    float4 here = _Read[p];
+    if (here.a < 0) { _Write[p] = here; return; }
+    int3 x = int3(1,0,0), y = int3(0,1,0), z = int3(0,0,1);
+    float4 incoming = max(max(_Read[max(0,p-x)],_Read[min(_Size-1,p+x)]),
+                      max(max(_Read[max(0,p-y)],_Read[min(_Size-1,p+y)]),
+                          max(_Read[max(0,p-z)],_Read[min(_Size-1,p+z)])));
+    _Write[p] = max(here, incoming * _Falloff - .012);
+}

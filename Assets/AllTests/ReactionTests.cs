@@ -34,7 +34,8 @@ public static class ReactionTests
             var json = lib.ExportJson();
             lib.rules.Clear();
             lib.ImportJson(json);
-            Check(lib.rules.Count == 13 && lib.materials[15].stateKind == StateKind.Timer, "Библиотека JSON");
+            Check(lib.rules.Count == 16 && lib.materials[15].stateKind == StateKind.Timer, "Библиотека JSON");
+            Plants(lib);
             Burning(lib);
             Mass(lib);
             ContactVolume(lib);
@@ -50,6 +51,39 @@ public static class ReactionTests
             if (Application.isPlaying) UnityEngine.Object.Destroy(lib);
             else UnityEngine.Object.DestroyImmediate(lib);
         }
+    }
+
+    static void Plants(MaterialLibrary lib)
+    {
+        var copy = lib.materials[18].Copy();
+        copy.passThrough = false;
+        Check(lib.materials[18].passThrough && lib.materials[17].parting > 0 &&
+            lib.materials[19].kind == MatKind.Liquid, "Растения после копирования и JSON");
+        Check(lib.materials[9].pattern == SurfacePattern.Ice && lib.materials[10].kind == MatKind.Effect
+            && lib.materials[6].pattern == SurfacePattern.Ripples, "Поверхности и огонь после JSON");
+        var fixture = Fixture(lib);
+        var e = fixture.Make(1, 3, 1);
+        int middle = e.w.Idx(0, 1, 0);
+        e.ops.Create(e.w.Idx(0, 2, 0), 8);
+        e.ops.Create(middle, 18);
+        e.ops.Create(0, 6, .375f);
+        e.sim.Step();
+        Check(e.w.g[middle] == 0 && e.w.g[0] == 19 && e.w.mass[0] == .375f &&
+            e.ops.createdMass == 0 && e.ops.destroyedMass == 0, "Листва и неполная клетка воды");
+        var tree = fixture.Make(18, 3, 1);
+        int trunk = tree.w.Idx(14, 1, 0), leaf = tree.w.Idx(16, 1, 0);
+        tree.ops.Create(trunk, 8);
+        tree.ops.Create(tree.w.Idx(15, 1, 0), 18);
+        tree.ops.Create(leaf, 18);
+        tree.ops.Create(tree.w.Idx(2, 0, 0), 2);
+        int grass = tree.w.Idx(2, 1, 0);
+        tree.ops.Create(grass, 17);
+        tree.sim.Step();
+        Check(tree.w.g[grass] == 17 && tree.w.g[leaf] == 18, "Опора кроны через границу чанка");
+        tree.ops.Clear(trunk);
+        tree.ops.Clear(tree.w.Idx(2, 0, 0));
+        for (int j = 0; j < 12; j++) tree.sim.Step();
+        Check(tree.w.g[grass] == 0 && tree.w.g[leaf] == 0, "Растения без опоры");
     }
 
     static void Burning(MaterialLibrary lib)

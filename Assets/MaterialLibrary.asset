@@ -31,7 +31,13 @@ MonoBehaviour:
     strength: 0
     indestructible: 0
   - id: 1
+    pattern: 1
+    roughness: 0.84
+    detail: 0.52
+    patternScale: 1
     name: Stone
+    transmission: 0
+    bevel: 0.045
     kind: 5
     color: {r: 0.45, g: 0.45, b: 0.48, a: 1}
     colorVariation: 0.5
@@ -48,6 +54,10 @@ MonoBehaviour:
     strength: 25
     indestructible: 0
   - id: 2
+    pattern: 2
+    roughness: 0.96
+    detail: 0.48
+    patternScale: 1
     name: Dirt
     kind: 5
     color: {r: 0.42, g: 0.27, b: 0.14, a: 1}
@@ -65,6 +75,10 @@ MonoBehaviour:
     strength: 3
     indestructible: 0
   - id: 3
+    pattern: 3
+    roughness: 0.86
+    detail: 0.48
+    patternScale: 1
     name: Sand
     kind: 4
     color: {r: 0.89, g: 0.78, b: 0.45, a: 1}
@@ -82,6 +96,10 @@ MonoBehaviour:
     strength: 0
     indestructible: 0
   - id: 4
+    pattern: 3
+    roughness: 0.52
+    detail: 0.46
+    patternScale: 1
     name: WetSand
     kind: 4
     color: {r: 0.62, g: 0.52, b: 0.28, a: 1}
@@ -99,6 +117,10 @@ MonoBehaviour:
     strength: 0
     indestructible: 0
   - id: 5
+    pattern: 2
+    roughness: 0.44
+    detail: 0.55
+    patternScale: 1
     name: Mud
     kind: 4
     color: {r: 0.28, g: 0.19, b: 0.1, a: 1}
@@ -116,6 +138,10 @@ MonoBehaviour:
     strength: 0
     indestructible: 0
   - id: 6
+    pattern: 6
+    roughness: 0.24
+    detail: 0.48
+    patternScale: 1
     name: Water
     kind: 3
     color: {r: 0.2, g: 0.45, b: 0.95, a: 0}
@@ -128,11 +154,17 @@ MonoBehaviour:
     decayInto: 
     size: 1
     glow: 0
+    transmission: 0.74
+    bevel: 0
     minMass: 0.0056335228
     flowDamping: 1
     strength: 0
     indestructible: 0
   - id: 7
+    pattern: 6
+    roughness: 0.14
+    detail: 0.32
+    patternScale: 1
     name: Oil
     kind: 3
     color: {r: 0.12, g: 0.1, b: 0.08, a: 1}
@@ -150,7 +182,13 @@ MonoBehaviour:
     strength: 0
     indestructible: 0
   - id: 8
+    pattern: 4
+    roughness: 0.86
+    detail: 0.68
+    patternScale: 1
     name: Wood
+    transmission: 0
+    bevel: 0.045
     kind: 5
     color: {r: 0.5, g: 0.32, b: 0.15, a: 1}
     colorVariation: 0.4
@@ -167,7 +205,13 @@ MonoBehaviour:
     strength: 8
     indestructible: 0
   - id: 9
+    pattern: 5
+    roughness: 0.2
+    detail: 0.72
+    patternScale: 1
     name: Ice
+    transmission: 0.48
+    bevel: 0.045
     kind: 5
     color: {r: 0.7, g: 0.9, b: 1, a: 1}
     colorVariation: 0.2
@@ -202,6 +246,8 @@ MonoBehaviour:
     indestructible: 0
   - id: 11
     name: Smoke
+    transmission: 0.45
+    bevel: 0
     kind: 1
     color: {r: 0.3, g: 0.3, b: 0.33, a: 1}
     colorVariation: 0.4
@@ -219,6 +265,8 @@ MonoBehaviour:
     indestructible: 0
   - id: 12
     name: Steam
+    transmission: 0.72
+    bevel: 0
     kind: 1
     color: {r: 0.85, g: 0.9, b: 0.95, a: 1}
     colorVariation: 0.2
@@ -235,7 +283,13 @@ MonoBehaviour:
     strength: 0
     indestructible: 0
   - id: 13
+    pattern: 5
+    roughness: 0.31
+    detail: 0.5
+    patternScale: 1
     name: FrozenWater
+    transmission: 0.48
+    bevel: 0.045
     kind: 5
     color: {r: 0.85, g: 0.9, b: 0.95, a: 1}
     colorVariation: 0.2
@@ -252,7 +306,13 @@ MonoBehaviour:
     strength: 6
     indestructible: 0
   - id: 14
+    pattern: 1
+    roughness: 0.9
+    detail: 0.74
+    patternScale: 1
     name: Bedrock
+    transmission: 0
+    bevel: 0.045
     kind: 5
     color: {r: 0.12, g: 0.12, b: 0.14, a: 1}
     colorVariation: 0.2
@@ -269,6 +329,10 @@ MonoBehaviour:
     strength: 0
     indestructible: 1
   - id: 15
+    pattern: 7
+    roughness: 0.86
+    detail: 0.86
+    patternScale: 1
     name: BurningWood
     kind: 5
     color: {r: 0.82, g: 0.23, b: 0.05, a: 1}
@@ -281,6 +345,10 @@ MonoBehaviour:
     stateKind: 1
     stateMerge: 0
   - id: 16
+    pattern: 3
+    roughness: 0.98
+    detail: 0.65
+    patternScale: 1
     name: Ash
     kind: 4
     color: {r: 0.27, g: 0.25, b: 0.24, a: 1}
@@ -288,6 +356,43 @@ MonoBehaviour:
     density: 0.7
     flowRange: 3
     size: 1
+  - id: 17
+    name: Grass
+    passThrough: 1
+    parting: 0.75
+    kind: 6
+    anchor: 1
+    color: {r: 0.39, g: 0.67, b: 0.18, a: 1}
+    colorVariation: 0.3
+    density: 0.18
+    flowRange: 3
+    size: 1
+  - id: 18
+    name: Leaves
+    passThrough: 1
+    parting: 0
+    kind: 6
+    anchor: 2
+    color: {r: 0.26, g: 0.56, b: 0.16, a: 1}
+    colorVariation: 0.3
+    density: 0.14
+    flowRange: 3
+    size: 1
+  - id: 19
+    pattern: 6
+    roughness: 0.24
+    detail: 0.48
+    patternScale: 1
+    name: LeafWater
+    transmission: 0.74
+    bevel: 0
+    kind: 3
+    color: {r: 0.2, g: 0.45, b: 0.95, a: 1}
+    colorVariation: 0.15
+    density: 2
+    flowRange: 4
+    size: 1
+    brushVolume: 1
   rules:
   - enabled: 1
     materialX: Sand
@@ -387,3 +492,25 @@ MonoBehaviour:
       - {target: 0, action: 1, stateMin: -1, chance: 1, radius: 1}
       - {target: 0, action: 2, function: Spawn, material: Fire, chance: 0.08, radius: 1, stateMode: 3}
       - {target: 0, action: 2, function: TransformAtZero, material: Ash, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Grass
+    materialY: Fire
+    sets:
+    - weight: 65
+      results:
+      - {target: 0, action: 0, material: Fire, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Leaves
+    materialY: Fire
+    sets:
+    - weight: 50
+      results:
+      - {target: 0, action: 0, material: Fire, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Leaves
+    materialY: Water
+    sets:
+    - weight: 100
+      results:
+      - {target: 0, action: 0, material: Air, mass: 3, chance: 1, radius: 1, stateMode: 3}
+      - {target: 1, action: 0, material: LeafWater, chance: 1, radius: 1, stateMode: 3}

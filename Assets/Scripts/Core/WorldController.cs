@@ -117,6 +117,8 @@ public class WorldController : MonoBehaviour
     [Header("Particles and shooting")]
     public bool shooterEnabled = true;
     public int maxParticles = 6000;
+    [InspectorName("Детализация осколков")] public bool animateFragments = true;
+    [Range(0, 4096), InspectorName("Лимит декоративных частиц")] public int detailBudget = 2048;
     [Range(0, 100), InspectorName("Шанс удаления при посадке (%)")]
     [Tooltip("Для всех свободных частиц. 0 — возвращать в мир, 100 — удалять при посадке.")]
     public int particleRemovalPercent;
@@ -145,6 +147,17 @@ public class WorldController : MonoBehaviour
     PlayerController player;
     ColumnStore store;
     ColumnStreamer streamer;
+    [Header("Визуал")]
+    [Range(0,32)] public int materialLights = 12;
+    [Range(0,.1f)] public float hazeDensity = .006f;
+    public Color hazeColor = new Color(.67f,.78f,.89f);
+    [InspectorName("Фильтры игры")] public bool visualFilters = true;
+    [InspectorName("Сглаживание SMAA")] public bool smoothEdges = true;
+    [Range(0, 1)] public float bloomIntensity = .32f;
+    [Range(-30, 30)] public float contrast = 6;
+    [Range(-30, 30)] public float saturation = 5;
+    [Range(0, .5f)] public float edgeShade = .13f;
+    WorldLook look;
     FreeParticles fp;       // [Э8]
     int displayedParticles;
     float displayedMass;
@@ -153,7 +166,10 @@ public class WorldController : MonoBehaviour
 
 
     float acc;
-    bool paused;
+    internal bool paused;
+    public RenderOptions graphics = new RenderOptions();
+    readonly SceneQuality quality = new SceneQuality();
+    readonly GraphicsPanel graphicsPanel = new GraphicsPanel();
     byte selected = 1;
     int currentSeed;
     bool ready;
@@ -196,6 +212,7 @@ public class WorldController : MonoBehaviour
         vr = new VoxelRenderer(w, reg);
         vb = new VoxelBrush(w, ops, reg);
         camCtl = new CameraController();
+        look = new WorldLook(camCtl.cam);
         ui = new SandboxUI();
         st = new SandboxState();
 
@@ -225,7 +242,8 @@ public class WorldController : MonoBehaviour
         if (player != null && shooterEnabled) shooter = new Shooter(w, reg, fp, player, camCtl, ops, library);
 
 
-        if (FindFirstObjectByType<Light>() == null)
+        if (!RenderSettings.sun && !Array.Exists(FindObjectsByType<Light>(FindObjectsSortMode.None),
+            light => light.type == LightType.Directional && light.enabled))
         {
             var lg = new GameObject("Sun");
             var l = lg.AddComponent<Light>();
@@ -244,6 +262,8 @@ public class WorldController : MonoBehaviour
     {
         JoinSimulation();
         ui?.CloseRules();
+        quality.Dispose();
+        vr?.Suspend();
     }
 
 
@@ -253,6 +273,8 @@ public class WorldController : MonoBehaviour
         ui?.Dispose();
         shooter?.Dispose();
         fp?.Dispose();
+        look?.Dispose();
+        vr?.Dispose();
         player?.Dispose();
         if (equippedPlayer) Destroy(equippedPlayer);
         if (examplePlayer)
@@ -347,6 +369,7 @@ public class WorldController : MonoBehaviour
     void BuildWorld()
     {
         shooter?.Clear();
+        vr.ResetEffects();
         // Перед генерацией все колонки возвращаются в мир
         store.LoadAll();
         currentSeed = randomSeed ? (Environment.TickCount & 0x7FFFFFFF) : seed;
@@ -402,14 +425,14 @@ public class WorldController : MonoBehaviour
 
         if (player != null)
         {
-            if (!EditingRules && shooter?.Editing != true) player.Tick(Time.deltaTime, camCtl.yaw, voxelSize);
+            if (!graphicsPanel.open && !EditingRules && shooter?.Editing != true) player.Tick(Time.deltaTime, camCtl.yaw, voxelSize);
             int fx, fy, fz;
             player.CellPos(voxelSize, out fx, out fy, out fz);
             sim.SetFocus(fx, fy, fz);
 
 
             // [Э8] Стрельба
-            if (shooter != null && !EditingRules) shooter.Update(Time.deltaTime, voxelSize, pointerOverUI);
+            if (!graphicsPanel.open && shooter != null && !EditingRules) shooter.Update(Time.deltaTime, voxelSize, pointerOverUI);
             if (!EditingRules && shooter == null) player.PrepareRig(Time.deltaTime, voxelSize);
 
 
@@ -425,7 +448,9 @@ public class WorldController : MonoBehaviour
 
 
         // [Э8] Частицы летят, пока фоновый тик не запущен
-        if (fp != null && !paused)
+        fp.animateFragments = animateFragments;
+        fp.detailBudget = detailBudget;
+        if (!paused)
         {
             fp.removalPercent = particleRemovalPercent;
             fp.Step(Time.deltaTime);
@@ -495,7 +520,23 @@ public class WorldController : MonoBehaviour
 
 
         long r0 = PerfStats.Now();
+        float daylight = quality.Apply(camCtl.cam,this);
+        vr.Configure(graphics,fp,daylight);
+        vr.BeginLights(camCtl.cam, materialLights);
+        if (fp != null)
+        {
+            vr.Impact(fp.visualImpact);
+            fp.visualImpact = Vector4.zero;
+        }
+        var bodyManager = BodyManager.Instance;
+        if (bodyManager != null) bodyManager.PlantContacts(this);
+        if (player != null)
+            vr.PlantContact(player.pos + Vector3.up * (.5f * player.height),
+                new Vector3(player.radius, .5f * player.height, player.radius), Quaternion.identity);
         vr.Render();
+        if (bodyManager != null) bodyManager.RenderBodies(this);
+        shooter?.QueueLights(vr);
+        vr.EndLights();
         if (fp != null)
         {
             fp.Render(voxelSize);
@@ -504,6 +545,7 @@ public class WorldController : MonoBehaviour
             displayedMass = fp.InFlightMass();
         }
         PerfStats.renderTicks += PerfStats.Now() - r0;
+        if (graphics.counters) quality.Measure(r0,vr);
 
 
         // Тики запускаются в самом конце, после рендера: мир дальше меняет только фоновый поток
@@ -514,6 +556,7 @@ public class WorldController : MonoBehaviour
     void LateUpdate()
     {
         if (!ready) return;
+        look.Apply(this);
         if (player != null) camCtl.Follow(player.CameraTarget(), voxelSize,
             cameraHeightMode, cameraBaseLevel, cameraSmoothTime, Time.deltaTime);
         else camCtl.Apply(sx, sz, voxelSize);
@@ -522,7 +565,7 @@ public class WorldController : MonoBehaviour
 
     void HandleInput()
     {
-        if (shooter?.Editing == true) { pointerOverUI = true; return; }
+        if (graphicsPanel.open || shooter?.Editing == true) { pointerOverUI = true; return; }
         int n = reg.n;
         int rot = 0; float scroll = 0f; bool lmb = false, rmb = false;
         Vector2 mpos = Vector2.zero;
@@ -596,7 +639,9 @@ public class WorldController : MonoBehaviour
     void OnGUI()
     {
         long t0 = PerfStats.Now();
-        DrawGui();
+        if (ready && !EditingRules && shooter?.Editing != true) graphicsPanel.Draw(this);
+        if (!graphicsPanel.open) DrawGui();
+        if (graphics.counters) quality.Draw();
         PerfStats.guiTicks += PerfStats.Now() - t0;
     }
 

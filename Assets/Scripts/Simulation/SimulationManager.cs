@@ -24,6 +24,7 @@ public class SimulationManager
     // liquidSpeedMax не может поднять множитель выше этого значения
     public const float MaxStableFlowScale = 1f;
 
+    readonly PlantSupport plants = new PlantSupport();
     readonly SimContext c;
     readonly ReactionSystem reactions;
     readonly ReactionEvents events;
@@ -415,6 +416,7 @@ public class SimulationManager
 
         sched.borderRing = borderRing;
         w.materials.Prepare(reg);
+        if ((tick - 1) % 12 == 0) plants.Check(c, events.Particles);
         activeChunks = sched.Update(tick, fx, fz, fullRadius, reducedPeriod, useLevels && hasFocus, useSleep);
         sleepingChunks = useSleep ? sched.SleepingCount() : 0;
 

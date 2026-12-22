@@ -175,6 +175,18 @@ public static class ShotgunCheck
         for (int i = 0; i < 7; i++) projectiles.Step(.05f);
         if (projectiles.Count != 0 || ops.createdMass != before + 1) throw new Exception("Timer");
         projectiles.Dispose();
+        fp.Clear();
+        fp.detailBudget = 8;
+        byte water = checked((byte)lib.materials.FindIndex(m => m.name == "Water"));
+        for (int j = 0; j < 20; j++) fp.TryAddTrail(new Vector3(8, 24, 8), water);
+        fp.Render(.25f);
+        if (fp.DetailCount != (lib.materials[water].fragmentExtras == 0 ? 0 : 8) || fp.count != 20 || fp.InFlightMass() != 20)
+            throw new Exception("Decorative particles changed budget or physical mass");
+        fp.animateFragments = false;
+        fp.Step(.02f);
+        if (fp.DetailCount != 0 || fp.InFlightMass() != 20) throw new Exception("Disable particle details");
+        fp.Clear();
+        fp.Dispose();
     }
 
     static void CheckEffects(MaterialLibrary lib, MaterialRegistry reg)

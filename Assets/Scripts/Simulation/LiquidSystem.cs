@@ -44,7 +44,7 @@ public class LiquidSystem
         var w = c.w;
         int below = w.Idx(x, y - 1, z);
         byte t = w.g[below];
-        if (t == 0 || w.moved[below] || c.reg.kind[t] == MatKind.Solid) return;
+        if (t == 0 || w.moved[below] || c.reg.kind[t] == MatKind.Solid || c.reg.kind[t] == MatKind.Plant) return;
         if (t == m && !w.IsMixed(i) && !w.IsMixed(below)) return;
         float upper = c.CellMass(i), lower = c.CellMass(below);
         if (upper <= lower + 1e-6f) return;

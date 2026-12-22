@@ -5,7 +5,7 @@ using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-// F8: автоматический замер рендера. Два прохода (тени ВКЛ / ВЫКЛ), по framesToMeasure кадров каждый.
+// F10: автоматический замер рендера. Четыре прохода (база, свет, грани, без теней), по framesToMeasure кадров каждый.
 // Отчёт: экран слева внизу, Console, файл RenderProbeReport.txt в persistentDataPath.
 public class RenderProbe : MonoBehaviour
 {
@@ -16,14 +16,16 @@ public class RenderProbe : MonoBehaviour
     {
         public string name;
         public List<float> frames = new List<float>();
-        public int ftN;
+        public int ftN, gpuN;
+        public double curved, cameraMs;
+        public int cameraSamples;
         public double cpuTotal, cpuMain, cpuRender, gpu;
         public double batches, setPass, draws, tris, verts, casters, gcAlloc;
         public double renderMs, rebuildMs, flushMs, guiMs, inputMs, cubes, chRebuilt, chTotal;
     }
 
-    static readonly string[] names = { "Тени ВКЛ", "Тени ВЫКЛ" };
-    static readonly bool[] shadowFlags = { true, false };
+    static readonly string[] names = { "База", "Свет", "Свет + грани", "Без теней" };
+    static readonly bool[] shadowFlags = { true, true, true, false };
 
     readonly List<Res> results = new List<Res>();
     readonly FrameTiming[] ft = new FrameTiming[1];
@@ -33,7 +35,22 @@ public class RenderProbe : MonoBehaviour
     int warm;
     Res cur;
     WorldController wc;
-    bool origShadows;
+    bool origShadows, origGrid, origRounded;
+#if UNITY_EDITOR
+    // Batch mode has no game view. Submit a real URP camera to an offscreen target.
+    public Camera offscreen;
+    UnityEngine.Profiling.CustomSampler cameraSampler;
+    UnityEngine.Profiling.Recorder cameraRecorder;
+    void LateUpdate()
+    {
+        if (!running || !offscreen) return;
+        cameraSampler.Begin();
+        try { offscreen.Render(); }
+        finally { cameraSampler.End(); }
+    }
+#endif
+    public bool Running => running;
+    public string Report => lastReport;
     string status = "";
     string lastReport = "";
 
@@ -53,12 +70,23 @@ public class RenderProbe : MonoBehaviour
         return r.Valid ? (double)r.LastValue : 0.0;
     }
 
-    void StartRun()
+    public void StartRun()
     {
+        if (running) return;
         wc = FindFirstObjectByType<WorldController>();
         if (wc == null) { status = "RenderProbe: WorldController не найден"; return; }
 
+#if UNITY_EDITOR
+        if (offscreen)
+        {
+            cameraSampler = UnityEngine.Profiling.CustomSampler.Create("Voxel offscreen camera",true);
+            cameraRecorder = cameraSampler.GetRecorder();
+            cameraRecorder.enabled = true;
+        }
+#endif
         origShadows = wc.shadows;
+        origGrid = wc.graphics.cellLight;
+        origRounded = wc.graphics.rounded;
         results.Clear();
 
         rBatches = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Batches Count");
@@ -78,6 +106,8 @@ public class RenderProbe : MonoBehaviour
     {
         cur = new Res { name = names[phase] };
         wc.shadows = shadowFlags[phase];
+        wc.graphics.cellLight = phase > 0;
+        wc.graphics.rounded = phase >= 2;
         warm = 0;
         status = "Замер: " + cur.name + " (" + (phase + 1) + "/" + names.Length + ")...";
     }
@@ -85,6 +115,7 @@ public class RenderProbe : MonoBehaviour
     void Update()
     {
         if (!running) return;
+        if (!wc) { StopRun(); return; }
 
         FrameTimingManager.CaptureFrameTimings();
 
@@ -96,6 +127,14 @@ public class RenderProbe : MonoBehaviour
         }
 
         cur.frames.Add(Time.unscaledDeltaTime * 1000f);
+        cur.curved += wc.Voxels.curved;
+#if UNITY_EDITOR
+        if (offscreen && cameraRecorder.gpuSampleBlockCount > 0)
+        {
+            cur.cameraSamples++;
+            cur.cameraMs += cameraRecorder.gpuElapsedNanoseconds / 1000000.0;
+        }
+#endif
         cur.batches += Val(rBatches);
         cur.setPass += Val(rSetPass);
         cur.draws += Val(rDraws);
@@ -111,7 +150,7 @@ public class RenderProbe : MonoBehaviour
             cur.cpuTotal += ft[0].cpuFrameTime;
             cur.cpuMain += ft[0].cpuMainThreadFrameTime;
             cur.cpuRender += ft[0].cpuRenderThreadFrameTime;
-            cur.gpu += ft[0].gpuFrameTime;
+            if (ft[0].gpuFrameTime > 0) { cur.gpu += ft[0].gpuFrameTime; cur.gpuN++; }
         }
 
         if (cur.frames.Count >= framesToMeasure) EndPhase();
@@ -125,7 +164,7 @@ public class RenderProbe : MonoBehaviour
         if (cur.ftN > 0)
         {
             cur.cpuTotal /= cur.ftN; cur.cpuMain /= cur.ftN;
-            cur.cpuRender /= cur.ftN; cur.gpu /= cur.ftN;
+            cur.cpuRender /= cur.ftN;
         }
         cur.renderMs = PerfStats.ToMs(PerfStats.renderTicks) / n;
         cur.rebuildMs = PerfStats.ToMs(PerfStats.rebuildTicks) / n;
@@ -136,19 +175,40 @@ public class RenderProbe : MonoBehaviour
         cur.chRebuilt = (double)PerfStats.chunksRebuilt / n;
         cur.chTotal = (double)PerfStats.chunksTotal / n;
 
+        if (cur.cameraSamples>0) cur.cameraMs /= cur.cameraSamples;
+        cur.curved /= n;
+        if (cur.gpuN > 0) cur.gpu /= cur.gpuN;
         results.Add(cur);
         phase++;
         if (phase < names.Length) BeginPhase();
         else Finish();
     }
 
-    void Finish()
+    void OnDisable()
+    {
+        if (running) StopRun();
+    }
+
+    void StopRun()
     {
         running = false;
-        wc.shadows = origShadows;
+#if UNITY_EDITOR
+        if (cameraRecorder != null) cameraRecorder.enabled = false;
+#endif
+        if (wc)
+        {
+            wc.shadows = origShadows;
+            wc.graphics.cellLight = origGrid;
+            wc.graphics.rounded = origRounded;
+        }
         Dispose(ref rBatches); Dispose(ref rSetPass); Dispose(ref rDraws); Dispose(ref rTris);
         Dispose(ref rVerts); Dispose(ref rCasters); Dispose(ref rGc);
 
+    }
+
+    void Finish()
+    {
+        StopRun();
         lastReport = BuildReport();
         status = "Готово. Отчёт: Console и " + Path.Combine(Application.persistentDataPath, "RenderProbeReport.txt");
         Debug.Log(lastReport);
@@ -191,6 +251,8 @@ public class RenderProbe : MonoBehaviour
     static string Verdict(Res r)
     {
         if (r.ftN == 0) return "FrameTimingManager не дал данных (нужна сборка или включить Frame Timing Stats)";
+        if (r.cameraSamples > 0) return "Измерена камера GPU, полное время GPU — отдельный счётчик";
+        if (r.gpuN == 0) return "Время GPU недоступно, узкое место не определено";
         if (r.gpu > 0.0 && r.gpu >= r.cpuMain && r.gpu >= r.cpuRender) return "упор в GPU";
         if (r.cpuRender >= r.cpuMain) return "упор в рендер-поток CPU (подготовка и отправка отрисовки)";
         return "упор в главный поток CPU";
@@ -208,6 +270,9 @@ public class RenderProbe : MonoBehaviour
         var sb = new StringBuilder();
         sb.AppendLine("RenderProbe " + System.DateTime.Now);
         sb.AppendLine("Режим: " + (Application.isEditor ? "РЕДАКТОР (цифры завышены, лучше сборка)" : "сборка"));
+#if UNITY_EDITOR
+        if (offscreen) sb.AppendLine($"Камера URP: {offscreen.pixelWidth}x{offscreen.pixelHeight}, отдельная RenderTexture");
+#endif
         sb.AppendLine("Экран: " + Screen.width + "x" + Screen.height + ", vSync " + QualitySettings.vSyncCount
             + ", targetFrameRate " + Application.targetFrameRate);
         sb.AppendLine("GPU: " + SystemInfo.graphicsDeviceName + ", CPU: " + SystemInfo.processorType
@@ -216,6 +281,7 @@ public class RenderProbe : MonoBehaviour
         sb.AppendLine("Render pipeline: " + (rp != null ? rp.name : "Built-in"));
         sb.AppendLine("Сетка: " + wc.sx + "x" + wc.sy + "x" + wc.sz + ", кадров на проход: " + framesToMeasure
             + ", simInBackground: " + wc.simInBackground);
+        sb.AppendLine($"Скругление до {wc.graphics.roundDistance:F1} м, простые тени кубов: {wc.graphics.simpleRoundedShadows}, шагов света: {wc.graphics.lightSteps}");
         sb.AppendLine("FrameTimingManager: " + (FrameTimingManager.IsFeatureEnabled() ? "включён" : "выключен"));
         sb.AppendLine();
 
@@ -230,7 +296,10 @@ public class RenderProbe : MonoBehaviour
         sb.AppendLine(Row("CPU кадр (FrameTiming), мс", r => r.cpuTotal.ToString("F2")));
         sb.AppendLine(Row("  главный поток, мс", r => r.cpuMain.ToString("F2")));
         sb.AppendLine(Row("  рендер-поток, мс", r => r.cpuRender.ToString("F2")));
-        sb.AppendLine(Row("  GPU, мс (0 = не измерен)", r => r.gpu.ToString("F2")));
+        sb.AppendLine(Row("  GPU, мс", r => r.gpuN > 0 ? r.gpu.ToString("F2") : "н/д"));
+        if (results.Exists(r => r.cameraSamples > 0))
+            sb.AppendLine(Row("  GPU камеры, мс",r=>r.cameraSamples>0?r.cameraMs.ToString("F2"):"н/д"));
+        sb.AppendLine(Row("Скруглено кубов", r => r.curved.ToString("F0")));
         sb.AppendLine(Row("Рендер VoxelRenderer всего, мс", r => r.renderMs.ToString("F2")));
         sb.AppendLine(Row("  пересборка чанков, мс", r => r.rebuildMs.ToString("F2")));
         sb.AppendLine(Row("  вывод (RenderMeshInstanced), мс", r => r.flushMs.ToString("F2")));
@@ -248,9 +317,9 @@ public class RenderProbe : MonoBehaviour
         sb.AppendLine();
         for (int i = 0; i < results.Count; i++)
             sb.AppendLine("Вывод [" + results[i].name + "]: " + Verdict(results[i]));
-        if (results.Count == 2)
+        if (results.Count == 4)
         {
-            float a = Median(results[0].frames), b = Median(results[1].frames);
+            float a = Median(results[2].frames), b = Median(results[3].frames);
             sb.AppendLine("Выигрыш от отключения теней: " + (a - b).ToString("F2") + " мс на кадр ("
                 + (a > 0f ? ((a - b) / a * 100f).ToString("F0") : "0") + "%)");
         }
@@ -260,12 +329,18 @@ public class RenderProbe : MonoBehaviour
     void OnGUI()
     {
         Event e = Event.current;
-        if (e != null && e.type == EventType.KeyDown && e.keyCode == KeyCode.F8 && !running)
+        if (e != null && e.type == EventType.KeyDown && e.keyCode == KeyCode.F10 && !running)
             StartRun();
 
         string t = running ? status : (lastReport.Length > 0 ? status + "\n" + lastReport : status);
-        if (t.Length == 0) t = "F8 - замер рендера (RenderProbe)";
-        GUI.Box(new Rect(10, Screen.height - 420, 720, 410), "");
-        GUI.Label(new Rect(16, Screen.height - 416, 708, 402), t);
+        if (e != null && e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape && !running)
+        {
+            status = lastReport = "";
+            return;
+        }
+        if (t.Length == 0 || Application.isBatchMode) return;
+        var panel = new Rect(10,10,Mathf.Min(Screen.width-20,960),Mathf.Min(Screen.height-20,running ? 52 : 720));
+        GUI.DrawTexture(panel, Texture2D.blackTexture);
+        GUI.Label(new Rect(panel.x+8,panel.y+6,panel.width-16,panel.height-12),t);
     }
 }

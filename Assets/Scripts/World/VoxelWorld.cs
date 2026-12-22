@@ -225,7 +225,7 @@ public class VoxelWorld
     {
         if (deferEvents) { pendWake[c] |= 1u << k; return; }
         int n = nb26[c * 27 + k];
-        if (n >= 0) { chunkSleep[n] = false; chunkQuiet[n] = 0; }
+        if (n >= 0) { chunkDirty[n] = true; chunkSleep[n] = false; chunkQuiet[n] = 0; }
     }
 
     // Запись в клетку: пометка для рендера, событие и пробуждение чанка;
@@ -338,7 +338,7 @@ public class VoxelWorld
                 {
                     if ((pw & (1u << k)) == 0) continue;
                     int n = nb26[c * 27 + k];
-                    if (n >= 0) { chunkSleep[n] = false; chunkQuiet[n] = 0; }
+                    if (n >= 0) { chunkDirty[n] = true; chunkSleep[n] = false; chunkQuiet[n] = 0; }
                 }
             }
         }

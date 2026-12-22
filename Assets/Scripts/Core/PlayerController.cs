@@ -80,8 +80,7 @@ public class PlayerController
         if (BodyManager.IsBodyCell(x, y, z)) return true;
         byte id = w.g[w.Idx(x, y, z)];
         if (id == 0 || id >= reg.n) return false;
-        var k = reg.kind[id];
-        return k == MatKind.Solid || k == MatKind.Powder;
+        return reg.Walkable(id);
     }
 
     bool LiquidAt(Vector3 p, float vs)
@@ -134,7 +133,7 @@ public class PlayerController
             if (id != 0 && id < reg.n)
             {
                 var k = reg.kind[id];
-                if (k == MatKind.Solid || k == MatKind.Powder || k == MatKind.Liquid) { top = y + 1; break; }
+                if (reg.Walkable(id) || k == MatKind.Liquid) { top = y + 1; break; }
             }
         }
         pos = new Vector3((cx + 0.5f) * vs, top * vs, (cz + 0.5f) * vs);

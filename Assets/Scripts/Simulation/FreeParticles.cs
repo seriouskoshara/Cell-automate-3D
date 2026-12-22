@@ -6,7 +6,7 @@ using UnityEngine.Rendering;
 // Свободные частицы: вещество, вылетевшее из сетки (взрыв, выстрел).
 // Позиции и скорости в клетках. Вызывать только когда фоновый тик не идёт.
 // Здесь же накапливается урон твёрдых клеток от взрывов.
-public class FreeParticles
+public partial class FreeParticles
 {
     readonly VoxelWorld w;
     readonly CellOperations ops;
@@ -37,7 +37,7 @@ public class FreeParticles
         if (!w.In(c.x, c.y, c.z) || BodyManager.IsBodyCell(c.x, c.y, c.z)) return false;
         int i = w.Idx(c.x, c.y, c.z);
         if (!w.chunkLoaded[w.ChunkOf(i)] || w.g[i] != 0) return false;
-        int k = count++;
+        int k = NewSlot();
         px[k] = pos.x; py[k] = pos.y; pz[k] = pos.z;
         vx[k] = vy[k] = vz[k] = 0;
         page[k] = 0; pbounce[k] = pstate[k] = 0;
@@ -90,6 +90,7 @@ public class FreeParticles
         px = new float[cap]; py = new float[cap]; pz = new float[cap];
         vx = new float[cap]; vy = new float[cap]; vz = new float[cap];
         pm = new float[cap]; page = new float[cap];
+        visuals = new FragmentVisual[cap];
         pmat = new byte[cap]; pbounce = new byte[cap]; pstate = new byte[cap];
 
         dmg = new byte[w.Length];
@@ -114,16 +115,23 @@ public class FreeParticles
         if (lib == null) return;
         int n = Mathf.Min(lib.materials.Count, 255);
         for (int i = 1; i < n; i++)
-            strength[i] = MaterialStrength.Get(lib.materials[i].name, lib.materials[i].kind);
+        {
+            var def = lib.materials[i];
+            strength[i] = MaterialStrength.Get(def.name, def.kind);
+            leafColors[i] = def.color;
+        }
         // Накопленный урон относится к старым материалам: сбрасываем
         Array.Clear(dmg, 0, dmg.Length);
         Array.Clear(dmgMat, 0, dmgMat.Length);
+        breaks = 0;
+        charred = null;
     }
 
     public void Clear()
     {
         count = 0;
         mixtures.Clear();
+        detailCount = 0;
     }
 
     public void ResetStats()
@@ -131,6 +139,8 @@ public class FreeParticles
         lostMass = 0f; lostCount = 0; landedCount = 0;
         Array.Clear(dmg, 0, dmg.Length);
         Array.Clear(dmgMat, 0, dmgMat.Length);
+        breaks = 0;
+        charred = null;
     }
 
     // Масса в полёте (входит в баланс: масса сетки + масса частиц)
@@ -144,7 +154,7 @@ public class FreeParticles
     bool Passable(byte id)
     {
         if (id == 0) return true;
-        return id < reg.n && reg.kind[id] == MatKind.Gas;
+        return id < reg.n && (reg.kind[id] == MatKind.Gas || (reg.kind[id] == MatKind.Plant && !reg.blockingPlant[id]));
     }
 
     bool IsLiquidId(byte id)
@@ -161,7 +171,7 @@ public class FreeParticles
         if (m == 0 || m >= reg.n) return false;
         int x, y, z;
         w.Coords(i, out x, out y, out z);
-        int k = count++;
+        int k = NewSlot();
         px[k] = x + 0.5f; py[k] = y + 0.5f; pz[k] = z + 0.5f;
         vx[k] = v.x; vy[k] = v.y; vz[k] = v.z;
         pmat[k] = m; pm[k] = w.mass[i]; pstate[k] = w.state[i];
@@ -198,6 +208,7 @@ public class FreeParticles
                 mixtures[k] = mix;
                 mixtures.Remove(last);
             }
+            visuals[k] = visuals[last];
             px[k] = px[last]; py[k] = py[last]; pz[k] = pz[last];
             vx[k] = vx[last]; vy[k] = vy[last]; vz[k] = vz[last];
             pm[k] = pm[last]; pmat[k] = pmat[last]; pstate[k] = pstate[last];
@@ -235,6 +246,7 @@ public class FreeParticles
         {
             dmg[i] = (byte)cur;
             dmgMat[i] = m;
+            w.chunkDirty[w.ChunkOf(i)] = true;
             return false;
         }
         dmg[i] = 0;
@@ -245,10 +257,19 @@ public class FreeParticles
     // ---- Взрыв: вырезает клетки шара с учётом прочности и выбрасывает часть как частицы ----
     // power - энергия взрыва в центре; энергия в клетке = power * (1 - d / radius).
     // impactDir - направление снаряда (может быть нулевым).
+    // Written by simulation, consumed after the simulation fence.
+    internal Vector4 visualImpact;
+    internal void RecordImpact(int x, int y, int z, float radius)
+    {
+        if (radius >= visualImpact.w)
+            visualImpact = new Vector4(x+.5f,y+.5f,z+.5f,radius);
+    }
+
     public int Explode(int cx, int cy, int cz, float radius, float power, float debris, Vector3 impactDir)
     {
         // [тела] Взрыв ломает воксели тел и толкает их
-        BodyManager.Blast(cx, cy, cz, radius, power, impactDir);
+        RecordImpact(cx,cy,cz,radius);
+        BodyManager.Blast(w, this, cx, cy, cz, radius, power, impactDir);
 
         int r = Mathf.CeilToInt(radius);
         int made = 0;
@@ -273,6 +294,15 @@ public class FreeParticles
                     byte m = w.g[i];
                     if (m == 0 || m >= reg.n) continue;
                     MatKind k = reg.kind[m];
+                    if (k == MatKind.Plant)
+                    {
+                        if (power > 0 && radius > 0 && d2 < r2)
+                        {
+                            BodyDebris(new Vector3(x + .5f, y + .5f, z + .5f), m, new Vector3(dx, dy, dz), power);
+                            ops.Clear(i);
+                        }
+                        continue;
+                    }
                     if (k != MatKind.Solid && k != MatKind.Powder && k != MatKind.Liquid) continue;
 
                     float d = Mathf.Sqrt(d2);
@@ -315,6 +345,7 @@ public class FreeParticles
                         continue; // клетка с массой, не ставшая частицей, остаётся
                     }
 
+                    if (!liquid) RecordBreak(i);
                     ClearSource(i);
                 }
             }
@@ -322,6 +353,7 @@ public class FreeParticles
 
         // [опоры] Проверить, не осталось ли рядом твёрдое без опоры
         BodyManager.CheckSupport(cx, cy, cz, radius, power, impactDir);
+        if (made > 0) Flash(new Vector3(cx + .5f, cy + .5f, cz + .5f), radius);
         return made;
     }
 
@@ -329,9 +361,11 @@ public class FreeParticles
     public void Step(float dt)
     {
         dt = Mathf.Min(dt, 0.05f);
+        StepDetails(dt);
         int k = 0;
         while (k < count)
         {
+            OnFirstFlight(k);
             if (Advance(k, dt)) Remove(k);
             else k++;
         }
@@ -428,6 +462,7 @@ public class FreeParticles
 
     void LandCurrent(int k, int hit = -1)
     {
+        Scatter(k, true);
         if (removalPercent >= 100 || (removalPercent > 0 && UnityEngine.Random.Range(0, 100) < removalPercent))
         {
             int cell = w.Idx(Mathf.Clamp((int)px[k], 0, w.sx - 1),
@@ -518,30 +553,4 @@ public class FreeParticles
         return bi;
     }
 
-    // Один пакет может содержать осколки разных материалов.
-    public void Render(float vs)
-    {
-        if (count == 0) return;
-        if (particleMaterial == null)
-        {
-            particleMaterial = new Material(Shader.Find("Hidden/ShotVoxel")) { enableInstancing = true };
-            properties = new MaterialPropertyBlock();
-        }
-        bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
-        var scale = Vector3.one * (vs * 0.8f);
-        int n = 0;
-        for (int k = 0; k < count; k++)
-        {
-            int id = pmat[k];
-            var def = library != null && id < library.materials.Count ? library.materials[id] : null;
-            Color tint = def?.color ?? Color.white;
-            // SetVectorArray передаёт значения напрямую, без преобразования sRGB.
-            colors[n] = (linear ? tint.linear : tint) * (1f + (def?.glow ?? 0f));
-            buf[n++] = Matrix4x4.TRS(new Vector3(px[k], py[k], pz[k]) * vs, Quaternion.identity, scale);
-            if (n < buf.Length && k + 1 < count) continue;
-            properties.SetVectorArray("_Tint", colors);
-            Graphics.DrawMeshInstanced(mesh, 0, particleMaterial, buf, n, properties, ShadowCastingMode.Off, false);
-            n = 0;
-        }
-    }
 }

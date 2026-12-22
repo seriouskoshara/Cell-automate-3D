@@ -6,6 +6,10 @@ public class MaterialRegistry
     public int n;
     public float StepsPerSecond { get; private set; }
     public MatKind[] kind;
+    public PlantAnchor[] anchors;
+    public bool[] blockingPlant;
+    public bool Walkable(int id) => kind[id] == MatKind.Solid || kind[id] == MatKind.Powder || blockingPlant[id];
+    public bool[] woody;
     public float[] dens, visc, buoy, lifeCh, size, vari;
     public float[] minMassOf, dampOf, brushVolume;
     public int[] flow;
@@ -58,6 +62,8 @@ public class MaterialRegistry
         n = Mathf.Min(mt.Count, 255);
 
         kind = new MatKind[n];
+        blockingPlant = new bool[256];
+        anchors = new PlantAnchor[n]; woody = new bool[n];
         dens = new float[n]; visc = new float[n]; buoy = new float[n];
         lifeCh = new float[n]; size = new float[n]; vari = new float[n];
         minMassOf = new float[n]; dampOf = new float[n];
@@ -96,6 +102,9 @@ public class MaterialRegistry
         {
             var d = mt[i];
             kind[i] = d.kind;
+            blockingPlant[i] = d.kind == MatKind.Plant && !d.passThrough;
+            anchors[i] = d.kind == MatKind.Plant ? d.anchor : PlantAnchor.None;
+            woody[i] = d.kind == MatKind.Solid && (d.name == "Wood" || d.name == "Branch" || d.name == "BurningWood");
             dens[i] = d.density;
             brushVolume[i] = d.BrushVolume;
             visc[i] = d.viscosity;

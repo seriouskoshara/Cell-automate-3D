@@ -56,6 +56,9 @@ public partial class BodyManager : MonoBehaviour
         public bool materialsDirty;
         public float[] vm;
         public int nx, ny, nz;
+        // Начало в исходной сетке для неизменного рисунка после отделения и раскола.
+        public Vector3Int shadeOrigin;
+        public List<AttachedLeaf> crown;
 
         // Только заполненные воксели
         public Vector3[] pts;
@@ -179,7 +182,7 @@ public partial class BodyManager : MonoBehaviour
         for (int i = 1; i < reg.n && i < 256; i++)
         {
             string k = reg.kind[i].ToString();
-            collidable[i] = k == "Solid" || k == "Powder";
+            collidable[i] = reg.Walkable(i);
             isLiq[i] = k == "Liquid";
             isPow[i] = k == "Powder";
             isSol[i] = k == "Solid";
@@ -266,7 +269,8 @@ public partial class BodyManager : MonoBehaviour
     // Создать тело из набора вокселей: vox[(y*nz+z)*nx+x] - ID материала (0 - пусто), vm - масса воды у клеток.
     // pos, rot - положение и поворот центра габаритов; vel, ang - линейная и угловая скорость
     Body CreateBody(byte[] vox, float[] vm, int nx, int ny, int nz,
-                    Vector3 pos, Quaternion rot, Vector3 vel, Vector3 ang, byte[] cellState = null)
+                    Vector3 pos, Quaternion rot, Vector3 vel, Vector3 ang, byte[] cellState = null,
+                    Vector3Int shadeOrigin = default)
     {
         float vs = wc.voxelSize;
         int total = nx * ny * nz;
@@ -281,6 +285,7 @@ public partial class BodyManager : MonoBehaviour
 
         var b = new Body();
         b.vs = vs;
+        b.shadeOrigin = shadeOrigin;
         b.vox = vox;
         b.cellState = cellState ?? new byte[total];
         b.vm = vm;
@@ -361,11 +366,12 @@ public partial class BodyManager : MonoBehaviour
 
                     surface.Add(new VoxelRenderer.BodyVoxel
                     {
-                        center = lp, material = id, noise = VoxelRenderer.Hash(x, y, z)
+                        center = lp, material = id, index = i,
+                        noise = VoxelRenderer.Hash(b.shadeOrigin.x + x, b.shadeOrigin.y + y, b.shadeOrigin.z + z)
                     });
                 }
 
-        bool Open(int index) => vox[index] == 0 || reg.size[vox[index]] < 1f;
+        bool Open(int index) => vox[index] == 0 || wc.Voxels.OpenVisual(vox[index]);
         b.surface = surface.ToArray();
         b.rb.mass = Mathf.Max(0.2f, msum);
         b.rb.automaticCenterOfMass = false;
@@ -416,8 +422,10 @@ public partial class BodyManager : MonoBehaviour
                                      (miny + maxy + 1) * 0.5f * vs,
                                      (minz + maxz + 1) * 0.5f * vs);
 
-        var body = CreateBody(vox, vm, bx, by, bz, center, Quaternion.identity, Vector3.zero, Vector3.zero, states);
+        var body = CreateBody(vox, vm, bx, by, bz, center, Quaternion.identity, Vector3.zero, Vector3.zero, states,
+                              new Vector3Int(minx, miny, minz));
         if (body == null) return false;
+        AttachCrown(body, cells);
 
         for (int q = 0; q < cells.Count; q++)
         {
@@ -479,6 +487,7 @@ public partial class BodyManager : MonoBehaviour
         int total = nx * ny * nz;
         float vs = b.vs;
         var tr = b.go.transform;
+        int firstPiece = bodies.Count;
         var seen = new bool[total];
         var q = new List<int>();
 
@@ -548,9 +557,11 @@ public partial class BodyManager : MonoBehaviour
                 ((mnz + mxz + 1) * 0.5f - nz * 0.5f) * vs);
             Vector3 worldCenter = tr.TransformPoint(localCenter);
             CreateBody(sub, subm, bx, by, bz, worldCenter, tr.rotation,
-                       b.rb.GetPointVelocity(worldCenter), b.rb.angularVelocity, subState);
+                       b.rb.GetPointVelocity(worldCenter), b.rb.angularVelocity, subState,
+                       b.shadeOrigin + new Vector3Int(mnx, mny, mnz));
         }
 
+        SplitCrown(b, firstPiece);
         Destroy(b.go);
         b.go = null;
         bodies.Remove(b);
@@ -804,7 +815,7 @@ public partial class BodyManager : MonoBehaviour
                     for (int x = 0; x < nx; x++)
                     {
                         byte cid = g[w.Idx(x0 + x, y0 + y, z0 + z)];
-                        bool f = isSol[cid] || (sandCollides && isPow[cid]);
+                        bool f = isSol[cid] || reg.blockingPlant[cid] || (sandCollides && isPow[cid]);
                         fillBuf[(y * nz + z) * nx + x] = f;
                         if (f) any = true;
                     }
@@ -844,14 +855,31 @@ public partial class BodyManager : MonoBehaviour
         haloPrev = haloUsed;
     }
 
-    void RenderBodies()
+    // После прохода опор и попаданий, до запуска фонового тика.
+    internal void PlantContacts(WorldController owner)
     {
-        var renderer = wc.Voxels;
-        if (renderer == null || bodies.Count == 0) return;
-        renderer.shadows = wc.shadows;
+        if (owner != wc || !isActiveAndEnabled) return;
         foreach (var b in bodies)
-            if (b.go != null)
-                renderer.QueueBody(b.surface, b.go.transform.localToWorldMatrix, b.vs, wc.voxelSize, wc.heightShade);
+        {
+            if (b.go == null) continue;
+            var t = b.go.transform;
+            owner.Voxels.PlantContact(t.position, new Vector3(b.nx,b.ny,b.nz) * (.5f*b.vs), t.rotation);
+        }
+    }
+
+    internal void RenderBodies(WorldController owner)
+    {
+        if (owner != wc || !isActiveAndEnabled || bodies.Count == 0) return;
+        var renderer = owner.Voxels;
+        foreach (var b in bodies)
+        {
+            if (b.go == null) continue;
+            if (b.materialsDirty) RefreshBodyMaterials(b);
+            var matrix = b.go.transform.localToWorldMatrix;
+            bodyDmg.TryGetValue(b,out var wear);
+            renderer.QueueBody(b.surface, matrix, b.vs, wc.voxelSize, wc.heightShade, wear);
+            RenderCrown(b, matrix, renderer);
+        }
         renderer.FlushBodies();
     }
 
@@ -885,7 +913,6 @@ public partial class BodyManager : MonoBehaviour
         DisplaceAll();       // BodyDisplace.cs
 
         BuildHalo();
-        RenderBodies();
         BuildStamps();
     }
 

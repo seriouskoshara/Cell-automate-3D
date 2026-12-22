@@ -69,11 +69,14 @@ public partial class BodyManager
         b.materialsDirty = true;
     }
 
-    internal static bool ReactToShot(VoxelWorld world, int cell, byte source, uint seed)
+    internal static bool ReactToShot(VoxelWorld world, int cell, byte source, uint seed, FreeParticles particles, Vector3 velocity)
     {
         var m = Instance;
         if (m == null || m.w != world || !m.cellMap.TryGetValue(cell, out var hit) ||
             hit.b.go == null) return false;
+        // Контакт видим и при реакции без взрыва, и при недостаточном уроне.
+        var position = hit.b.go.transform.TransformPoint(hit.b.pts[hit.k]) / m.wc.voxelSize;
+        particles?.BodyImpact(position, hit.b.ptsMat[hit.k], velocity);
         if (!m.ReactVoxel(hit.b, hit.k, source, seed)) return false;
         world.MarkDirty(cell);
         return true;
@@ -92,11 +95,11 @@ public partial class BodyManager
     }
 
     // Взрыв или попадание в точке (клетки сетки): ломает воксели тел и толкает их
-    public static void Blast(int cx, int cy, int cz, float radius, float power, Vector3 dir)
+    internal static void Blast(VoxelWorld world, FreeParticles particles, int cx, int cy, int cz, float radius, float power, Vector3 dir)
     {
         var m = Instance;
-        if (m == null || m.w == null || m.bodies.Count == 0) return;
-        m.BlastImpl(cx, cy, cz, radius, power, dir);
+        if (m == null || m.w != world || m.bodies.Count == 0) return;
+        m.BlastImpl(particles, cx, cy, cz, radius, power, dir);
     }
 
     // Толчок тела персонажем: клетка тела, в которую упёрся персонаж, и направление движения
@@ -120,7 +123,7 @@ public partial class BodyManager
         b.rb.AddForceAtPosition(dir * (m.pushAccel * scale * mass), pt, ForceMode.Force);
     }
 
-    void BlastImpl(int cx, int cy, int cz, float radius, float power, Vector3 dir)
+    void BlastImpl(FreeParticles particles, int cx, int cy, int cz, float radius, float power, Vector3 dir)
     {
         float vs = wc.voxelSize;
         Vector3 c = new Vector3(cx + 0.5f, cy + 0.5f, cz + 0.5f) * vs;
@@ -179,6 +182,9 @@ public partial class BodyManager
 
                 if (kill)
                 {
+                    Vector3 outward = (p - c).normalized - dn * .85f + Vector3.up * .32f;
+                    particles.RecordBreak(p / vs);
+                    particles.BodyDebris(p / vs, b.vox[vi], outward, e);
                     b.vox[vi] = 0;
                     b.vm[vi] = 0f;
                     broke = true;

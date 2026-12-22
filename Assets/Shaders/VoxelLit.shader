@@ -16,10 +16,12 @@ Shader "CellAutomate/VoxelLit"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma target 3.5
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
 
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "CellLight.hlsl"
 
             struct Attributes
             {
@@ -49,21 +51,7 @@ Shader "CellAutomate/VoxelLit"
 
             half4 frag(Varyings i) : SV_Target
             {
-                half3 n = normalize(i.normalWS);
-                float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
-                Light l = GetMainLight(shadowCoord);
-                half ndl = saturate(dot(n, l.direction));
-
-                half3 albedo = i.color.rgb;
-                #ifndef UNITY_COLORSPACE_GAMMA
-                albedo = FastSRGBToLinear(albedo);
-                #endif
-
-                half3 amb = SampleSH(n) + 0.12;
-                half3 c = albedo * (l.color * (l.distanceAttenuation * l.shadowAttenuation * ndl) + amb);
-                // Альфа вершины хранит свечение (огонь и подобное)
-                c += albedo * i.color.a * 1.5;
-                return half4(c, 1);
+                return CellLight(i.positionCS, i.positionWS, i.normalWS, i.color.rgb, i.color.a);
             }
             ENDHLSL
         }

@@ -2,29 +2,43 @@ Shader "CellAutomate/BlockSurface"
 {
     SubShader
     {
-        Tags { "RenderType"="Opaque" "Queue"="Geometry" }
+        Tags { "RenderType"="Opaque" "Queue"="Geometry" "RenderPipeline"="UniversalPipeline" }
         Pass
         {
-            CGPROGRAM
+            Tags { "LightMode"="UniversalForward" }
+            HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #include "UnityCG.cginc"
-            struct App { float4 vertex : POSITION; float3 normal : NORMAL; float4 color : COLOR; };
-            struct Out { float4 position : SV_POSITION; float3 color : COLOR; };
-            Out vert(App v)
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma target 3.5
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #include "../CellLight.hlsl"
+
+            struct InputVertex { float4 vertex : POSITION; float3 normal : NORMAL; float4 color : COLOR; };
+            struct OutputVertex
             {
-                Out o;
-                o.position = UnityObjectToClipPos(v.vertex);
-                float3 n = UnityObjectToWorldNormal(v.normal);
-                float3 c = v.color.rgb;
-                #ifndef UNITY_COLORSPACE_GAMMA
-                c = GammaToLinearSpace(c);
-                #endif
-                o.color = c * (0.50 + 0.62 * saturate(dot(n,normalize(float3(-0.4,0.8,-0.5)))) + 0.1*n.y);
+                float4 position : SV_POSITION;
+                float3 world : TEXCOORD0;
+                half3 normal : TEXCOORD1;
+                half4 tint : TEXCOORD2;
+            };
+            OutputVertex vert(InputVertex v)
+            {
+
+                OutputVertex o;
+                o.world = TransformObjectToWorld(v.vertex.xyz);
+                o.position = TransformWorldToHClip(o.world);
+                o.normal = TransformObjectToWorldNormal(v.normal);
+                o.tint = half4(v.color.rgb, 0);
                 return o;
             }
-            fixed4 frag(Out i) : SV_Target { return fixed4(i.color,1); }
-            ENDCG
+            half4 frag(OutputVertex i) : SV_Target
+            {
+                return CellLight(i.position, i.world, i.normal, i.tint.rgb, i.tint.a);
+            }
+            ENDHLSL
         }
         UsePass "CellAutomate/VoxelLit/SHADOWCASTER"
     }

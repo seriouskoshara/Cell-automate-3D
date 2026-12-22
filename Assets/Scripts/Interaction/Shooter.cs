@@ -11,6 +11,7 @@ public class Shooter
     readonly PlayerController player;
     readonly CameraController cam;
     readonly Projectiles proj;
+    internal void QueueLights(VoxelRenderer renderer) => proj.QueueLights(renderer);
 
     public bool active;
     readonly Shotgun gun;

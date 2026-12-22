@@ -8,7 +8,7 @@ using static RuleWidgets;
 internal sealed class MaterialCard
 {
     // Пустота зарезервирована за Air с ID 0. Другие ID менять нельзя.
-    internal static readonly string[] Kinds = { "Газ", "Эффект", "Жидкость", "Порошок", "Твёрдое" };
+    internal static readonly string[] Kinds = { "Газ", "Эффект", "Жидкость", "Порошок", "Твёрдое", "Растение" };
     static readonly string[] States = { "Нет", "Таймер", "Заряд", "Направление" };
     static readonly string[] Merges = { "Среднее по массе", "Максимум", "Минимум", "Своё", "Чужое" };
     static readonly Color[] Channels = { new Color32(244, 122, 116, 255), Accent, Blue };
@@ -58,6 +58,8 @@ internal sealed class MaterialCard
             ChangedLayout();
         });
         Appearance(parent);
+        Surface(parent);
+        Fragments(parent);
         Physics(parent);
         StateAndDecay(parent);
     }
@@ -178,6 +180,39 @@ internal sealed class MaterialCard
         ui.Range(parent, name, read, v => { set(v); notify(); }, min, max, integer);
     }
 
+
+    void Surface(Transform parent)
+    {
+        var box = ui.Box(parent, Panel);
+        var header = Row(box, 10);
+        ui.Label(header, "Поверхность", 160, size: 18, bold: true);
+        ui.Choice(header, "Рисунок поверхности",
+            new[] { "Без рисунка", "Камень", "Земля", "Песок", "Кора", "Лёд", "Рябь", "Угли" },
+            (int)mat.pattern, i => { mat.pattern = (SurfacePattern)i; ChangedLayout(); });
+        var (left, right) = Columns(box);
+        Range(left, "Прозрачность", () => mat.transmission, v => mat.transmission = v);
+        Range(left, "Скос", () => mat.bevel, v => mat.bevel = v, .2f);
+        Range(left, "Шероховатость", () => mat.roughness, v => mat.roughness = v);
+        Range(right, "Металличность", () => mat.metallic, v => mat.metallic = v);
+        if (mat.pattern == SurfacePattern.Plain) return;
+        Range(left, "Выраженность", () => mat.detail, v => mat.detail = v);
+        Range(right, "Масштаб", () => mat.patternScale, v => mat.patternScale = v, 4, .25f);
+    }
+
+    void Fragments(Transform parent)
+    {
+        var box = ui.Box(parent, Panel);
+        var top = Row(box, 12);
+        ui.Label(top, "Частицы", size: 18, bold: true);
+        ui.Choice(top, "Форма частиц", new[] { "Авто", "Куб", "Осколок", "Щепка", "Капля", "Крупинка", "Искра" },
+            (int)mat.fragmentStyle, i => { mat.fragmentStyle = (FragmentStyle)i; notify(); });
+        var (left, right) = Columns(box);
+        Range(left, "Размер", () => mat.fragmentSize, v => mat.fragmentSize = v, 1.5f, .2f);
+        Range(left, "Вращение, °/с", () => mat.fragmentSpin, v => mat.fragmentSpin = v, 1080, 0, true);
+        Range(right, "Вытягивание", () => mat.fragmentStretch, v => mat.fragmentStretch = v);
+        Range(right, "Мелкие частицы", () => mat.fragmentExtras, v => mat.fragmentExtras = (int)v, 5, 0, true);
+    }
+
     void Physics(Transform parent)
     {
         var box = ui.Box(parent, Panel);
@@ -196,6 +231,15 @@ internal sealed class MaterialCard
             case MatKind.Gas:
             case MatKind.Effect:
                 Range(right, "Подъём", () => mat.buoyancy, v => mat.buoyancy = v);
+                break;
+            case MatKind.Plant:
+                ui.Choice(right, "Столкновения", new[] { "Можно ходить сверху", "Можно пройти сквозь" },
+                    mat.passThrough ? 1 : 0, i => { mat.passThrough = i == 1; ChangedLayout(); });
+                if (mat.passThrough)
+                    Range(right, "Расступание", () => mat.parting, v => mat.parting = v);
+                ui.Label(right, "Опора", color: Muted);
+                ui.Choice(right, "Опора растения", new[] { "Без опоры", "Почва снизу", "Связь с древесиной" },
+                    (int)mat.anchor, i => { mat.anchor = (PlantAnchor)i; notify(); });
                 break;
             case MatKind.Solid:
                 ui.Button(heading, mat.indestructible ? "Неразрушаемый" : "Разрушаемый", () =>

@@ -5,7 +5,7 @@ using System.Threading;
 public enum ChunkFlags
 {
     None = 0, Solid = 1, Powder = 2, Liquid = 4, Gas = 8, Effect = 16,
-    Reactive = 32, Lifetime = 64, MixedLiquid = 128, TickRule = 256, ContactRule = 512
+    Reactive = 32, Lifetime = 64, MixedLiquid = 128, TickRule = 256, ContactRule = 512, Plant = 1024
 }
 
 // Между нормализациями допускаем лишние биты. Удалять их может только
@@ -32,7 +32,7 @@ public sealed class ChunkMaterials
     static ChunkFlags Kind(MatKind kind) => kind switch {
         MatKind.Solid => ChunkFlags.Solid, MatKind.Powder => ChunkFlags.Powder,
         MatKind.Liquid => ChunkFlags.Liquid, MatKind.Gas => ChunkFlags.Gas,
-        MatKind.Effect => ChunkFlags.Effect, _ => ChunkFlags.None
+        MatKind.Effect => ChunkFlags.Effect, MatKind.Plant => ChunkFlags.Plant, _ => ChunkFlags.None
     };
 
     internal void SetKinds(MatKind[] kinds)

@@ -135,7 +135,10 @@ namespace CellRules
                 }
                 if (hit.request.action == AreaAction.Explode)
                 {
+                    var destroyed = w.g[i];
                     if (!ApplyBlast(hit)) continue;
+                    if (destroyed != 0 && w.g[i] == 0 && (c.reg.kind[destroyed] == MatKind.Solid ||
+                        c.reg.kind[destroyed] == MatKind.Powder)) Particles?.RecordBreak(i);
                     w.moved[i] = true;
                 }
                 else
@@ -205,6 +208,7 @@ namespace CellRules
                 int reach = (int)Math.Ceiling(e.Arg(0));
                 var area = new Neighborhood(w, center, reach, Direction.Any, 0);
                 w.Coords(center, out int cx, out int cy, out int cz);
+                Particles?.RecordImpact(cx,cy,cz,reach);
                 Blast(req, center, cx, cy, cz);
                 while (area.Next(out int t)) Blast(req, t, cx, cy, cz);
                 return;

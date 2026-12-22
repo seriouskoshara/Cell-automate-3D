@@ -98,6 +98,12 @@ public class Projectiles
         mat.enableInstancing = true;
     }
 
+    internal void QueueLights(VoxelRenderer renderer)
+    {
+        for (int i = 0; i < count; i++)
+            renderer.ProjectileLight(a[i].pos, a[i].body, a[i].effect);
+    }
+
     public void Clear() { count = 0; }
 
     public void Dispose() { if (mat != null) Object.Destroy(mat); }
@@ -169,7 +175,7 @@ public class Projectiles
     bool Passable(byte id, byte effect)
     {
         if (id == 0) return true;
-        return id < reg.n && (reg.kind[id] == MatKind.Gas ||
+        return id < reg.n && (reg.kind[id] == MatKind.Gas || (reg.kind[id] == MatKind.Plant && !reg.blockingPlant[id]) ||
             (id == effect && reg.kind[id] == MatKind.Effect));
     }
 
@@ -204,7 +210,7 @@ public class Projectiles
             byte target = w.g[i], state = w.state[i];
             byte source = p.effect != 0 ? p.effect : p.body;
             if (BodyManager.IsBodyCell(c.x,c.y,c.z))
-                reacted = BodyManager.ReactToShot(w, i, source, p.seed);
+                reacted = BodyManager.ReactToShot(w, i, source, p.seed, fp, p.vel);
             else if (!w.IsMixed(i) && ShotContact.React(reg, ref target, ref source, w.mass[i], ref state, p.seed, true)
                 && (target != w.g[i] || state != w.state[i]))
             {
@@ -261,9 +267,11 @@ public class Projectiles
         return true;
     }
 
-    void Draw(int n)
+    void Draw(int n, bool projectile = false)
     {
         if (props == null) InitGraphics();
+        // У деталей оружия альфа — непрозрачность, у снарядов — свечение.
+        if (!projectile) for (int i = 0; i < n; i++) colors[i].w = 0;
         props.SetVectorArray("_Tint", colors);
         Graphics.DrawMeshInstanced(mesh, 0, mat, buf, n, props, ShadowCastingMode.Off, false);
     }
@@ -353,22 +361,25 @@ public class Projectiles
             Quaternion rot = v.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(v) : Quaternion.identity;
             float sz = a[k].round.size * vs;
             var round = a[k].round;
-            Color tint = a[k].color * (round.glow ? 5 : 1 + (round.material?.glow ?? 0));
+            Color tint = a[k].color;
+            tint.a = round.glow ? 3f : (round.material?.glow ?? 0);
             byte effect = a[k].effect;
             if (effect != 0 && effect < reg.n)
             {
                 var coating = library.materials[effect];
-                tint = Color.Lerp(tint, coating.color * (1 + coating.glow), .5f);
+                var overlay = coating.color;
+                overlay.a = coating.glow;
+                tint = Color.Lerp(tint, overlay, .5f);
             }
             colors[n] = tint;
             buf[n++] = Matrix4x4.TRS(a[k].pos * vs, rot, new Vector3(sz, sz, sz * 3f));
             if (n == buf.Length)
             {
-                Draw(n);
+                Draw(n, true);
                 n = 0;
             }
         }
         if (n > 0)
-            Draw(n);
+            Draw(n, true);
     }
 }
