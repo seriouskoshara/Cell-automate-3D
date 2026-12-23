@@ -1,5 +1,6 @@
 TEXTURE3D(_WorldIrradiance);
 SAMPLER(sampler_WorldIrradiance);
+float4 _GridOrigin;
 float4 _GridLight; // inverse world dimensions, active
 float4 _LightResponse; // voxel size, cave floor, bounce, time of day
 half3 WorldLight(half3 lit, half3 albedo, half3 emission, float3 world, float3 normal)
@@ -9,7 +10,7 @@ half3 WorldLight(half3 lit, half3 albedo, half3 emission, float3 world, float3 n
     float3 indirect = 0;
     if (_GridLight.w > 0)
     {
-        float3 uv = (world + normal * (_LightResponse.x * .16)) * _GridLight.xyz;
+        float3 uv = (world - _GridOrigin.xyz + normal * (_LightResponse.x * .16)) * _GridLight.xyz;
         if (all(uv >= 0) && all(uv < 1))
         {
             float4 field = SAMPLE_TEXTURE3D_LOD(_WorldIrradiance,sampler_WorldIrradiance,uv,0);

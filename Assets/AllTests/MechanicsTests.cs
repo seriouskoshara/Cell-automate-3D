@@ -52,6 +52,20 @@ public partial class BodyManager
             report.AppendLine($"Петля PhysX: открытие {opened:F1}°, закрытие {closed:F1}°, смещение {drift:F4} м => " +
                 (opened > 70f && opened < 90f && closed < 5f && drift < .02f ? "PASS" : "FAIL"));
 
+            var savedInstance = Instance;
+            try
+            {
+                e.w.SetWindow(2,2);
+                probe.WindowChanged(probe.wc);
+                bool parked = !body.go.activeSelf && probe.bodies.Count==0;
+                e.w.SetWindow(0,0);
+                probe.WindowChanged(probe.wc);
+                probe.CheckHinges();
+                report.AppendLine("Окно: выход и возврат двери с петлёй => " +
+                    (parked && body.go.activeSelf && body.hinge!=null && probe.bodies.Count==1 ? "PASS" : "FAIL"));
+            }
+            finally { Instance=savedInstance; }
+
             for (int y = 0; y < 8; y++) body.vox[y * 4 + 2] = 0;
             probe.Reshape(body);
             Body hinged = null;
@@ -176,6 +190,18 @@ public partial class BodyManager
             {
                 var sheet = clothSheets[clothSheets.Count - 1];
                 SceneManager.MoveGameObjectToScene(sheet.go, scene);
+                var previous = Instance;
+                try
+                {
+                    w.SetWindow(2,2);
+                    WindowChanged(wc);
+                    bool parked = !sheet.go.activeSelf && clothSheets.Count==0;
+                    w.SetWindow(0,0);
+                    WindowChanged(wc);
+                    report.AppendLine("Окно: возврат ткани на креплениях => " +
+                        (parked && clothSheets.Count==1 && sheet.go.activeSelf && sheet.simulation.IsPinned(0) ? "PASS" : "FAIL"));
+                }
+                finally { Instance=previous; }
                 int intact = sheet.mesh.triangles.Length;
                 var sim = sheet.simulation;
                 float volume = 0;

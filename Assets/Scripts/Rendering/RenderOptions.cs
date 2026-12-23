@@ -5,6 +5,8 @@ public sealed class RenderOptions
 {
     [Header("Свет по клеткам")]
     public bool cellLight = true;
+    [Tooltip("Лимит объёма света в клетках. Два поля ARGBHalf требуют 16 байт на клетку.")]
+    [Min(1)] public int maxLightCells = 37748736;
     [Range(1,16)] public int lightSteps = 7;
     [Range(1,30)] public int updatesPerSecond = 10;
     [Range(0,1)] public float caveBrightness = .13f;
@@ -15,6 +17,9 @@ public sealed class RenderOptions
     [Range(.01f,.25f)] public float radius = .075f;
     [Range(2,80)] public float roundDistance = 24;
     public bool frustumCulling = true;
+    [InspectorName("Подготовка чанков за кадром"), Range(0,32)]
+    [Tooltip("Лимит дополнительных пересборок за кадр в запасе обзора. Видимые чанки всегда готовы сразу.")]
+    public int prebuildChunks = 8;
 
     [Header("Повреждения")]
     [Range(0,1)] public float cracks = .9f;

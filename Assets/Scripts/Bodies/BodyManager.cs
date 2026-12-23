@@ -704,6 +704,7 @@ public partial class BodyManager : MonoBehaviour
 
     void ClearBodies()
     {
+        ClearDistant();
         foreach (var b in bodies) if (b.go != null) Destroy(b.go);
         bodies.Clear();
         stCount = 0;
@@ -816,6 +817,7 @@ public partial class BodyManager : MonoBehaviour
         // PhysX может сделать несколько шагов между Update. Не читать временные штампы тел.
         wc.JoinSimulation();
         RefreshCollidable();
+        if (w.Windowed) SleepDistant();
         CheckHinges();
         if (!wc.paused) StepCloth(Time.fixedDeltaTime);
         ApplyWaterForces();
@@ -839,9 +841,9 @@ public partial class BodyManager : MonoBehaviour
         var lo = Vector3Int.FloorToInt((Vector3.Min(rb.position, end) - extents) / step);
         var hi = Vector3Int.FloorToInt((Vector3.Max(rb.position, end) + extents) / step);
         for (int y = Mathf.Max(0, lo.y); y <= Mathf.Min(w.ncy - 1, hi.y); y++)
-            for (int z = Mathf.Max(0, lo.z); z <= Mathf.Min(w.ncz - 1, hi.z); z++)
-                for (int x = Mathf.Max(0, lo.x); x <= Mathf.Min(w.ncx - 1, hi.x); x++)
-                    requiredChunks.Add((y * w.ncz + z) * w.ncx + x);
+            for (int z = Mathf.Max(w.MinZ / VoxelWorld.ChunkSize, lo.z); z <= Mathf.Min((w.MaxZ-1) / VoxelWorld.ChunkSize, hi.z); z++)
+                for (int x = Mathf.Max(w.MinX / VoxelWorld.ChunkSize, lo.x); x <= Mathf.Min((w.MaxX-1) / VoxelWorld.ChunkSize, hi.x); x++)
+                    requiredChunks.Add(w.Slot(x,y,z));
     }
 
     void TrimBoxes(TerrainChunk chunk, int keep)
@@ -981,6 +983,7 @@ public partial class BodyManager : MonoBehaviour
         RefreshCollidable();
 
         ProcessLost();
+        if (w.Windowed) SleepDistant();
         CheckHinges();
         foreach (var b in bodies)
             if (b.materialsDirty && b.go != null) RefreshBodyMaterials(b);

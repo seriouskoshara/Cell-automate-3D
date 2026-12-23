@@ -100,6 +100,8 @@ public class AllTests : MonoBehaviour
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { LiquidStateTests.ConnectedSurface(); sb.AppendLine("PASS Выравнивание через повороты, сон, выгрузка и слив"); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { LiquidMixTests.MassPages(); sb.AppendLine("PASS Страницы массы и обновление цвета смеси на границе чанка"); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { LiquidMixTests.WalkMaskEquivalence(); sb.AppendLine("PASS Маска основного обхода, песок и смеси, 40 тиков"); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { LiquidMixTests.InertSolidEquivalence(); sb.AppendLine("PASS Инертные блоки, смена правил и распад"); }
@@ -117,6 +119,8 @@ public class AllTests : MonoBehaviour
         GoldenTests.Run(sb, captured.ToString());
         sb.AppendLine();
         sb.AppendLine("=== Уровни симуляции (4c) ===");
+        try { WindowTests.Run(sb,fix,library); }
+        catch (Exception e) { sb.AppendLine("FAIL Окно " + e); }
         try { LevelTests.Run(sb, fix); }
         catch (Exception e) { sb.AppendLine("ОШИБКА ТЕСТА " + e.GetType().Name + ": " + e.Message); }
         sb.AppendLine();

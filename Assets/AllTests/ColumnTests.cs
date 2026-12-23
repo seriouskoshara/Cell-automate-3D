@@ -12,7 +12,7 @@ public static class ColumnTests
             var e = ColumnsWorld(fix);
             for (int t = 0; t < 100; t++) e.sim.Step();
             var g0 = (byte[])e.w.g.Clone();
-            var m0 = (float[])e.w.mass.Clone();
+            var m0 = e.w.mass.ToArray();
             var st = new ColumnStore(e.w);
 
             bool un = st.Unload(1, 1);
@@ -47,7 +47,7 @@ public static class ColumnTests
             var e = ColumnsWorld(fix);
             for (int t = 0; t < 60; t++) e.sim.Step();
             var g0 = (byte[])e.w.g.Clone();
-            var m0 = (float[])e.w.mass.Clone();
+            var m0 = e.w.mass.ToArray();
             double before = TestFixture.SumMass(e.w);
             var st = new ColumnStore(e.w);
 
@@ -117,7 +117,7 @@ public static class ColumnTests
         return true;
     }
 
-    static bool SameFloats(float[] a, float[] b)
+    static bool SameFloats(MassField a, float[] b)
     {
         if (a.Length != b.Length) return false;
         for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;

@@ -31,12 +31,12 @@ internal sealed class ChunkShadow
     {
         int a = x & (N-1), b = y & (N-1), c = z & (N-1);
         int px = a*N + c, py = 2*Plane + b*N + a, pz = 4*Plane + c*N + b;
-        if (x == 0 || !solid[w.g[w.Idx(x-1,y,z)]]) rows[px] |= 1u << b;
-        if (x+1 == w.sx || !solid[w.g[w.Idx(x+1,y,z)]]) rows[px+Plane] |= 1u << b;
+        if (x == w.MinX || !solid[w.g[w.Idx(x-1,y,z)]]) rows[px] |= 1u << b;
+        if (x+1 == w.MaxX || !solid[w.g[w.Idx(x+1,y,z)]]) rows[px+Plane] |= 1u << b;
         if (y == 0 || !solid[w.g[w.Idx(x,y-1,z)]]) rows[py] |= 1u << c;
         if (y+1 == w.sy || !solid[w.g[w.Idx(x,y+1,z)]]) rows[py+Plane] |= 1u << c;
-        if (z == 0 || !solid[w.g[w.Idx(x,y,z-1)]]) rows[pz] |= 1u << a;
-        if (z+1 == w.sz || !solid[w.g[w.Idx(x,y,z+1)]]) rows[pz+Plane] |= 1u << a;
+        if (z == w.MinZ || !solid[w.g[w.Idx(x,y,z-1)]]) rows[pz] |= 1u << a;
+        if (z+1 == w.MaxZ || !solid[w.g[w.Idx(x,y,z+1)]]) rows[pz+Plane] |= 1u << a;
     }
 
     internal bool Build(uint[] rows)

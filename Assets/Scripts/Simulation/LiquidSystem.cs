@@ -20,7 +20,7 @@ public class LiquidSystem
         return Mathf.Clamp(Mathf.CeilToInt(available * speed), 1, available);
     }
 
-    // Шаги локального индекса внутри чанка: x на 1, z на 32, y на 1024
+    // Шаги локального индекса внутри чанка в порядке x, z, y.
     const int Mask = VoxelWorld.ChunkMask;
     const int CS = VoxelWorld.ChunkSize;
     const int ZS = 1 << VoxelWorld.ChunkBits;
@@ -114,30 +114,32 @@ public class LiquidSystem
     // Один шаг воды: подготовка, обход всех чанков, завершение
     public void Flow() => Flow(true);
 
-    internal void Flow(bool advanceCurrent)
+    internal void Flow(bool standalone)
     {
-        int salt = BeginFlow(advanceCurrent);
+        int salt = BeginFlow(standalone);
         int chunkCount = c.w.chunkCount;
         for (int chunk = 0; chunk < chunkCount; chunk++)
             FlowChunk(chunk, salt);
         EndFlow();
-        if (advanceCurrent) c.w.current.Finish(c, null);
+        if (standalone) c.w.current.Finish(c, null);
     }
 
     // Подготовка шага: номер вызова, набор затронутых чанков, копия массы и состояния.
     // Возвращает соль генератора для FlowChunk
     public int BeginFlow() => BeginFlow(true);
 
-    internal int BeginFlow(bool advanceCurrent)
+    internal int BeginFlow(bool standalone)
     {
         var w = c.w;
-        if (advanceCurrent) w.current.Advance(c.reg.StepsPerSecond > 0 ? c.reg.StepsPerSecond : 30f);
+        if (standalone) w.current.Advance(c.reg.StepsPerSecond > 0 ? c.reg.StepsPerSecond : 30f);
 
         flowCount++;
 
         long f0 = PerfStats.Now();
 
         // mass и state остаются снимком источников до завершения всех переносов.
+        // Автономный Flow может вызываться без нормализации.
+        c.ops.normalizedFlow = !standalone && c.ops.skipDryLayers;
         w.BuildFlowSet(c.ops.chunkLiquid);
         w.CopyMassForSet();
         System.Array.Clear(c.ops.flowMaterial, 0, w.chunkCount);
@@ -166,7 +168,11 @@ public class LiquidSystem
         float gDamp = c.flowDamping;
         float fs = c.flowScale;
         float dampMax = LateralDampMax;
-        float[] mass = w.mass;
+        var mass = w.mass;
+        var localMass = mass.Page(chunk);
+        // Изменения после нормализации (включая заявки из соседних чанков)
+        // делают карту слоёв недостоверной до следующего тика.
+        int layers = ops.normalizedFlow && !w.chunkEvent[chunk] ? ops.liquidLayers[chunk] : -1;
         byte uniform = 0;
         var cells = ops.useFlowMask ? ops.phaseCells : null;
         // На плотном чанке линейный проход дешевле построения полного индекса.
@@ -183,17 +189,18 @@ public class LiquidSystem
         int y0 = cy << VoxelWorld.ChunkBits;
         int z0 = cz << VoxelWorld.ChunkBits;
         int x1 = x0 + VoxelWorld.ChunkSize;
-        if (x1 > w.sx) x1 = w.sx;
+        if (x1 > w.MaxX) x1 = w.MaxX;
 
         for (int ly = 0; ly < VoxelWorld.ChunkSize; ly++)
         {
+            if ((layers & (1 << ly)) == 0) continue;
             int y = y0 + ly;
             if (y >= w.sy) break;
 
             for (int lz = 0; lz < VoxelWorld.ChunkSize; lz++)
             {
                 int z = z0 + lz;
-                if (z >= w.sz) break;
+                if (z >= w.MaxZ) break;
 
                 // Индекс первой клетки строки в чанке
                 int rowBase = (chunk << VoxelWorld.ChunkShift) | (ly * YS) | (lz * ZS);
@@ -215,8 +222,20 @@ public class LiquidSystem
                     if (mixed || m != uniform) uniform = byte.MaxValue;
                     if (w.moved[i]) continue;
 
-                    float rem = mass[i];
+                    float rem = localMass == null ? 0f : localMass[i & (VoxelWorld.ChunkVolume-1)];
                     if (rem <= 0f) continue;
+                    // Внутри заполненного объёма нет места для переноса.
+                    // Порядок случайных направлений для остальных клеток сохраняется.
+                    if (ops.skipDryLayers && rem == 1f && ly > 0 && lx > 0 && lx < Mask && lz > 0 && lz < Mask)
+                    {
+                        int at = i & (VoxelWorld.ChunkVolume-1);
+                        if (localMass[at-YS] == 1f && localMass[at-1] == 1f && localMass[at+1] == 1f &&
+                            localMass[at-ZS] == 1f && localMass[at+ZS] == 1f)
+                        {
+                            c.rnd.Ri(4);
+                            continue;
+                        }
+                    }
                     float vf = 1f - visc[m];
                     float damp = dampOf[m] > 0f ? dampOf[m] : gDamp;
                     if (mixed)
@@ -350,21 +369,35 @@ public class LiquidSystem
         if (!c.ops.IsLiquid(other) || w.newMass[j] <= EmptyEps) return;
         if (other == w.g[i] && !w.IsMixed(i) && !w.IsMixed(j)) return;
         float vi = w.newMass[i], vj = w.newMass[j];
-        var a = w.IsMixed(i) ? w.Mixture(i) : LiquidMix.Pure(w.g[i], vi);
-        var b = w.IsMixed(j) ? w.Mixture(j) : LiquidMix.Pure(other, vj);
-        if (!Different(a, b) || !a.CanCombine(b)) return;
-        // Половина пути к общей концентрации. Вторая клетка получает
-        // остаток каждого компонента, чтобы не накапливать ошибку округления.
-        var ids = a;
-        ids.TryCombine(b);
-        LiquidMix left = default, right = default;
-        for (int k = 0; k < ids.Count; k++)
+        var a = w.BufferedMixture(i,vi);
+        var b = w.BufferedMixture(j,vj);
+        LiquidMix left, right;
+        if (c.ops.fastDiffusion && LiquidMix.DiffusePair(a,b,vi,vj,out left,out right,out bool changed))
         {
-            byte id = ids.Id(k);
-            double sum = (double)a.Amount(id) + b.Amount(id);
-            float v = (float)(0.5 * (a.Amount(id) + sum * vi / ((double)vi + vj)));
-            left.Add(id, v);
-            right.Add(id, (float)(sum - v));
+            if (!changed) return;
+            if (a.Count==2 && b.Count==2 && left.Count==2 && right.Count==2)
+            {
+                w.UpdatePair(i,left);
+                w.UpdatePair(j,right);
+                return;
+            }
+        }
+        else
+        {
+            if (!Different(a, b) || !a.CanCombine(b)) return;
+            // Половина пути к общей концентрации. Вторая клетка получает
+            // остаток каждого компонента, чтобы не накапливать ошибку округления.
+            var ids = a;
+            ids.TryCombine(b);
+            left = right = default;
+            for (int k = 0; k < ids.Count; k++)
+            {
+                byte id = ids.Id(k);
+                double sum = (double)a.Amount(id) + b.Amount(id);
+                float v = (float)(0.5 * (a.Amount(id) + sum * vi / ((double)vi + vj)));
+                left.Add(id, v);
+                right.Add(id, (float)(sum - v));
+            }
         }
         w.SetMixture(i, left);
         w.SetMixture(j, right);
@@ -423,7 +456,7 @@ public class LiquidSystem
 
         // Остатки (серийно): пустые клетки очищаются, малые остатки сливаются в соседей,
         // изолированные капли сохраняются до появления места (в том числе при лимите 4).
-        float[] nm = w.newMass;
+        var nm = w.newMass;
         int[] set = w.flowSet;
         int setCount = w.flowSetCount;
         surface ??= new LiquidSurface(c);
@@ -431,7 +464,10 @@ public class LiquidSystem
         {
             int ch = set[k];
             if (!w.chunkLoaded[ch] || !hasLiquid[ch]) continue;
-            bool diffuse = w.chunkActive[ch] && NeedsDiffusion(ch);
+            bool active = w.chunkActive[ch];
+            bool diffuse = active && NeedsDiffusion(ch);
+            var volumes = nm.Page(ch);
+            var previous = w.mass.Page(ch);
             int b = ch << VoxelWorld.ChunkShift;
             int e = b + VoxelWorld.ChunkVolume;
             // Сосед вне FlowChunk может содержать старую воду. Для него нужен
@@ -454,16 +490,16 @@ public class LiquidSystem
                     byte m = g[i];
                     if (m == 0 || m >= n || kind[m] != MatKind.Liquid) continue;
 
-                    float v = nm[i];
+                    float v = volumes == null ? 0f : volumes[i-b];
                     // Обнуляем материал и состояние даже при выключенном отсечении остатков.
                     if (v <= EmptyEps) { ops.RemoveEmpty(i); continue; }
                     float mm = minOf[m] > 0f ? minOf[m] : gMin;
                     if (v >= mm)
                     {
                         if (diffuse) MixNeighbors(i);
-                        if (w.chunkActive[ch] && v >= Unit - EmptyEps &&
+                        if (active && v >= Unit - EmptyEps &&
                             ((i & (VoxelWorld.ChunkVolume - 1)) >= VoxelWorld.ChunkVolume - YS || g[i + YS] == 0))
-                            surface.Seed(i, w.mass[i] != nm[i]);
+                            surface.Seed(i, previous == null ? w.mass[i] != nm[i] : previous[i-b] != volumes[i-b]);
                         continue;
                     }
 

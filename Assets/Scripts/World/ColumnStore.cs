@@ -79,7 +79,7 @@ public class ColumnStore
             int b = chunk << VoxelWorld.ChunkShift;
             int o = cy << VoxelWorld.ChunkShift;
             Array.Copy(w.g, b, col.g, o, v);
-            Array.Copy(w.mass, b, col.mass, o, v);
+            w.mass.Save(chunk,col.mass,o);
             Array.Copy(w.state, b, col.state, o, v);
             for (int i = b; i < b + v; i++)
             {
@@ -89,8 +89,8 @@ public class ColumnStore
                 w.ClearMixture(i);
             }
             Array.Clear(w.g, b, v);
-            Array.Clear(w.mass, b, v);
-            Array.Clear(w.newMass, b, v);
+            w.mass.Forget(chunk);
+            w.newMass.Forget(chunk);
             Array.Clear(w.state, b, v);
             Array.Clear(w.newState, b, v);
             Array.Clear(w.moved, b, v);
@@ -132,8 +132,8 @@ public class ColumnStore
             // Состав смесей уже восстановлен через SetMixture.
             for (int i = b; i < b + v; i++)
                 if (w.g[i] != 0) w.materials.Collect(chunk, w.g[i]);
-            Array.Copy(col.mass, o, w.mass, b, v);
-            Array.Copy(col.mass, o, w.newMass, b, v);
+            w.mass.Restore(chunk,col.mass,o);
+            w.newMass.CopyChunk(chunk,w.mass);
             Array.Copy(col.state, o, w.state, b, v);
             Array.Copy(col.state, o, w.newState, b, v);
             Array.Clear(w.moved, b, v);

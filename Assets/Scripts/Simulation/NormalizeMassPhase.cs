@@ -9,13 +9,13 @@ public static class NormalizeMassPhase
         if (!world.chunkActive[chunk]) return 0;
 
         var g = world.g;
-        var mass = world.mass;
+        var mass = world.mass.Page(chunk);
         var state = world.state;
         var newState = world.newState;
         int start = world.ChunkBase(chunk);
         int end = start + VoxelWorld.ChunkVolume;
         int created = 0;
-        bool hasLiquid = false;
+        int layers = 0;
         int count = ops.useWalkMask ? 0 : -1;
         int offset = chunk * CellOperations.SparseLimit;
         var inert = ops.inertSolid;
@@ -34,7 +34,7 @@ public static class NormalizeMassPhase
             {
                 // Только воздух не имеет состояния: у порошка или эффекта масса тоже нулевая.
                 if (state[i] != 0 || newState[i] != 0) state[i] = newState[i] = 0;
-                if (mass[i] != 0f) { mass[i] = 0f; world.MarkDirty(i); }
+                if (mass != null && mass[i-start] != 0f) { mass[i-start] = 0f; world.MarkDirty(i); }
                 continue;
             }
 
@@ -44,7 +44,7 @@ public static class NormalizeMassPhase
                 previous = m;
             }
             bool mixed = hasPage && world.IsMixed(i);
-            if (mixed) materials.AddMix(i, world.Mixture(i));
+            if (mixed) materials.CollectMix(chunk, world.Mixture(i));
             // Инертный блок остаётся в сетке для соседей. Его собственный
             // ход пуст, если нет примесей, реакций и распада.
             if (count >= 0 && (!inert[m] || mixed))
@@ -54,21 +54,23 @@ public static class NormalizeMassPhase
             }
             if (ops.IsLiquid(m))
             {
-                hasLiquid = true;
-                if (mass[i] <= 0f)
+                layers |= 1 << ((i-start) >> (2*VoxelWorld.ChunkBits));
+                if (mass == null || mass[i-start] <= 0f)
                 {
-                    mass[i] = 1f;
+                    world.mass[i] = 1f;
+                    mass = world.mass.Page(chunk);
                     created++;
                     world.MarkDirty(i);
                 }
             }
             else if (!ops.Carries(m))
             {
-                if (mass[i] != 0f) { mass[i] = 0f; world.MarkDirty(i); }
+                if (mass != null && mass[i-start] != 0f) { mass[i-start] = 0f; world.MarkDirty(i); }
             }
         }
 
-        ops.chunkLiquid[chunk] = hasLiquid;
+        ops.chunkLiquid[chunk] = layers != 0;
+        ops.liquidLayers[chunk] = (ushort)layers;
         ops.walkCount[chunk] = count;
         return created;
     }

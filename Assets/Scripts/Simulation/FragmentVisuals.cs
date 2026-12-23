@@ -242,6 +242,7 @@ public partial class FreeParticles
         int n = 0;
         for (int k = 0; k < count; k++)
         {
+            if (w.Windowed && !w.ContainsXZ((int)px[k],(int)pz[k])) continue;
             var d = Definition(k);
             var color = d?.color ?? Color.white;
             var scale = Vector3.one * .8f;

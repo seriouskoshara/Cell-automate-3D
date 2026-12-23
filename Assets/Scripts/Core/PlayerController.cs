@@ -75,7 +75,7 @@ public class PlayerController
 
     bool SolidCell(int x, int y, int z)
     {
-        if (x < 0 || z < 0 || y < 0 || x >= w.sx || z >= w.sz) return true;
+        if (!w.ContainsXZ(x,z) || y < 0) return true;
         if (y >= w.sy) return false;
         if (BodyManager.IsBodyCell(x, y, z)) return true;
         byte id = w.g[w.Idx(x, y, z)];
@@ -125,7 +125,7 @@ public class PlayerController
 
     public void Respawn(float vs)
     {
-        int cx = w.sx / 2, cz = w.sz / 2;
+        int cx = w.MinX + w.sx / 2, cz = w.MinZ + w.sz / 2;
         int top = 0;
         for (int y = w.sy - 1; y >= 0; y--)
         {
@@ -156,9 +156,9 @@ public class PlayerController
     // Клетка, в которой стоит персонаж (точка отсчёта уровней симуляции)
     public void CellPos(float vs, out int x, out int y, out int z)
     {
-        x = Mathf.Clamp(Mathf.FloorToInt(pos.x / vs), 0, w.sx - 1);
+        x = Mathf.Clamp(Mathf.FloorToInt(pos.x / vs), w.MinX, w.MaxX - 1);
         y = Mathf.Clamp(Mathf.FloorToInt(pos.y / vs), 0, w.sy - 1);
-        z = Mathf.Clamp(Mathf.FloorToInt(pos.z / vs), 0, w.sz - 1);
+        z = Mathf.Clamp(Mathf.FloorToInt(pos.z / vs), w.MinZ, w.MaxZ - 1);
     }
 
     void UpdateBody()
@@ -208,7 +208,7 @@ public class PlayerController
     {
         int x = Mathf.FloorToInt(sample.x / terrainScale);
         int z = Mathf.FloorToInt(sample.z / terrainScale);
-        if (x < 0 || z < 0 || x >= w.sx || z >= w.sz) return float.NaN;
+        if (!w.ContainsXZ(x,z)) return float.NaN;
         int y0 = Mathf.RoundToInt(pos.y / terrainScale);
         int range = Mathf.CeilToInt(actor.model.rig.probe * actor.ModelUnit / terrainScale);
         for (int y = Mathf.Min(w.sy-1,y0+range-1); y >= Mathf.Max(0,y0-range-1); y--)

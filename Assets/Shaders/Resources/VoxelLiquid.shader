@@ -15,7 +15,8 @@ Shader "CellAutomate/VoxelLiquid"
         [HideInInspector] _Fabric("Voxel state and variation", Vector) = (0,0,0,0)
         _Pattern("Pattern, strength, scale, glow", Vector) = (0,0,1,0)
         _LiquidOptics("Transmission, smoothness, ripples, metallic", Vector) = (0,0,0,0)
-        [HideInInspector] _Wear("Fracture and char", Vector) = (0,0,0,0)
+        [HideInInspector] _Wear("Fracture, char and joined faces", Vector) = (0,0,0,0)
+        [HideInInspector] _JoinRadius("Rounded block radius", Float) = 0
         _LiquidTint("Liquid RGB and glow", Vector) = (1,1,1,0)
         [HideInInspector] _BaseMap("Base Map", 2D) = "white" {}
         [HideInInspector] _Smoothness("Smoothness", Float) = 0.1
@@ -35,8 +36,21 @@ Shader "CellAutomate/VoxelLiquid"
             UNITY_DEFINE_INSTANCED_PROP(float4, _Wear)
         UNITY_INSTANCING_BUFFER_END(Liquid)
 
-        void ShapeTop(inout float4 p, inout float3 n)
+        float _JoinRadius;
+
+        void ShapeCell(inout float4 p, inout float3 n)
         {
+            if (_JoinRadius > 0)
+            {
+                // RoundedBlock: core = .5-r, even a three-way bevel reaches .5-r+r/sqrt(3).
+                // Close the entire rim at a joint, including the end of a convex edge.
+                uint mask = (uint)UNITY_ACCESS_INSTANCED_PROP(Liquid, _Wear).z;
+                uint3 bits = uint3(1,4,16) << uint3(p.xyz > 0);
+                float3 rim = step(.5 - .5*_JoinRadius, abs(p.xyz));
+                if (any(rim * float3((mask & bits) != 0)))
+                    p.xyz = lerp(p.xyz, sign(p.xyz)*.5, rim);
+                return;
+            }
             if (p.y <= 0) return;
             float4 h = abs(UNITY_ACCESS_INSTANCED_PROP(Liquid, _Corners));
             if (all(h == 1)) return;
@@ -275,7 +289,7 @@ Shader "CellAutomate/VoxelLiquid"
             Varyings CellVertex(Attributes v)
             {
                 UNITY_SETUP_INSTANCE_ID(v);
-                ShapeTop(v.positionOS, v.normalOS);
+                ShapeCell(v.positionOS, v.normalOS);
                 return LitPassVertex(v);
             }
             ENDHLSL
@@ -296,7 +310,7 @@ Shader "CellAutomate/VoxelLiquid"
             Varyings CellVertex(Attributes v)
             {
                 UNITY_SETUP_INSTANCE_ID(v);
-                ShapeTop(v.positionOS, v.normalOS);
+                ShapeCell(v.positionOS, v.normalOS);
                 return ShadowPassVertex(v);
             }
             ENDHLSL
@@ -318,7 +332,7 @@ Shader "CellAutomate/VoxelLiquid"
             {
                 UNITY_SETUP_INSTANCE_ID(v);
                 float3 unused = 0;
-                ShapeTop(v.position, unused);
+                ShapeCell(v.position, unused);
                 return DepthOnlyVertex(v);
             }
             ENDHLSL
@@ -339,7 +353,7 @@ Shader "CellAutomate/VoxelLiquid"
             Varyings CellVertex(Attributes v)
             {
                 UNITY_SETUP_INSTANCE_ID(v);
-                ShapeTop(v.positionOS, v.normal);
+                ShapeCell(v.positionOS, v.normal);
                 return DepthNormalsVertex(v);
             }
             ENDHLSL

@@ -16,7 +16,7 @@ internal sealed class LiquidSurface
     readonly List<int> queue = new List<int>();
     readonly List<int> path = new List<int>();
     readonly List<int> touched = new List<int>();
-    int y, rotation;
+    int y, rotation, windowVersion;
 
     internal LiquidSurface(SimContext context)
     {
@@ -28,10 +28,10 @@ internal sealed class LiquidSurface
         // В адресе клетки биты Y не пересекаются с X/Z.
         horizontal = new int[route.Length];
         vertical = new int[w.sy];
-        for (int level = 0; level < w.sy; level++) vertical[level] = w.Idx(0, level, 0);
-        for (int z = 0; z < w.sz; z++)
-            for (int x = 0; x < w.sx; x++)
-                horizontal[(z + 1) * pitch + x + 1] = w.Idx(x, 0, z);
+        int origin = w.Idx(w.MinX,0,w.MinZ);
+        for (int level = 0; level < w.sy; level++)
+            vertical[level] = w.Idx(w.MinX,level,w.MinZ) - origin;
+        RefreshAddresses();
         layers = new List<int>[w.sy];
         for (int x = 0; x < pitch; x++)
             route[x] = route[(w.sz + 1) * pitch + x] = Border;
@@ -39,10 +39,28 @@ internal sealed class LiquidSurface
             route[z * pitch] = route[z * pitch + pitch - 1] = Border;
     }
 
+    void RefreshAddresses()
+    {
+        windowVersion = w.WindowVersion;
+        // При сдвиге окна заново вычисляем только первую строку и столбец.
+        // Смещение строки одинаково для всех X, включая обёртку слотов.
+        int origin = w.Idx(w.MinX, 0, w.MinZ);
+        for (int x = 1; x <= w.sx; x++)
+            horizontal[pitch+x] = w.Idx(w.MinX+x-1, 0, w.MinZ);
+        for (int z = 1; z < w.sz; z++)
+        {
+            int offset = w.Idx(w.MinX, 0, w.MinZ+z) - origin;
+            int row = (z+1)*pitch;
+            for (int x = 1; x <= w.sx; x++)
+                horizontal[row+x] = horizontal[pitch+x] + offset;
+        }
+    }
+
     internal void Seed(int i, bool changed)
     {
         w.Coords(i, out int x, out int level, out int z);
-        int p = (z + 1) * pitch + x + 1;
+        if (windowVersion != w.WindowVersion) RefreshAddresses();
+        int p = (z - w.MinZ + 1) * pitch + x - w.MinX + 1;
         (layers[level] ??= new List<int>()).Add(changed ? -p : p);
     }
 

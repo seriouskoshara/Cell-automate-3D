@@ -86,6 +86,21 @@ public class CameraController
         return vResult;
     }
 
+    // Проекция углов кадра на уровень ног. В перспективе дальний край
+    // шире ближнего. Учитываем реальный наклон, поворот и сглаживание высоты.
+    public float GroundRadiusCells(Vector3 feet, float voxelSize)
+    {
+        float radius = 0;
+        for (int corner=0; corner<4; corner++)
+        {
+            Ray ray=cam.ViewportPointToRay(new Vector3(corner&1,corner>>1,0));
+            if (ray.direction.y>=0) return VoxelWorld.MapSide;
+            Vector3 offset=ray.GetPoint((feet.y-ray.origin.y)/ray.direction.y)-feet;
+            radius=Mathf.Max(radius,Mathf.Max(Mathf.Abs(offset.x),Mathf.Abs(offset.z)));
+        }
+        return radius/voxelSize;
+    }
+
     public void Apply(int sx, int sz, float voxelSize)
     {
         hasFocus = false;

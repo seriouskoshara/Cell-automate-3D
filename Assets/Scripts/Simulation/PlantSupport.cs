@@ -14,6 +14,9 @@ internal sealed class PlantSupport
         seen.Clear();
         for (int ch = 0; ch < w.chunkCount; ch++)
         {
+            // Участки за швом и соседние грани помечаются независимо от видимости.
+            if (w.Windowed && !w.plantDirty[ch]) continue;
+            w.plantDirty[ch]=false;
             if (!w.chunkLoaded[ch] || (w.materials.Flags(ch) & ChunkFlags.Plant) == 0) continue;
             int first = ch << VoxelWorld.ChunkShift;
             for (int i = first; i < first + VoxelWorld.ChunkVolume; i++)
@@ -47,7 +50,12 @@ internal sealed class PlantSupport
             for (int side = 0; side < 6; side++)
             {
                 int xx = x + Dirs.NX[side], yy = y + Dirs.NY[side], zz = z + Dirs.NZ[side];
-                if (!w.In(xx, yy, zz)) continue;
+                if (!w.In(xx, yy, zz))
+                {
+                    if (w.Windowed && (uint)xx < VoxelWorld.MapSide && (uint)zz < VoxelWorld.MapSide && (uint)yy < w.sy)
+                        supported = true;
+                    continue;
+                }
                 int j = w.Idx(xx, yy, zz);
                 byte id = w.g[j];
                 if (!w.chunkLoaded[w.ChunkOf(j)]) { supported = true; continue; }

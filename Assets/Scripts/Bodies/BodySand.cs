@@ -71,8 +71,8 @@ public partial class BodyManager
             if (minx == int.MaxValue) continue;
 
             const int ring = 2;
-            int x0 = Mathf.Max(0, minx - ring), x1 = Mathf.Min(w.sx - 1, maxx + ring);
-            int z0 = Mathf.Max(0, minz - ring), z1 = Mathf.Min(w.sz - 1, maxz + ring);
+            int x0 = Mathf.Max(w.MinX, minx - ring), x1 = Mathf.Min(w.MaxX - 1, maxx + ring);
+            int z0 = Mathf.Max(w.MinZ, minz - ring), z1 = Mathf.Min(w.MaxZ - 1, maxz + ring);
             int nx = x1 - x0 + 1, nz = z1 - z0 + 1;
             int yHi = Mathf.Min(w.sy - 1, maxy + 1);
             int yLo = Mathf.Max(0, miny - 4);

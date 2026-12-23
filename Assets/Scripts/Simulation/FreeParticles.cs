@@ -53,8 +53,7 @@ public partial class FreeParticles
     readonly float[] strength = new float[256];
 
     // Накопленный урон клетки (0..254) и материал, для которого он накоплен
-    readonly byte[] dmg;
-    readonly byte[] dmgMat;
+    internal readonly CellPages<byte> dmg, dmgMat, charred;
 
     float[] px, py, pz, vx, vy, vz, pm, page;
 
@@ -95,8 +94,9 @@ public partial class FreeParticles
         visuals = new FragmentVisual[cap];
         pmat = new byte[cap]; pbounce = new byte[cap]; pstate = new byte[cap];
 
-        dmg = new byte[w.Length];
-        dmgMat = new byte[w.Length];
+        dmg = new CellPages<byte>(w.chunkCount);
+        dmgMat = new CellPages<byte>(w.chunkCount);
+        charred = new CellPages<byte>(w.chunkCount);
 
     }
 
@@ -119,10 +119,10 @@ public partial class FreeParticles
             leafColors[i] = def.color;
         }
         // Накопленный урон относится к старым материалам: сбрасываем
-        Array.Clear(dmg, 0, dmg.Length);
-        Array.Clear(dmgMat, 0, dmgMat.Length);
+        dmg.Clear();
+        dmgMat.Clear();
         breaks = 0;
-        charred = null;
+        charred.Clear();
     }
 
     public void Clear()
@@ -136,10 +136,10 @@ public partial class FreeParticles
     {
         lostMass = 0f; lostCount = 0; landedCount = 0;
         discardedDebris = 0;
-        Array.Clear(dmg, 0, dmg.Length);
-        Array.Clear(dmgMat, 0, dmgMat.Length);
+        dmg.Clear();
+        dmgMat.Clear();
         breaks = 0;
-        charred = null;
+        charred.Clear();
     }
 
     // Масса в полёте (входит в баланс: масса сетки + масса частиц)
@@ -276,15 +276,15 @@ public partial class FreeParticles
             var cells = blastLayers[y] ??= new List<int>();
             cells.Clear();
             float dy = y - cy;
-            for (int z = Math.Max(0, cz - r); z <= Math.Min(w.sz - 1, cz + r); z++)
+            for (int z = Math.Max(w.MinZ, cz - r); z <= Math.Min(w.MaxZ - 1, cz + r); z++)
             {
                 float dz = z - cz;
                 if (dy * dy + dz * dz > r2) continue;
-                for (int x = Math.Max(0, cx - r); x <= Math.Min(w.sx - 1, cx + r); x++)
+                for (int x = Math.Max(w.MinX, cx - r); x <= Math.Min(w.MaxX - 1, cx + r); x++)
                 {
                     float dx = x - cx;
                     if (dx * dx + dy * dy + dz * dz <= r2 && w.g[w.Idx(x,y,z)] != 0)
-                        cells.Add(z * w.sx + x);
+                        cells.Add((z - w.MinZ) * w.sx + x - w.MinX);
                 }
             }
         });
@@ -307,16 +307,16 @@ public partial class FreeParticles
         if (scanned) ScanBlast(cx, cy, cz, r, r2, low, high);
         for (int y = low; y < high; y++)
         {
-            int minX = Math.Max(0, cx - r), maxX = Math.Min(w.sx - 1, cx + r);
-            int minZ = Math.Max(0, cz - r), maxZ = Math.Min(w.sz - 1, cz + r);
+            int minX = Math.Max(w.MinX, cx - r), maxX = Math.Min(w.MaxX - 1, cx + r);
+            int minZ = Math.Max(w.MinZ, cz - r), maxZ = Math.Min(w.MaxZ - 1, cz + r);
             if (minX > maxX || minZ > maxZ) continue;
             int width = maxX - minX + 1;
             int length = scanned ? blastLayers[y].Count : width * (maxZ - minZ + 1);
             for (int index = 0; index < length; index++)
             {
                     int packed = scanned ? blastLayers[y][index] : index;
-                    int x = scanned ? packed % w.sx : minX + packed % width;
-                    int z = scanned ? packed / w.sx : minZ + packed / width;
+                    int x = scanned ? w.MinX + packed % w.sx : minX + packed % width;
+                    int z = scanned ? w.MinZ + packed / w.sx : minZ + packed / width;
                     float dx = x - cx, dy = y - cy, dz = z - cz;
                     float d2 = dx * dx + dy * dy + dz * dz;
                     if (d2 > r2) continue;
@@ -434,6 +434,8 @@ public partial class FreeParticles
         int k = 0;
         while (k < count)
         {
+            // Частица остаётся в пуле со своей массой и скоростью до возврата участка.
+            if (w.Windowed && !w.ContainsXZ((int)px[k],(int)pz[k])) { k++; continue; }
             OnFirstFlight(k);
             if (Advance(k, dt, workers > 1 ? flights[k] : PrepareFlight(k, dt)))
             {
@@ -474,7 +476,7 @@ public partial class FreeParticles
 
         int cx = Mathf.FloorToInt(x), cy = Mathf.FloorToInt(y), cz = Mathf.FloorToInt(z);
 
-        if (cx < 0 || cz < 0 || cx >= w.sx || cz >= w.sz)
+        if (!w.ContainsXZ(cx,cz))
         {
             if (axis == 0) vx[k] = 0;
             if (axis == 2) vz[k] = 0;
@@ -537,15 +539,15 @@ public partial class FreeParticles
         if (!returnDebrisToWorld && (kind == MatKind.Solid || kind == MatKind.Powder))
         {
             if (pm[k] > 0) ops.AddDestroyed(w.ChunkOf(w.Idx(
-                Mathf.Clamp((int)px[k], 0, w.sx - 1), Mathf.Clamp((int)py[k], 0, w.sy - 1),
-                Mathf.Clamp((int)pz[k], 0, w.sz - 1))), pm[k]);
+                Mathf.Clamp((int)px[k], w.MinX, w.MaxX - 1), Mathf.Clamp((int)py[k], 0, w.sy - 1),
+                Mathf.Clamp((int)pz[k], w.MinZ, w.MaxZ - 1))), pm[k]);
             discardedDebris++;
             return;
         }
         if (removalPercent >= 100 || (removalPercent > 0 && UnityEngine.Random.Range(0, 100) < removalPercent))
         {
-            int cell = w.Idx(Mathf.Clamp((int)px[k], 0, w.sx - 1),
-                Mathf.Clamp((int)py[k], 0, w.sy - 1), Mathf.Clamp((int)pz[k], 0, w.sz - 1));
+            int cell = w.Idx(Mathf.Clamp((int)px[k], w.MinX, w.MaxX - 1),
+                Mathf.Clamp((int)py[k], 0, w.sy - 1), Mathf.Clamp((int)pz[k], w.MinZ, w.MaxZ - 1));
             if (pm[k] > 0) ops.AddDestroyed(w.ChunkOf(cell), pm[k]);
             landedCount++;
             return;
@@ -563,9 +565,9 @@ public partial class FreeParticles
             }
         }
 
-        int x = Mathf.Clamp(Mathf.FloorToInt(px[k]), 0, w.sx - 1);
+        int x = Mathf.Clamp(Mathf.FloorToInt(px[k]), w.MinX, w.MaxX - 1);
         int y = Mathf.Clamp(Mathf.FloorToInt(py[k]), 0, w.sy - 1);
-        int z = Mathf.Clamp(Mathf.FloorToInt(pz[k]), 0, w.sz - 1);
+        int z = Mathf.Clamp(Mathf.FloorToInt(pz[k]), w.MinZ, w.MaxZ - 1);
         bool solid = reg.kind[pmat[k]] == MatKind.Solid;
         int current = w.Idx(x, y, z);
         // Камень на дне вытесняет жидкость в свободную клетку над столбом.

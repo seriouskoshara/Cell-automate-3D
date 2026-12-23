@@ -55,7 +55,7 @@ internal sealed class GraphicsPanel
         GUI.DrawTexture(panel,Texture2D.blackTexture);
         GUILayout.BeginArea(panel,GUI.skin.box);
         GUILayout.BeginHorizontal();
-        GUILayout.Label("Графика    F4");
+        GUILayout.Label("Графика и мир    F4");
         if (GUILayout.Button("Закрыть",GUILayout.Width(90))) open=false;
         GUILayout.EndHorizontal();
         GUILayout.BeginHorizontal();
@@ -65,6 +65,35 @@ internal sealed class GraphicsPanel
         GUILayout.EndHorizontal();
         scroll=GUILayout.BeginScrollView(scroll);
         o.counters=GUILayout.Toggle(o.counters,"Показатели кадра    ·    F10 — замер");
+        GUILayout.Label("Камера · дистанция 0 включает зум колесом");
+        w.lockCameraDist=Slider("Дистанция, клеток",w.lockCameraDist,0,Mathf.Max(w.lockCameraDist,Mathf.Max(w.maxCameraDist,1)));
+        w.cameraPitch=Slider("Наклон, °",w.cameraPitch,15,90);
+        if (w.WindowSize>0)
+        {
+            GUILayout.Label($"Открытый мир · сторона {w.WindowSize*VoxelWorld.ChunkSize*w.voxelSize:0.#} м");
+            GUILayout.Label($"Радиус в колонках — окно {w.WindowSize/2}, обзор {w.ViewColumns}. В запасе {w.PreparedColumns} шт.");
+            if (w.ViewColumns+w.viewReserve+1>w.WindowSize/2)
+                GUILayout.Label("Увеличьте радиус окна в Inspector перед запуском.");
+            w.viewReserve=Mathf.RoundToInt(Slider("Запас за кадром, кол.",w.viewReserve,0,4));
+            w.windowMargin=Mathf.RoundToInt(Slider($"Задержка, кол. (сейчас {w.EffectiveMargin})",w.windowMargin,0,3));
+            w.prefetchColumns=Mathf.RoundToInt(Slider("Предзагрузка, кол.",w.prefetchColumns,0,WorldWindow.MaxPrefetch));
+            w.tileSide=Mathf.RoundToInt(Slider("Сторона квадрата, кол.",w.tileSide,1,WorldWindow.MaxSide));
+            w.tilesPerBatch=Mathf.RoundToInt(Slider("Квадратов за задачу",w.tilesPerBatch,1,WorldWindow.MaxBatch));
+            w.borderRing=Mathf.RoundToInt(Slider("Защитное кольцо, кол.",w.borderRing,1,w.WindowSize/2-1));
+            o.prebuildChunks=Mathf.RoundToInt(Slider("Подготовка, чанков/кадр",o.prebuildChunks,0,32));
+        }
+        GUILayout.Label("Жидкости");
+        w.skipDryLayers=GUILayout.Toggle(w.skipDryLayers,"Пропускать сухие слои и заполненные клетки");
+        w.fastDiffusion=GUILayout.Toggle(w.fastDiffusion,"Ускорять смешивание двух жидкостей");
+        w.adaptiveLiquid=GUILayout.Toggle(w.adaptiveLiquid,"Подбирать частоту по времени расчёта");
+        if (w.adaptiveLiquid)
+        {
+            w.liquidShare=Slider("Доля времени на воду",w.liquidShare,.05f,1f);
+            w.liquidRateMax=Slider("Максимум шагов/с",w.liquidRateMax,1,Mathf.Max(120,w.liquidRateMax));
+            w.liquidRateMin=Slider("Минимум шагов/с",w.liquidRateMin,1,Mathf.Max(1,w.liquidRateMax));
+            w.liquidSpeedComp=GUILayout.Toggle(w.liquidSpeedComp,"Компенсировать изменение частоты");
+        }
+        GUILayout.Label("Графика");
         o.renderScale=Slider("Масштаб рендера",o.renderScale,.5f,1.25f);
         o.frustumCulling=GUILayout.Toggle(o.frustumCulling,"Отсекать чанки вне камеры");
         o.rounded=GUILayout.Toggle(o.rounded,"Геометрическое скругление");

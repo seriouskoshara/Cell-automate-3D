@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 // Объёмы в единицах клетки, не доли от суммы. Нет ссылок: снимки потока
 // и частицы копируют состав по значению. ID 0 зарезервирован для воздуха.
@@ -18,6 +19,7 @@ public struct LiquidMix
     {
         get
         {
+            if (c == 0) return b != 0 && (vb > va || (vb == va && b < a)) ? b : a;
             byte id = a;
             float best = va;
             for (int k = 1; k < Count; k++)
@@ -34,6 +36,7 @@ public struct LiquidMix
 
     public float Weight(float[] dens)
     {
+        if (b != 0 && c == 0) return dens[a] * va + dens[b] * vb;
         float mass = 0;
         for (int k = 0; k < Count; k++) mass += dens[Id(k)] * Volume(k);
         return mass;
@@ -70,6 +73,44 @@ public struct LiquidMix
         if (vc <= 0) { c = d; vc = vd; d = 0; vd = 0; }
         if (vd <= 0) d = 0;
         return take;
+    }
+
+    // В потоке чаще всего встречаются две одинаковые пары, иногда в
+    // обратном порядке. Сохраняем порядок левой клетки, как в TryCombine.
+    internal static bool DiffusePair(in LiquidMix x, in LiquidMix y, float vx, float vy,
+                                     out LiquidMix left, out LiquidMix right, out bool changed)
+    {
+        left = right = default;
+        changed = false;
+        if (x.c != 0 || y.c != 0 || x.a == 0 || y.a == 0) return false;
+        byte first = x.a, second = x.b;
+        if (second == 0) second = y.a == first ? y.b : y.a;
+        if ((y.a != first && y.a != second) || (y.b != 0 && y.b != first && y.b != second))
+            return false;
+        float u = y.a == first ? y.va : y.b == first ? y.vb : 0f;
+        float v = y.a == first ? y.vb : y.va;
+        float tx = x.va + x.vb, ty = y.va + y.vb;
+        if (Math.Abs(x.va / tx - u / ty) <= 0.0001f &&
+            Math.Abs(x.vb / tx - v / ty) <= 0.0001f) return true;
+
+        // Как и в общем расчёте, складываем доли в double.
+        // Правой клетке достаётся остаток после округления.
+        double total = (double)vx + vy;
+        double sumA = (double)x.va + u, sumB = (double)x.vb + v;
+        float a1 = (float)(0.5 * (x.va + sumA * vx / total));
+        float b1 = (float)(0.5 * (x.vb + sumB * vx / total));
+        left = Pair(first,a1,second,b1);
+        right = Pair(first,(float)(sumA-a1),second,(float)(sumB-b1));
+        changed = true;
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static LiquidMix Pair(byte first, float u, byte second, float v)
+    {
+        if (u <= 0) return Pure(second,v);
+        if (v <= 0) return Pure(first,u);
+        return new LiquidMix { a=first, b=second, va=u, vb=v };
     }
 
     public bool CanCombine(LiquidMix other)

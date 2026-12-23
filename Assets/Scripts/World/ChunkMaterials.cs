@@ -17,6 +17,7 @@ public sealed class ChunkMaterials
     readonly int[] types = new int[256];
     readonly int[] partners = new int[256 * Words];
     bool ready;
+    int liquidMask;
     internal bool filterContacts = true;
 
     internal ChunkMaterials(int count)
@@ -49,15 +50,17 @@ public sealed class ChunkMaterials
     {
         bool changed = !ready;
         int n = reg.n;
+        liquidMask = 0;
         for (int m = 1; m < n; m++)
         {
+            if (reg.kind[m]==MatKind.Liquid) liquidMask |= 1 << m;
             ChunkFlags value = Kind(reg.kind[m]);
             if (reg.lifeCh[m] > 0) value |= ChunkFlags.Lifetime;
+            Array.Clear(partners, m * Words, Words);
             if (reg.hasRule[m])
             {
                 value |= ChunkFlags.Reactive;
                 if (reg.tickRules[m] != null) value |= ChunkFlags.TickRule;
-                Array.Clear(partners, m * Words, Words);
                 for (int other = 0; other < n; other++)
                 {
                     if (reg.contacts[m * n + other] == null) continue;
@@ -105,6 +108,13 @@ public sealed class ChunkMaterials
         flags[ch] |= types[m];
     }
 
+    // Как и Collect, вызывается только владельцем чанка до обхода.
+    internal void CollectMix(int ch, LiquidMix mix)
+    {
+        for (int k = 0; k < mix.Count; k++) Collect(ch, mix.Id(k));
+        flags[ch] |= (int)ChunkFlags.MixedLiquid;
+    }
+
     static void Include(ref int word, int bits)
     {
         int old = Volatile.Read(ref word);
@@ -129,6 +139,21 @@ public sealed class ChunkMaterials
         for (int k = 0; k < mix.Count; k++) Add(i, mix.Id(k));
         if (mix.Count > 1)
             Include(ref flags[i >> VoxelWorld.ChunkShift], (int)ChunkFlags.MixedLiquid);
+    }
+
+    // Для небольшой библиотеки все возможные партнёры помещаются в одно
+    // слово. Если среди них есть жидкость, учитываем и скрытые примеси соседа.
+    internal int ContactMask(VoxelWorld w, int cell, byte m, int n)
+    {
+        if (!filterContacts || !ready || n > 32) return -1;
+        int mask = partners[m * Words];
+        if (w.IsMixed(cell))
+        {
+            var mix = w.Mixture(cell);
+            for (int k=0; k<mix.Count; k++) mask |= partners[mix.Id(k)*Words];
+        }
+        if ((mask & liquidMask) != 0) mask |= liquidMask;
+        return mask;
     }
 
     internal bool CanContact(VoxelWorld w, int cell, byte m, int n)

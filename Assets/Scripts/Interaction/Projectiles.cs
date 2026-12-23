@@ -246,7 +246,7 @@ public class Projectiles
             BodyManager.ShootCloth(w, p.pos, step, p.vel.magnitude);
             p.pos += step;
             var c = Vector3Int.FloorToInt(p.pos);
-            if (c.x < 0 || c.z < 0 || c.y < 0 || c.x >= w.sx || c.z >= w.sz) return true;
+            if (!w.ContainsXZ(c.x,c.z) || c.y < 0) return true;
             if (c.y < w.sy && (!Passable(w.g[w.Idx(c.x,c.y,c.z)], p.effect) || BodyManager.IsBodyCell(c.x,c.y,c.z)))
             {
                 Finish(p,GunCard.Contact);

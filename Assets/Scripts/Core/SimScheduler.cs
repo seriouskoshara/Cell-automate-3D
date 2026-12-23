@@ -41,6 +41,21 @@ public class SimScheduler
     {
         System.Array.Clear(colFrozen, 0, colFrozen.Length);
         anyFrozen = false;
+        if (w.Windowed)
+        {
+            // За краем окна нет данных. За настоящим краем карты нет соседа.
+            int left = w.MinX >> VoxelWorld.ChunkBits, front = w.MinZ >> VoxelWorld.ChunkBits;
+            int right = left + w.ncx, back = front + w.ncz;
+            for (int i = 0; i < layer; i++)
+            {
+                w.ChunkCoords(i, out int x, out _, out int z);
+                colFrozen[i] = (left > 0 && x < left + ring) || (front > 0 && z < front + ring) ||
+                    (right < VoxelWorld.MapColumns && x >= right - ring) ||
+                    (back < VoxelWorld.MapColumns && z >= back - ring);
+                anyFrozen |= colFrozen[i];
+            }
+            return;
+        }
         for (int cz = 0; cz < w.ncz; cz++)
             for (int cx = 0; cx < w.ncx; cx++)
             {
@@ -69,9 +84,10 @@ public class SimScheduler
         {
             RebuildFrozen(ring);
             lastVersion = w.loadVersion;
+            int previousRing = lastRing;
             lastRing = ring;
             // Заморозка или разморозка колонок: проснуться всем, лишнее снова уснёт
-            w.WakeAll();
+            if (!w.Windowed || ring != previousRing) w.WakeAll();
         }
 
         int pcx = fx >> VoxelWorld.ChunkBits;
@@ -146,9 +162,9 @@ public class SimScheduler
         int bx = cx << VoxelWorld.ChunkBits;
         int by = cy << VoxelWorld.ChunkBits;
         int bz = cz << VoxelWorld.ChunkBits;
-        int ex = Mathf.Min(VoxelWorld.ChunkSize, w.sx - bx);
+        int ex = Mathf.Min(VoxelWorld.ChunkSize, w.MaxX - bx);
         int ey = Mathf.Min(VoxelWorld.ChunkSize, w.sy - by);
-        int ez = Mathf.Min(VoxelWorld.ChunkSize, w.sz - bz);
+        int ez = Mathf.Min(VoxelWorld.ChunkSize, w.MaxZ - bz);
         int baseI = chunk << VoxelWorld.ChunkShift;
 
         for (int ly = 0; ly < ey; ly++)

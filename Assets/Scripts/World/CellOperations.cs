@@ -3,6 +3,24 @@ using System.Collections.Generic;
 
 public class CellOperations
 {
+    // Только между тиками, когда ApplyFlow и ApplyPending завершены.
+    internal void RecycleChunk(int ch)
+    {
+        faceAmt[ch] = null;
+        faceList[ch] = null;
+        pendingMix[ch] = null;
+        claimList[ch] = null;
+        liquidBeyondFace[ch] = null;
+        faceCnt[ch] = claimCnt[ch] = walkCount[ch] = 0;
+        liqFace[ch] = 0;
+        flowAcc[ch] = 0;
+        flowCellsReady[ch] = chunkLiquid[ch] = false;
+        flowMaterial[ch] = 0;
+        liquidLayers[ch] = 0;
+        Array.Clear(flowOut, ch * 6, 6);
+        Array.Clear(claim, w.ChunkBase(ch), VoxelWorld.ChunkVolume);
+    }
+
     // Масса потока в чанке, при которой чанк получает событие (будится и помечается грязным для рендера)
     const float EventEps = 0.002f;
 
@@ -43,6 +61,10 @@ public class CellOperations
     internal readonly bool[] inertSolid = new bool[256];
     internal readonly bool[] flowCellsReady;
     internal bool useFlowMask = true;
+    internal bool fastDiffusion = true;
+    internal bool skipDryLayers = true;
+    internal readonly ushort[] liquidLayers;
+    internal bool normalizedFlow;
     // Состав чанка на шаге потока: 0 — нет, 1..254 — один ID, 255 — несколько.
     internal readonly byte[] flowMaterial;
 
@@ -65,8 +87,8 @@ public class CellOperations
 
     // Буферы граней: масса, перетекающая из клетки на грани чанка в клетку соседнего чанка.
     // Индекс слота: (чанк * 6 + грань) * FS + k. Пишет только чанк-источник
-    readonly float[] faceAmt;
-    readonly int[] faceList;
+    readonly float[][] faceAmt;
+    readonly ushort[][] faceList;
     readonly int[] faceCnt;
 
     // Счётчики массы по чанкам: запись идёт в чанк-источник (обрабатывающий клетку), чтение суммирует по всем чанкам.
@@ -133,6 +155,7 @@ public class CellOperations
         walkCandidates = new ushort[cc * SparseLimit];
         walkCount = new int[cc];
         flowCellsReady = new bool[cc];
+        liquidLayers = new ushort[cc];
         flowMaterial = new byte[cc];
         flowAcc = new float[cc];
         liqFace = new uint[cc];
@@ -143,8 +166,8 @@ public class CellOperations
         pendingMix = new LiquidMix[cc][];
         claimList = new int[cc][];
         claimCnt = new int[cc];
-        faceAmt = new float[cc * 6 * FS];
-        faceList = new int[cc * 6 * FS];
+        faceAmt = new float[cc][];
+        faceList = new ushort[cc][];
         faceCnt = new int[cc];
         cRemovedMass = new float[cc];
         cRemovedCells = new int[cc];
@@ -354,13 +377,15 @@ public class CellOperations
     public void TransferOut(int i, int ci, int face, int k, int j, float f)
     {
         int fo = ci * 6 + face;
-        int idx = fo * FS + k;
-        if (faceAmt[idx] == 0f)
+        // Один писатель на чанк. Сухие чанки не резервируют шесть граней.
+        int idx = face * FS + k;
+        var amounts = faceAmt[ci] ??= new float[6 * FS];
+        if (amounts[idx] == 0f)
         {
-            faceList[ci * 6 * FS + faceCnt[ci]] = face * FS + k;
-            faceCnt[ci]++;
+            var list = faceList[ci] ??= new ushort[6 * FS];
+            list[faceCnt[ci]++] = (ushort)idx;
         }
-        faceAmt[idx] += f;
+        amounts[idx] += f;
 
         MarkLiquid(ci, j >> VoxelWorld.ChunkShift);
 
@@ -408,15 +433,14 @@ public class CellOperations
         {
             int fc = faceCnt[a];
             if (fc == 0) continue;
-            int lb = a * 6 * FS;
+            var amounts = faceAmt[a];
             for (int t = 0; t < fc; t++)
             {
-                int code = faceList[lb + t];
+                int code = faceList[a][t];
                 int face = code >> (2 * CB);
                 int k = code & (FS - 1);
-                int idx = (a * 6 + face) * FS + k;
-                float amt = faceAmt[idx];
-                faceAmt[idx] = 0f;
+                float amt = amounts[code];
+                amounts[code] = 0f;
 
                 int b = w.Neighbor(a, face);
                 int j, src;
@@ -586,7 +610,7 @@ public class CellOperations
         if (mi) w.SetMixture(j, left);
         if (mj) w.SetMixture(i, right);
         byte st = w.state[i]; w.state[i] = w.state[j]; w.state[j] = st;
-        w.moved[i] = true; w.moved[j] = true;
+        w.SetMoved(i); w.SetMoved(j);
         int ci = i >> VoxelWorld.ChunkShift;
         int cj = j >> VoxelWorld.ChunkShift;
         if (ci != cj)
@@ -732,8 +756,8 @@ public class CellOperations
         w.mass[j] = sm;
         w.g[i] = 0;
         w.mass[i] = 0f;
-        w.moved[i] = true;
-        w.moved[j] = true;
+        w.SetMoved(i);
+        w.SetMoved(j);
         w.MarkDirty(i);
         w.MarkDirtyFrom(ci, j);
 

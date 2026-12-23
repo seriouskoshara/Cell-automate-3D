@@ -375,7 +375,7 @@ public class SimulationManager
                         byte id = mix.Id(p);
                         if (reg.lifeCh[id] > 0 && ctx.Chance(reg.lifeCh[id]) && ctx.ops.DecayPart(i, id, reg.decay[id]))
                         {
-                            moved[i] = true;
+                            w.SetMoved(i);
                             break;
                         }
                     }
@@ -384,7 +384,7 @@ public class SimulationManager
                 else if (reg.lifeCh[m] > 0f && ctx.Chance(reg.lifeCh[m]))
                 {
                     ctx.ops.Transform(i, reg.decay[m]);
-                    moved[i] = true;
+                    w.SetMoved(i);
                     continue;
                 }
                 switch (reg.kind[m])
@@ -398,7 +398,7 @@ public class SimulationManager
                         if (ceilingVent && y == w.sy - 1)
                         {
                             ctx.ops.Clear(i);
-                            moved[i] = true;
+                            w.SetMoved(i);
                             break;
                         }
                         if (!currents || !w.current.Carry(ctx, x, y, z, i, m, tick)) wk.gas.Step(x, y, z, i, m);
@@ -419,7 +419,8 @@ public class SimulationManager
         // Вне фазы симуляции флаги соседей пишутся сразу
         w.deferEvents = false;
 
-        w.ClearMoved();
+        w.SimulationTicks++;
+        w.BeginMoves();
         Array.Clear(w.chunkEvent, 0, w.chunkEvent.Length);
         tick++;
 

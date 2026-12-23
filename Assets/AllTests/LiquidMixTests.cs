@@ -68,11 +68,51 @@ public static class LiquidMixTests
         }
     }
 
+    public static void MassPages()
+    {
+        var w = new VoxelWorld(32,16,16);
+        int start = w.ChunkBase(1);
+        w.mass[start] = 0;
+        w.CopyMassToBuffer();
+        Require(w.mass[start] == 0 && w.mass.Page(1) == null && w.newMass.Page(1) == null,
+            "Сухой чанк занял страницу массы");
+        System.Threading.Tasks.Parallel.For(0, 64, k => w.mass[start+k] = k+1);
+        w.CopyMassToBuffer();
+        for (int k = 0; k < 64; k++)
+            Require(w.newMass[start+k] == k+1, "Потеря первой записи");
+        w.newMass[start] = .25f;
+        Require(w.mass[start] == 1, "Страницы потока и снимка совпадают");
+        w.mass.Restore(1, new float[VoxelWorld.ChunkVolume], 0);
+        w.CopyMassToBuffer();
+        Require(w.mass.Page(1) == null && w.newMass.Page(1) == null, "Осталась масса старой колонки");
+
+        int i = w.Idx(15, 2, 2);
+        var mix = LiquidMix.Pure(Water, .75f);
+        mix.Add(Oil, .25f);
+        w.SetMixture(i, mix);
+        Array.Clear(w.chunkDirty,0,2);
+        Array.Clear(w.lightDirty,0,2);
+        w.chunkSleep[1] = true;
+        w.deferEvents = true;
+        var changed = LiquidMix.Pure(Water, .625f);
+        changed.Add(Oil, .375f);
+        w.UpdatePair(i, changed);
+        Require(w.mixDirty[0] && !w.chunkDirty[0] && !w.lightDirty[0] && w.chunkSleep[1],
+            "Изменение долей вызвало пересборку");
+        w.ApplyPendingFlags();
+        Require(!w.chunkSleep[1] && !w.chunkDirty[1], "Пробуждение через шов");
+        w.UpdatePair(i, changed.Scaled(.5f));
+        w.ApplyPendingFlags();
+        Require(w.chunkDirty[0] && w.chunkDirty[1], "Пропущено изменение высоты");
+        w.Clear();
+        Require(w.mass.Page(0) == null && w.newMass.Page(0) == null, "Масса после очистки");
+    }
+
     internal static void FlowMaskEquivalence()
     {
         var a = World(35, 18, 19);
         var b = World(35, 18, 19);
-        a.ops.useFlowMask = false;
+        a.ops.useFlowMask = a.ops.fastDiffusion = a.ops.skipDryLayers = false;
         foreach (var c in new[] { a, b })
         {
             c.minMass = .03f;
@@ -119,7 +159,8 @@ public static class LiquidMixTests
         {
             var a = World(49, 20, 33);
             var b = World(49, 20, 33);
-            a.ops.useWalkMask = false;
+            a.ops.useWalkMask = a.ops.skipDryLayers = a.ops.fastDiffusion = false;
+            a.w.materials.filterContacts = false;
             foreach (var c in new[] { a, b })
             {
                 var w = c.w;
@@ -127,6 +168,20 @@ public static class LiquidMixTests
                 for (int k = 0; k < 1100; k++)
                     c.ops.Create(w.Idx(random.Next(w.sx), random.Next(w.sy), random.Next(w.sz)),
                         k % 3 == 0 ? Sand : k % 2 == 0 ? Water : Oil, .7f);
+                // Полный объём на стыках чанков, пары в разном порядке и третий компонент.
+                for (int y = 12; y <= 18; y++)
+                for (int z = 10; z <= 21; z++)
+                for (int x = 10; x <= 21; x++)
+                {
+                    int i = w.Idx(x,y,z);
+                    c.ops.Create(i, Water, 1f);
+                    if (y != 18) continue;
+                    bool reverse = (x & 1) == 0;
+                    var mix = LiquidMix.Pure(reverse ? Oil : Water, .75f);
+                    mix.Add(reverse ? Water : Oil, .25f);
+                    if (x == 16 && z == 16) mix.Add(3, .125f);
+                    w.SetMixture(i, mix);
+                }
                 c.ops.Create(w.Idx(15, 16, 15), Sand);
                 c.ops.Create(w.Idx(15, 15, 15), Water, .3f);
                 for (int i = 0; i <= CellOperations.SparseLimit; i++)

@@ -108,7 +108,7 @@ public static class LiquidStateTests
         Check(c.ops.EvictLiquid(src, -1, 0, body) && w.g[src] == 0 && w.mass[outlet] == 1f,
             "Вода не поднялась до свободного выхода");
         float total = 0;
-        foreach (float v in w.mass) total += v;
+        for (int i=0;i<w.mass.Length;i++) total += w.mass[i];
         Check(total == 27f, "Потеря массы при вытеснении");
     }
 

@@ -7,6 +7,67 @@ using UnityEngine;
 // Метрики считаются по колонкам: высота колонки h(x, z) = сумма масс воды по y.
 public static class WaterSurfaceTests
 {
+#if UNITY_EDITOR
+    // SurfaceCheck запускает эту проверку с настоящим графическим устройством.
+    public static void CheckRendering(MaterialLibrary library, MaterialRegistry reg)
+    {
+        const int side = 96, depth = 16;
+        var w = new VoxelWorld(side,32,side);
+        w.SetWindow(29,31);
+        var ops = new CellOperations(w);
+        ops.SetKinds(reg.kind);
+        int Cell(int x,int y,int z) => w.Idx(w.MinX+x,y,w.MinZ+z);
+        for (int z=0;z<side;z++)
+        for (int x=0;x<side;x++)
+        {
+            ops.Create(Cell(x,0,z),1);
+            for (int y=1;y<=depth;y++) ops.Create(Cell(x,y,z),6);
+        }
+        var renderer = new VoxelRenderer(w,reg) { cullChunks=false, shadows=false };
+        var light = new GridLighting(w);
+        try
+        {
+            renderer.Refresh(library);
+            renderer.Render();
+            int shell = 2*side*side + (depth-1)*4*(side-1);
+            if (renderer.drawn != shell)
+                throw new InvalidOperationException($"Оболочка водоёма: {renderer.drawn} вместо {shell}");
+
+            var options = new RenderOptions { cellLight=true };
+            uint[] Read(float time)
+            {
+                if (!light.Update(options,.25f,1,time) || light.dispatches == 0)
+                    throw new InvalidOperationException("Освещение воды не обновилось");
+                var texture = Shader.GetGlobalTexture("_WorldIrradiance");
+                var read = UnityEngine.Rendering.AsyncGPUReadback.Request(texture,0);
+                read.WaitForCompletion();
+                if (read.hasError) throw new InvalidOperationException("Ошибка чтения света воды");
+                int length = read.GetData<uint>().Length;
+                var data = new uint[read.layerCount*length];
+                for (int i=0;i<read.layerCount;i++)
+                    Unity.Collections.NativeArray<uint>.Copy(read.GetData<uint>(i),0,data,i*length,length);
+                return data;
+            }
+
+            light.Refresh(library);
+            foreach (int steps in new[] { 6, 7 })
+            {
+                options.lightSteps = steps;
+                Read(steps);
+                int cell = Cell(47,depth,15);
+                if (steps == 6) ops.Clear(cell);
+                else ops.Create(cell,6);
+                var local = Read(steps+.5f);
+                light.Refresh(library);
+                if (!local.AsSpan().SequenceEqual(Read(steps+.75f)))
+                    throw new InvalidOperationException($"Локальный свет воды отличается, шагов {steps}");
+            }
+        }
+        finally { light.Dispose(); renderer.Dispose(); }
+        Debug.Log("WATER RENDER PASS");
+    }
+#endif
+
     const int SX = 24, SY = 10, SZ = 24;
     const int TicksSettle = 900;
     const int TicksFilm = 600;

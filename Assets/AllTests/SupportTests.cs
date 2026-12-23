@@ -91,7 +91,7 @@ public partial class BodyManager
             probe.w = e.w;
             probe.isSol = new bool[256];
             probe.isSol[fix.idStone] = true;
-            probe.supVis = new int[e.w.Length];
+            probe.supVis = new CellPages<int>(e.w.chunkCount);
             int Detached(int x, int y, int z)
             {
                 probe.supBase += probe.supRes.Count + 1;

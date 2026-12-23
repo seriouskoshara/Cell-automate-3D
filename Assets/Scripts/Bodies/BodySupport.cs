@@ -5,7 +5,7 @@ using UnityEngine;
 // Опоры: после разрушения твёрдое, потерявшее связь с якорем, отделяется телом или рассыпается частицами.
 // Якорь: твёрдая клетка слоя y = 0, неразрушаемые материалы и материалы из списка anchorMaterials.
 // Запуск проверки: явный запрос CheckSupport (взрыв, кисть) и события SupportEvents.Lost (потеря твёрдой клетки).
-// Часть класса BodyManager. Размеры мира по каждой оси должны быть меньше 1024.
+// Локальные индексы очереди должны быть разобраны до переиспользования слотов.
 public partial class BodyManager
 {
     [Header("Опоры")]
@@ -51,7 +51,8 @@ public partial class BodyManager
     readonly List<int> supComp = new List<int>();
     readonly List<int> evtCells = new List<int>();
 
-    int[] supVis;
+    // Посещения нужны только чанкам, в которые действительно зашёл поиск.
+    CellPages<int> supVis;
     int supCounter;
     int supBase;
     readonly bool[] anchorMat = new bool[256];
@@ -145,7 +146,16 @@ public partial class BodyManager
             for (int d = 0; d < 6; d++)
             {
                 int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-                if (!w.In(nx, ny, nz)) continue;
+                if (!w.In(nx, ny, nz))
+                {
+                    if (w.Windowed && (uint)nx < VoxelWorld.MapSide && (uint)nz < VoxelWorld.MapSide && (uint)ny < w.sy)
+                    {
+                        postponed.Add(VoxelWorld.WorldKey(x,y,z));
+                        supported = true;
+                        break;
+                    }
+                    continue;
+                }
                 int j = w.Idx(nx, ny, nz);
 
                 // Выгруженный чанк считаем опорой
@@ -179,6 +189,7 @@ public partial class BodyManager
     void ProcessSupport()
     {
         RunCrumble();
+        if (supportEnabled && w.Windowed) ResumeSupport();
         SupportEvents.Enabled = supportEnabled && supportFromEvents;
 
         if (!supportEnabled)
@@ -195,9 +206,9 @@ public partial class BodyManager
         if (supReqs.Count == 0 && evtCells.Count == 0) return;
 
         BuildAnchors();
-        if (supVis == null || supVis.Length != w.Length)
+        if (supVis == null || supVis.Length != w.Length || supCounter > int.MaxValue - w.Length - 1)
         {
-            supVis = new int[w.Length];
+            supVis = new CellPages<int>(w.chunkCount);
             supCounter = 0;
         }
         supBase = supCounter + 1;

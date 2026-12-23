@@ -517,6 +517,15 @@ MonoBehaviour:
   voxelSize: 0.25
   seed: 0
   randomSeed: 1
+  openWorld: 1
+  keepTerrain: 0
+  distantLifetimes: 1
+  windowRadius: 13
+  viewReserve: 1
+  windowMargin: 1
+  prefetchColumns: 1
+  tileSide: 2
+  tilesPerBatch: 8
   gen:
     genHeight: 128
     baseHeight: 30
@@ -541,19 +550,21 @@ MonoBehaviour:
   simSleep: 1
   sleepAfter: 20
   simRadiusAuto: 1
-  autoRadiusScale: 4
+  autoRadiusScale: 0.55
   minFullRadius: 4
-  maxFullRadius: 8
+  maxFullRadius: 6
   cameraHeightMode: 0
   cameraPitch: 61.6
   cameraSmoothTime: 0.4
   cameraBaseLevel: 60
   maxCameraDist: 120
-  lockCameraDist: 43.3
+  lockCameraDist: 90
   streamColumns: 1
   streamLoadRadius: 1
   borderRing: 1
   unloadMargin: 2
+  skipDryLayers: 1
+  fastDiffusion: 1
   adaptiveLiquid: 1
   liquidRateMax: 60
   liquidRateMin: 5
@@ -605,6 +616,7 @@ MonoBehaviour:
   edgeShade: 0.13
   graphics:
     cellLight: 1
+    maxLightCells: 37748736
     lightSteps: 7
     updatesPerSecond: 10
     caveBrightness: 0.13
@@ -613,6 +625,7 @@ MonoBehaviour:
     radius: 0.075
     roundDistance: 24
     frustumCulling: 1
+    prebuildChunks: 8
     cracks: 0.9
     scorch: 0.65
     dustLimit: 128

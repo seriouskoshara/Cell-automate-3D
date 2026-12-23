@@ -247,12 +247,14 @@ public static class SurfaceCheck
             throw new System.Exception("Stale emitter");
         foreach (string name in new[] { "VoxelLiquid" })
             if (ShaderUtil.ShaderHasError(Resources.Load<Shader>(name))) throw new System.Exception(name);
+        TerrainSurfaceTests.CheckShot(lib,registry,cam);
         cam.targetTexture.Release();
         Object.Destroy(cam.gameObject);
         Object.Destroy(light.gameObject);
         particles.Dispose();
         player.Dispose();
         renderer.Dispose();
+        WaterSurfaceTests.CheckRendering(lib,registry);
         Debug.Log("SURFACE PASS");
     }
 }

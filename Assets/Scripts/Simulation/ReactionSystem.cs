@@ -53,14 +53,33 @@ internal sealed class ReactionSystem
         w = c.w; reg = c.reg; ops = c.ops;
     }
 
+    static bool Interior(int i)
+    {
+        const int bits = VoxelWorld.ChunkBits, mask = VoxelWorld.ChunkMask;
+        int x = i & mask, z = (i >> bits) & mask, y = (i >> (2*bits)) & mask;
+        return x > 0 && x < mask && z > 0 && z < mask && y > 0 && y < mask;
+    }
+
     internal bool Apply(int x, int y, int z, int i, byte m, int tick)
     {
         int owner = i >> VoxelWorld.ChunkShift;
-        events.visited[i] = true;
-        // Для смеси проверяем все компоненты исходным алгоритмом.
-        // visited обязателен даже при пропуске контактов.
-        bool contact = w.IsMixed(i) || w.materials.CanContact(w, i, m, reg.n);
-        if (!contact && reg.tickRules[m] == null) return false;
+        events.Visit(i);
+        // Даже при пропуске контактов посещение выше обязательно.
+        int mask = w.materials.ContactMask(w,i,m,reg.n);
+        bool mixed = w.IsMixed(i);
+        bool contact = mask != 0 && (mixed || w.materials.CanContact(w,i,m,reg.n));
+        // Внутри чанка шесть адресов известны без пересчёта координат.
+        // Shuffle6 использует хеш клетки и не сдвигает генератор воркера.
+        if (contact && mask != -1 && Interior(i))
+        {
+            const int zStep = VoxelWorld.ChunkSize, yStep = zStep*zStep;
+            var g = w.g;
+            int adjacent = (1 << g[i-1]) | (1 << g[i+1]) |
+                           (1 << g[i-zStep]) | (1 << g[i+zStep]) |
+                           (1 << g[i-yStep]) | (1 << g[i+yStep]);
+            contact = (mask & adjacent) != 0;
+        }
+        if (!contact && !mixed && reg.tickRules[m] == null) return false;
         Span<int> order = stackalloc int[6];
         if (contact) Shuffle6(Hash(Context.rnd.WorldSeed, tick, i, 0), order);
         bool done = false;
@@ -72,7 +91,8 @@ internal sealed class ReactionSystem
             int nx = x + Dirs.NX[d], ny = y + Dirs.NY[d], nz = z + Dirs.NZ[d];
             if (!w.In(nx, ny, nz)) continue;
             int j = w.Idx(nx, ny, nz);
-            if (w.moved[j] || events.visited[j] || !w.chunkLoaded[j >> VoxelWorld.ChunkShift]) continue;
+            if ((mask & (1 << w.g[j])) == 0 || w.moved[j] || events.visited[j] ||
+                !w.chunkLoaded[j >> VoxelWorld.ChunkShift]) continue;
             var there = new ReactionMaterials(w, ops, j, w.g[j]);
             for (int a = 0; a < here.Count && !w.moved[j]; a++)
             {
@@ -183,7 +203,7 @@ internal sealed class ReactionSystem
 
     void Mark(int t, int owner)
     {
-        w.moved[t] = true;
+        w.SetMoved(t);
         if ((t >> VoxelWorld.ChunkShift) == owner) w.TouchAwake(t);
         else w.MarkDirtyFrom(owner, t);
     }
@@ -229,7 +249,7 @@ internal sealed class ReactionSystem
     {
         w.SetMixture(t, mix);
         w.MarkDirtyFrom(owner, t);
-        w.moved[t] = true;
+        w.SetMoved(t);
     }
 
     bool Relocate(RuleEnv e, int t, LiquidMix rest, int source)
@@ -247,7 +267,7 @@ internal sealed class ReactionSystem
                 SetSelected(e, j, new Part(before == 0 ? rest.Dominant : before, volume));
             if (e.row.src.target == ResultTarget.Area && j != e.x && j != e.y)
                 events.ProtectDeposit(j);
-            w.moved[j] = true;
+            w.SetMoved(j);
             return true;
         }
         return false;
@@ -265,7 +285,7 @@ internal sealed class ReactionSystem
             if (rest.Count == 0)
             {
                 ops.Clear(t, e.owner);
-                w.moved[t] = true;
+                w.SetMoved(t);
             }
             else
             {
@@ -340,7 +360,7 @@ internal sealed class ReactionSystem
                 w.mass[source] -= amount;
                 if (w.mass[source] <= 0 && ops.IsLiquid(w.g[source])) ops.Clear(source, e.owner);
                 else w.MarkDirtyFrom(e.owner, source);
-                w.moved[source] = true;
+                w.SetMoved(source);
             }
         }
         if (r.mass == MassMode.Create || r.mass == MassMode.Destroy)
@@ -359,7 +379,7 @@ internal sealed class ReactionSystem
             SetSelected(e, t, default);
         }
         if (reg.stateKind[mat] != StateKind.None) w.state[t] = State(e, t, old);
-        w.moved[t] = true;
+        w.SetMoved(t);
         return true;
     }
 

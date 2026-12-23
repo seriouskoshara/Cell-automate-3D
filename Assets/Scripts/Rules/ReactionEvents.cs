@@ -82,13 +82,22 @@ namespace CellRules
         readonly HashSet<int> occupied = new HashSet<int>();
         internal FreeParticles Particles;
         // Отдельно от moved: у пары мог сработать только Spawn или отложенный взрыв.
-        internal readonly bool[] visited;
+        // В отличие от переноса, посещение записывается только владельцем чанка.
+        internal readonly CellPages<bool> visited;
+        readonly bool[] touched;
+
+        internal void Visit(int cell)
+        {
+            touched[cell >> VoxelWorld.ChunkShift] = true;
+            visited[cell] = true;
+        }
 
         internal ReactionEvents(SimContext context)
         {
             c = context; w = context.w;
             queues = new List<Request>[w.chunkCount];
-            visited = new bool[w.Length];
+            visited = new CellPages<bool>(w.chunkCount);
+            touched = new bool[w.chunkCount];
         }
 
         internal bool Enqueue(RuleEnv e, AreaAction action)
@@ -139,7 +148,7 @@ namespace CellRules
                     if (!ApplyBlast(hit)) continue;
                     if (destroyed != 0 && w.g[i] == 0 && (c.reg.kind[destroyed] == MatKind.Solid ||
                         c.reg.kind[destroyed] == MatKind.Powder)) Particles?.RecordBreak(i);
-                    w.moved[i] = true;
+                    w.SetMoved(i);
                 }
                 else
                 {
@@ -152,7 +161,12 @@ namespace CellRules
             }
             plan.Clear();
             occupied.Clear();
-            Array.Clear(visited, 0, visited.Length);
+            for (int ch=0; ch<touched.Length; ch++)
+            {
+                if (!touched[ch]) continue;
+                Array.Clear(visited.Page(ch),0,VoxelWorld.ChunkVolume);
+                touched[ch]=false;
+            }
         }
 
         bool ApplyBlast(Hit hit)

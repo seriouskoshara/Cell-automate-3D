@@ -20,6 +20,45 @@ public class WorldController : MonoBehaviour
     public bool randomSeed = false;
 
 
+    [Header("Открытый мир")]
+    [Tooltip("Карта 8192 × 8192, высота 256. Выключите для фиксированного стенда.")]
+    public bool openWorld;
+    [Tooltip("Продолжать изменения клеток при том же фиксированном seed и профиле генерации. Тела и ткань живут в пределах забега.")]
+    public bool keepTerrain;
+    [Tooltip("При возвращении учитывать прошедшие тики для времени жизни газов и эффектов. Выключите для полной заморозки.")]
+    public bool distantLifetimes = true;
+    [InspectorName("Радиус окна (колонки)"), Range(0,20)]
+    [Tooltip("При запуске. Сторона квадрата равна двум радиусам. 0 — взять размеры Grid X/Z. Одна колонка = 16 клеток.")]
+    public int windowRadius;
+    [InspectorName("Запас за кадром (колонки)"), Range(0,4)]
+    [Tooltip("Уменьшает задержку сдвига, когда дальний угол обзора приближается к краю окна.")]
+    public int viewReserve = 1;
+    [InspectorName("Задержка сдвига (колонки)"), Range(0,3)]
+    public int windowMargin = 1;
+    [InspectorName("Предзагрузка (колонки)"), Range(0,WorldWindow.MaxPrefetch)]
+    [Tooltip("Дополнительная ширина за окном со всех сторон с округлением до целых квадратов. 0 — по запросу.")]
+    public int prefetchColumns = 1;
+    [InspectorName("Сторона квадрата (колонки)"), Range(1,WorldWindow.MaxSide)]
+    public int tileSide = 2;
+    [InspectorName("Квадратов за задачу"), Range(1,WorldWindow.MaxBatch)]
+    public int tilesPerBatch = 8;
+    [InspectorName("Защитное кольцо (колонки)"), Min(1)]
+    [Tooltip("Заморозить симуляцию у неизвестной границы. Действует также в фиксированном мире.")]
+    public int borderRing = 1;
+    internal int WindowSize => window == null ? 0 : Mathf.Min(w.ncx,w.ncz);
+    internal int ViewColumns { get; private set; }
+    internal int EffectiveMargin { get; private set; }
+    internal int PreparedColumns => window?.Prepared ?? 0;
+    WorldWindow window;
+    string sessionFolder;
+    bool persistentWindow, useWindow;
+    Exception reportedWindowError;
+#if UNITY_EDITOR || WINDOW_BENCHMARK
+    internal VoxelWorld Grid => w;
+    internal CellOperations TestOperations => ops;
+    internal WorldWindow Window => window;
+#endif
+
     [Header("Generation")]
     public GenSettings gen = new GenSettings();
 
@@ -61,17 +100,22 @@ public class WorldController : MonoBehaviour
     public float lockCameraDist = 0f;
 
 
-    [Header("Column streaming (unload far columns)")]
+    [Header("Выгрузка колонок — только фиксированный мир")]
     public bool streamColumns = false;
-    [Tooltip("Радиус загрузки в колонках (колонка = 32 клетки по X и Z)")]
+    [Tooltip("Радиус загрузки в колонках (колонка = 16 клеток по X и Z)")]
     public int streamLoadRadius = 6;
-    [Tooltip("X: буферное кольцо в чанках вокруг выгруженных колонок (замороженные, минимум 1)")]
-    public int borderRing = 1;
-    [Tooltip("Y: на сколько колонок радиус выгрузки больше радиуса загрузки")]
+    [Tooltip("На сколько колонок радиус выгрузки больше радиуса загрузки")]
     public int unloadMargin = 2;
 
 
-    [Header("Liquid step rate (adaptive)")]
+    [Header("Расчёт жидкостей")]
+    [InspectorName("Пропуск сухих слоёв и заполненных клеток")]
+    [Tooltip("Пропускать слои без жидкости и клетки без места для переноса. Смешивание продолжается.")]
+    public bool skipDryLayers = true;
+    [InspectorName("Ускоренное смешивание двух жидкостей")]
+    [Tooltip("Сохраняет порядок обмена и объёмы. Для трёх и четырёх компонентов используется общий расчёт.")]
+    public bool fastDiffusion = true;
+    [Header("Частота шагов жидкости")]
     [Tooltip("Включено: частота шагов воды подбирается по измеренной стоимости; чем больше воды, тем реже шаги. Выключено: один шаг воды за тик")]
     public bool adaptiveLiquid = true;
     [Tooltip("Максимальная (стандартная) частота шагов воды, 1/с")]
@@ -209,7 +253,18 @@ public class WorldController : MonoBehaviour
         library = MaterialRegistry.Prepare(library);
 
 
-        w = new VoxelWorld(sx, sy, sz);
+        useWindow = openWorld;
+        if (useWindow && windowRadius>0)
+            sx = sz = 2 * Mathf.Clamp(windowRadius,2,20) * VoxelWorld.ChunkSize;
+        if (useWindow && (sx < 64 || sz < 64 || sx % 32 != 0 || sz % 32 != 0 ||
+            sx > VoxelWorld.MapSide || sz > VoxelWorld.MapSide))
+            throw new ArgumentException("Для открытого мира задайте локальное окно X/Z от 64, кратное 32");
+        if (useWindow && !VoxelWorld.FitsMassArray(sx, VoxelWorld.MapHeight, sz))
+        {
+            Debug.LogWarning($"Окно {sx} × {sz} превышает лимит памяти сетки. Используем окно 256 × 256. Размер карты не меняется.", this);
+            sx = sz = 256;
+        }
+        w = new VoxelWorld(sx, useWindow ? VoxelWorld.MapHeight : sy, sz);
         w.current.Configure(currents);
         ops = new CellOperations(w);
         reg = new MaterialRegistry();
@@ -279,6 +334,8 @@ public class WorldController : MonoBehaviour
     void OnDestroy()
     {
         JoinSimulation();
+        try { CloseWindow(); }
+        catch (Exception ex) { Debug.LogException(ex); }
         ui?.Dispose();
         shooter?.Dispose();
         fp?.Dispose();
@@ -375,18 +432,54 @@ public class WorldController : MonoBehaviour
     }
 
 
+    void CloseWindow()
+    {
+        if (window == null) return;
+        window.Flush(persistentWindow);
+        window = null;
+        if (!persistentWindow && System.IO.Directory.Exists(sessionFolder))
+            System.IO.Directory.Delete(sessionFolder,true);
+    }
+
+    [ContextMenu("Повторить чтение или запись колонок")]
+    void RetryWindow()
+    {
+        reportedWindowError = null;
+        window?.Retry();
+    }
+
+    void StartWindow()
+    {
+        persistentWindow = keepTerrain && !randomSeed;
+        var profile = new System.Text.StringBuilder(JsonUtility.ToJson(gen));
+        foreach (var m in library.materials) profile.Append('|').Append(m.name).Append('/').Append((int)m.kind);
+        sessionFolder = persistentWindow
+            ? System.IO.Path.Combine(Application.persistentDataPath,"Terrain",ColumnGenerator.Version+"_"+currentSeed+"_"+Hash128.Compute(profile.ToString()))
+            : System.IO.Path.Combine(Application.temporaryCachePath,"VoxelRun",Guid.NewGuid().ToString("N"));
+        var generator = new ColumnGenerator(currentSeed,w.sy,gen,library);
+        var archive = new ColumnArchive(sessionFolder,generator,currentSeed,w.ncy);
+        var next = new WorldWindow(w,ops,fp,archive);
+        w.SimulationTicks = 0;
+        next.Start((VoxelWorld.MapColumns-w.ncx)/2,(VoxelWorld.MapColumns-w.ncz)/2);
+        window = next;
+        reportedWindowError = null;
+    }
+
     void BuildWorld()
     {
+        CloseWindow();
+        if (w.Windowed && BodyManager.Instance) BodyManager.Instance.ResetWindowBodies(this);
         shooter?.Clear();
         vr.ResetEffects();
         // Перед генерацией все колонки возвращаются в мир
         store.LoadAll();
         currentSeed = randomSeed ? (Environment.TickCount & 0x7FFFFFFF) : seed;
         sim.ResetSeed((uint)currentSeed);
-        WorldGenerator.Generate(w, ops, library, currentSeed, gen);
+        if (fp != null) { fp.Clear(); fp.ResetStats(); }
+        if (useWindow) StartWindow();
+        else WorldGenerator.Generate(w, ops, library, currentSeed, gen);
         ops.ResetCounters();
-        if (fp != null) { fp.Clear(); fp.ResetStats(); }   // [Э8]
-        w.WakeAll();
+        if (!w.Windowed) w.WakeAll();
         if (player != null) player.Respawn(voxelSize);
     }
 
@@ -430,6 +523,7 @@ public class WorldController : MonoBehaviour
 
 
         int ring = Mathf.Max(1, borderRing);
+        if (w.Windowed) ring = Mathf.Min(ring, Mathf.Min(w.ncx,w.ncz)/2-1);
 
 
         if (player != null)
@@ -438,6 +532,9 @@ public class WorldController : MonoBehaviour
             int fx, fy, fz;
             player.CellPos(voxelSize, out fx, out fy, out fz);
             sim.SetFocus(fx, fy, fz);
+            // Выбор видимых чанков, прицел и сам кадр должны использовать одну камеру.
+            camCtl.Follow(player.CameraTarget(), voxelSize, cameraHeightMode,
+                cameraBaseLevel, cameraSmoothTime, Time.deltaTime);
 
 
             // [Э8] Стрельба
@@ -445,7 +542,26 @@ public class WorldController : MonoBehaviour
             if (!EditingRules && shooter == null) player.PrepareRig(Time.deltaTime, voxelSize);
 
 
-            if (streamColumns)
+            if (window != null)
+            {
+                window.Lifetimes = distantLifetimes ? reg : null;
+                var manager = BodyManager.Instance;
+                bool safe = SupportEvents.Pending == 0 && (!manager || manager.CanShift(this));
+                window.Prefetch = prefetchColumns;
+                window.TileSide = tileSide;
+                window.TilesPerBatch = tilesPerBatch;
+                ViewColumns = Mathf.CeilToInt(camCtl.GroundRadiusCells(player.pos,voxelSize) / VoxelWorld.ChunkSize);
+                int required = Mathf.Max(ViewColumns + viewReserve, effRadius + ring);
+                EffectiveMargin = Mathf.Clamp(windowMargin,0,Mathf.Max(0,WindowSize/2-required-1));
+                if (window.Follow(fx,fz,ring,safe,EffectiveMargin) && manager)
+                    manager.WindowChanged(this);
+                if (window.Error != null && window.Error != reportedWindowError)
+                {
+                    reportedWindowError = window.Error;
+                    Debug.LogException(window.Error);
+                }
+            }
+            else if (streamColumns)
             {
                 // Радиус загрузки не меньше зоны Full плюс кольцо плюс один чанк запаса
                 streamer.loadRadius = Mathf.Max(streamLoadRadius, effRadius + ring + 1);
@@ -453,6 +569,7 @@ public class WorldController : MonoBehaviour
                 streamer.Update(fx >> VoxelWorld.ChunkBits, fz >> VoxelWorld.ChunkBits);
             }
         }
+        else camCtl.Apply(w.MinX*2 + w.sx, w.MinZ*2 + w.sz, voxelSize);
         if (!streamColumns && store.StoredCount > 0) store.LoadAll();
 
 
@@ -477,6 +594,8 @@ public class WorldController : MonoBehaviour
 
 
         sim.stepsPerSecond = stepsPerSecond;
+        ops.skipDryLayers = skipDryLayers;
+        ops.fastDiffusion = fastDiffusion;
         sim.adaptiveLiquid = adaptiveLiquid;
         sim.liquidRateMax = liquidRateMax;
         sim.liquidRateMin = liquidRateMin;
@@ -543,7 +662,7 @@ public class WorldController : MonoBehaviour
         if (player != null)
             vr.PlantContact(player.pos + Vector3.up * (.5f * player.height),
                 new Vector3(player.radius, .5f * player.height, player.radius), Quaternion.identity);
-        vr.Render();
+        vr.Render(viewReserve);
         if (bodyManager != null) bodyManager.RenderBodies(this);
         shooter?.QueueLights(vr);
         vr.EndLights();
@@ -568,9 +687,6 @@ public class WorldController : MonoBehaviour
     {
         if (!ready) return;
         look.Apply(this);
-        if (player != null) camCtl.Follow(player.CameraTarget(), voxelSize,
-            cameraHeightMode, cameraBaseLevel, cameraSmoothTime, Time.deltaTime);
-        else camCtl.Apply(sx, sz, voxelSize);
     }
 
 
@@ -680,6 +796,9 @@ public class WorldController : MonoBehaviour
             chunks = " | R=" + effRadius + (simRadiusAuto ? " (авто)" : "")
                 + " | активных чанков: " + sim.activeChunks + "/" + w.chunkCount
                 + (sim.sleepingChunks > 0 ? " (спит " + sim.sleepingChunks + ")" : "");
+        if (window != null)
+            chunks += " | окно " + window.X + "," + window.Z + " · сдвигов " + window.Shifts
+                + (window.Error != null ? " · ошибка загрузки/записи" : window.Busy ? " · загрузка" : "");
         if (store != null && store.StoredCount > 0)
             chunks += " | выгружено колонок: " + store.StoredCount;
         if (sim != null && sim.adaptiveLiquid)

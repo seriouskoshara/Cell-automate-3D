@@ -308,6 +308,8 @@ public partial class BodyManager
         float volume = 0;
         foreach (var sheet in manager.clothSheets)
             foreach (var mix in sheet.water) volume += mix.Total;
+        foreach (var sheet in manager.distantCloth)
+            foreach (var mix in sheet.water) volume += mix.Total;
         return volume;
     }
 

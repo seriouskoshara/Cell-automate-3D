@@ -5,7 +5,6 @@ public partial class FreeParticles
 {
     readonly Vector3[] broken = new Vector3[512];
     int breaks;
-    byte[] charred;
 
     internal void RecordBreak(Vector3 cell)
     {
@@ -23,7 +22,6 @@ public partial class FreeParticles
             int j=w.Idx(a,b,c);
             byte id=w.g[j];
             if (id == 0 || id >= reg.n || reg.kind[id] != MatKind.Solid) continue;
-            charred ??= new byte[w.Length];
             charred[j]=id;
             w.chunkDirty[w.ChunkOf(j)]=true;
         }
@@ -32,7 +30,7 @@ public partial class FreeParticles
     internal Vector4 Wear(int i,byte id)
     {
         float damage = dmgMat[i] == id ? dmg[i]/255f : 0;
-        return new Vector4(damage,charred != null && charred[i] == id ? 1 : damage,0,0);
+        return new Vector4(damage,charred[i] == id ? 1 : damage,0,0);
     }
 
     internal void DrainDust(BreakDust dust)
