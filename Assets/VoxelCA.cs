@@ -52,6 +52,7 @@ public class VoxelCA : MonoBehaviour
 
     MatKind[] kind;
 
+    public CurrentSettings currents = CurrentSettings.Default;
     readonly SandboxUI sandbox = new SandboxUI();
     readonly SandboxState state = new SandboxState();
 
@@ -117,6 +118,7 @@ public class VoxelCA : MonoBehaviour
 
     void Update()
     {
+        w.current.Configure(currents);
         if (sandbox.ConsumeEditorChanges(ref selected)) RebuildTables();
         HandleInput();
 
@@ -225,7 +227,9 @@ public class VoxelCA : MonoBehaviour
         state.selected = selected;
         state.uiScale = uiScale;
         state.seedLabel = "Seed мира: " + currentSeed + (randomSeed ? " (случайный)" : " (фиксированный)");
+        state.currents = currents;
         sandbox.Draw(state, library, reg, ops, liquidControls: true);
+        currents = state.currents;
         paused = state.paused;
         stepsPerSecond = state.stepsPerSecond;
         brush = state.brush;

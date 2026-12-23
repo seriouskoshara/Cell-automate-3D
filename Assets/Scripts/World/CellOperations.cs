@@ -122,6 +122,8 @@ public class CellOperations
         if (a.Length > 0) a[0] = value;
     }
 
+    // Пробное выполнение карточки не должно отправлять координаты локальных ячеек в мир.
+    internal bool previewOnly;
     public CellOperations(VoxelWorld world)
     {
         w = world;
@@ -327,6 +329,7 @@ public class CellOperations
             Buffer(j, dst);
             if (before == 0) w.MarkDirty(j);
         }
+        w.current.Record(i, j, f);
         w.newState[j] = StateUtil.Merge(mergeOf[m], w.newState[j], before, w.state[i], f);
         return true;
     }
@@ -476,7 +479,7 @@ public class CellOperations
     // То же, когда клетку обрабатывает чанк owner (пометка и счётчик идут в owner)
     public void Clear(int i, int owner)
     {
-        if (IsSolidMat(w.g[i])) SupportEvents.Lost(i);
+        if (!previewOnly && IsSolidMat(w.g[i])) SupportEvents.Lost(i);
         if (w.mass[i] > 0f && Holds(w.g[i])) cDestroyedMass[owner] += w.mass[i];
         w.ClearMixture(i);
         w.g[i] = 0;
@@ -503,7 +506,7 @@ public class CellOperations
         float carried = Holds(old) ? w.mass[i] : 0f;
         w.ClearMixture(i);
 
-        if (IsSolidMat(old) && !IsSolidMat(m)) SupportEvents.Lost(i);
+        if (!previewOnly && IsSolidMat(old) && !IsSolidMat(m)) SupportEvents.Lost(i);
 
         if (liq[m])
         {
@@ -561,7 +564,7 @@ public class CellOperations
     {
         if (m == 0) { Clear(i, owner); return; }
         w.ClearMixture(i);
-        if (IsSolidMat(w.g[i]) && !IsSolidMat(m)) SupportEvents.Lost(i);
+        if (!previewOnly && IsSolidMat(w.g[i]) && !IsSolidMat(m)) SupportEvents.Lost(i);
         w.g[i] = m;
         w.materials.Add(i, m);
         w.mass[i] = mass;
@@ -801,6 +804,7 @@ public class CellOperations
         if (i == j || f <= 0 || f > w.newMass[i] || !liq[m] || w.g[i] != m ||
             (w.g[j] != 0 && !liq[w.g[j]])) return;
         if (!TransferPortion(i, j, m, f, Buffered(i), Buffered(j), w.newState)) return;
+        w.current.Record(i, j, f);
         int ci = w.ChunkOf(i), cj = w.ChunkOf(j);
         MarkLiquid(ci, cj);
         w.MarkDirtyFrom(ci, j);
@@ -847,6 +851,7 @@ public class CellOperations
     // освободила четверть на предыдущем ребре. Пишем оба буфера.
     internal void RelayQuarter(int i, int j)
     {
+        float transferred = Math.Min(LiquidSystem.Unit, w.mass[i]);
         byte m = w.g[i];
         if (m != 0 && (w.g[j] == 0 || w.g[j] == m) && !w.IsMixed(i) && !w.IsMixed(j))
         {
@@ -866,6 +871,7 @@ public class CellOperations
             if (!TransferPortion(i, j, m, f, src, w.Mixture(j), w.state))
                 throw new InvalidOperationException("Несовместимые смеси на пути");
         }
+        w.current.Record(i, j, transferred);
         w.newState[i] = w.state[i];
         w.newState[j] = w.state[j];
         chunkLiquid[w.ChunkOf(j)] = true;
@@ -891,6 +897,7 @@ public class CellOperations
     {
         var combined = Buffered(j);
         if (!combined.TryCombine(Buffered(i))) return;
+        w.current.Record(i, j, w.newMass[i]);
         w.newState[j] = StateUtil.Merge(mergeOf[w.g[j]], w.newState[j], w.newMass[j], w.newState[i], w.newMass[i]);
         w.SetMixture(j, combined);
         w.newMass[j] = combined.Total;

@@ -94,6 +94,7 @@ public class ColumnStore
             Array.Clear(w.state, b, v);
             Array.Clear(w.newState, b, v);
             Array.Clear(w.moved, b, v);
+            w.current.Forget(chunk);
             w.chunkLoaded[chunk] = false;
             w.materials.Reset(chunk);
             w.chunkActive[chunk] = false;

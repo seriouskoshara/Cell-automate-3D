@@ -102,21 +102,23 @@ internal sealed class ReactionSystem
     Part Select(int cell, byte id) => cell >= 0 && w.IsMixed(cell)
         ? new Part(id, w.Mixture(cell).Amount(id)) : default;
 
+    internal StoredReaction stored;
     bool Check(RuleCond cond, int cell, Part part)
     {
         if (!cond.Check(part.id == 0 ? w.mass[cell] : part.volume, w.state[cell])) return false;
         foreach (var space in cond.spaces)
         {
-            var scan = new Neighborhood(w, cell, space.radius, space.direction, 0);
+            var world = stored?.world ?? w;
+            var scan = new Neighborhood(world, stored == null ? cell : stored.Location(cell), space.radius, space.direction, 0);
             int left = space.count;
             while (scan.Next(out int j))
-                if (Free(j) && --left == 0) break;
+                if ((stored == null ? Free(j) : stored.Free(j)) && --left == 0) break;
             if (left != 0) return false;
         }
         return true;
     }
 
-    bool Run(CompiledRule card, int x, int y, byte my, int owner, int tick)
+    internal bool Run(CompiledRule card, int x, int y, byte my, int owner, int tick)
     {
         partX = Select(x, (byte)card.mx);
         partY = Select(y, my);
@@ -139,10 +141,11 @@ internal sealed class ReactionSystem
                 if (Roll(hash) >= row.chance) continue;
                 int t = row.target == ResultTarget.Y ? y : x;
                 var env = new RuleEnv(this, result, t, x, y, owner, hash);
+                if (stored != null && !stored.Supports(row)) return false;
                 if (row.action == ResultAction.Call && (row.function == "Spawn" || row.function == "Explode"))
                     done |= result.function.fn(env);
                 else if (row.target == ResultTarget.Area ||
-                    (row.target == ResultTarget.FreeNeighbor && row.radius > 1))
+                    (stored == null && row.target == ResultTarget.FreeNeighbor && row.radius > 1))
                     done |= events.Enqueue(env, AreaAction.Change);
                 else
                 {
@@ -283,7 +286,14 @@ internal sealed class ReactionSystem
                 if (source < 0) return false;
                 // Без лимита переносим весь компонент из одной клетки контакта.
                 from = Selected(e, source);
-                if (!Split(source, from, r.amount, out amount, out left) || amount <= 0) return false;
+                float limit = r.amount;
+                if (stored != null && t == 0)
+                {
+                    float room = stored.capacity - mass;
+                    if (room <= 0) return false;
+                    limit = limit > 0 ? Math.Min(limit, room) : room;
+                }
+                if (!Split(source, from, limit, out amount, out left) || amount <= 0) return false;
                 mass += amount;
                 break;
             case MassMode.Create:
@@ -363,6 +373,7 @@ internal sealed class ReactionSystem
 
     int Place(RuleEnv e, Direction direction)
     {
+        if (stored != null) return stored.Place(e, direction);
         var scan = new Neighborhood(w, e.cell, 1, direction, e.hash);
         int fallback = -1;
         while (scan.Next(out int j))
@@ -376,7 +387,7 @@ internal sealed class ReactionSystem
 
     internal bool Spawn(RuleEnv e)
     {
-        if (e.Arg(1) != 0 || e.Arg(2) > 1 || e.row.src.target == ResultTarget.Area)
+        if (stored == null && (e.Arg(1) != 0 || e.Arg(2) > 1 || e.row.src.target == ResultTarget.Area))
             return events.Enqueue(e, AreaAction.Spawn);
         int target = Place(e, (Direction)e.Arg(3));
         return target >= 0 && Change(e, target);

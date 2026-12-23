@@ -13,6 +13,7 @@ public class VoxelWorld
     public readonly int ncx, ncy, ncz;
     public readonly int chunkCount;
     public readonly ChunkMaterials materials;
+    internal readonly LiquidCurrent current;
 
     public readonly byte[] g;
     // У жидкости mass — суммарное заполнение, g — преобладающий материал.
@@ -70,6 +71,7 @@ public class VoxelWorld
         ncz = (sz + ChunkMask) >> ChunkBits;
         chunkCount = ncx * ncy * ncz;
         materials = new ChunkMaterials(chunkCount);
+        current = new LiquidCurrent(this);
         int len = chunkCount << ChunkShift;
         g = new byte[len];
         mixtures = new LiquidMix[chunkCount][];
@@ -330,6 +332,7 @@ public class VoxelWorld
 
     public void Clear()
     {
+        current.Clear();
         materials.Clear();
         Array.Clear(mixtures, 0, mixtures.Length);
         Array.Clear(g, 0, g.Length);

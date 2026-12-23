@@ -149,6 +149,7 @@ public static class LiquidMixTests
                 var y = b.w;
                 for (int i = 0; i < x.Length; i++)
                     if (x.g[i] != y.g[i] || x.state[i] != y.state[i] || x.moved[i] != y.moved[i] ||
+                        !x.current.At(i).Equals(y.current.At(i)) ||
                         BitConverter.SingleToInt32Bits(x.mass[i]) != BitConverter.SingleToInt32Bits(y.mass[i]) ||
                         (x.IsMixed(i) || y.IsMixed(i)) && !x.Mixture(i).Equals(y.Mixture(i)))
                         throw new InvalidOperationException($"Маска обхода: тик {tick}, клетка {i}");

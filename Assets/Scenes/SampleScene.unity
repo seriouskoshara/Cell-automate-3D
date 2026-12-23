@@ -549,7 +549,7 @@ MonoBehaviour:
   cameraSmoothTime: 0.4
   cameraBaseLevel: 60
   maxCameraDist: 120
-  lockCameraDist: 90.8
+  lockCameraDist: 43.3
   streamColumns: 1
   streamLoadRadius: 1
   borderRing: 1
@@ -814,6 +814,100 @@ MonoBehaviour:
   heightShade: 1.5
   shadows: 1
   uiScale: 1
+--- !u!1 &1878074546
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1878074548}
+  - component: {fileID: 1878074547}
+  m_Layer: 0
+  m_Name: BodyManager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1878074547
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1878074546}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4640dd89a89aeeb4283d72f53a922fd8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BodyManager
+  clothWidth: 9
+  clothHeight: 11
+  clothIterations: 6
+  maxClothSheets: 8
+  clothWind: {x: 0.3, y: 0, z: 0.15}
+  clothMaterial: {fileID: 0}
+  displacePowder: 1
+  evictPerTick: 48
+  doorModel: {fileID: 0}
+  clothModel: {fileID: 11400000, guid: f90f080ef230d401f9987eb0fe10e35b, type: 2}
+  doorWidth: 5
+  doorHeight: 10
+  doorOpenAngle: 105
+  blastImpulse: 30
+  blastMaxSpeed: 12
+  pushAccel: 14
+  pushMassRef: 600
+  spawnSize: 6
+  spawnMaterial: Wood
+  spawnMaterial2: Stone
+  spawnHeight: 3
+  cutRadius: 6
+  maxCutCells: 4000
+  minPieceCells: 3
+  haloMargin: 0.75
+  maxHaloBoxes: 2000
+  sandCollides: 0
+  maxBodies: 64
+  killBelowY: -20
+  massScale: 100
+  sandEnabled: 1
+  sandDensityScale: 5
+  sandCd: 1
+  sandDrag: 2
+  sandUpDrag: 30
+  sandAngDrag: 6
+  sandMaxAngVel: 3
+  sandHold: 1
+  sandHoldSpeed: 0.05
+  supportEnabled: 1
+  anchorMaterials: []
+  indestructibleAnchors: 1
+  crumblePerFrame: 800
+  supportMargin: 2
+  maxSupportSuspects: 20000
+  supportFromEvents: 1
+  supportEventsPerFrame: 3000
+  buoyancyScale: 1
+  waterDrag: 4
+  waterAngDrag: 4
+--- !u!4 &1878074548
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1878074546}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -824,3 +918,4 @@ SceneRoots:
   - {fileID: 1077167841}
   - {fileID: 982770630}
   - {fileID: 350533548}
+  - {fileID: 1878074548}

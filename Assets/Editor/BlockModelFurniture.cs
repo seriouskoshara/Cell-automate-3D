@@ -10,8 +10,8 @@ public partial class BlockModelWindow
     Vector2 furnitureScroll;
     ClothSimulation furnitureSim;
     Mesh furnitureMesh;
-    Vector3[] furnitureVertices;
-    bool furnitureMeshReady;
+    readonly ClothSurface furnitureSurface = new ClothSurface();
+    MatDef previewFabric;
 
     static Vector3[] ClothCorners(BlockModel.ClothDefinition c) => new[]
     {
@@ -304,13 +304,9 @@ public partial class BlockModelWindow
     void ReleaseFurniturePreview()
     {
         if (furnitureMesh) DestroyImmediate(furnitureMesh);
-        furnitureMesh = null; furnitureSim = null; furnitureVertices = null;
-        furnitureMeshReady = false;
+        furnitureMesh = null; furnitureSim = null; previewFabric = null;
         furnitureTime = furnitureAccumulator = 0;
     }
-
-    int[] previewTriangles;
-    int previewHoles;
 
     void EnsureFurnitureCloth()
     {
@@ -319,55 +315,19 @@ public partial class BlockModelWindow
         int cols = Mathf.Clamp(c.columns, 2, 32), rows = Mathf.Clamp(c.rows, 2, 48);
         furnitureSim = new ClothSimulation(cols, rows, Mathf.Max(.01f,c.width) / (cols - 1),
             Mathf.Max(.01f,c.height) / (rows - 1), c.corner, BlockModel.Axis(c.widthAxis), BlockModel.Axis(c.downAxis));
-        if (model.library) furnitureSim.Configure(model.library.materials.Find(m => m.id == c.materialId));
+        previewFabric = model.library ? model.library.materials.Find(m => m.id == c.materialId) : null;
+        furnitureSim.Configure(previewFabric);
         if (c.pins == BlockModel.ClothPins.Corners)
             for (int x = 1; x < cols - 1; x++) furnitureSim.SetPinned(x, false);
-        furnitureVertices = new Vector3[furnitureSim.Count * 2];
-        var triangles = new int[(cols - 1) * (rows - 1) * 12];
-        int t = 0, n = furnitureSim.Count;
-        for (int y = 0; y < rows - 1; y++)
-            for (int x = 0; x < cols - 1; x++)
-            {
-                int i = y * cols + x;
-                triangles[t++] = i; triangles[t++] = i + cols; triangles[t++] = i + 1;
-                triangles[t++] = i + 1; triangles[t++] = i + cols; triangles[t++] = i + cols + 1;
-                triangles[t++] = i + n; triangles[t++] = i + 1 + n; triangles[t++] = i + cols + n;
-                triangles[t++] = i + 1 + n; triangles[t++] = i + cols + 1 + n; triangles[t++] = i + cols + n;
-            }
         furnitureMesh = new Mesh { name = "Предпросмотр ткани", hideFlags = HideFlags.HideAndDontSave };
         furnitureMesh.MarkDynamic();
         UpdateFurnitureMesh();
-        previewHoles = 0;
-        furnitureMesh.triangles = previewTriangles = triangles;
-        furnitureMeshReady = true;
-        furnitureMesh.RecalculateNormals();
-        furnitureMesh.RecalculateBounds();
     }
 
     void UpdateFurnitureMesh()
     {
-        if (furnitureMesh == null || furnitureSim == null) return;
-        for (int i = 0; i < furnitureSim.Count; i++)
-            furnitureVertices[i] = furnitureVertices[i + furnitureSim.Count] = furnitureSim.Position(i);
-        furnitureMesh.vertices = furnitureVertices;
-        if (furnitureMeshReady)
-        {
-            if (previewHoles != furnitureSim.Holes)
-            {
-                previewHoles = furnitureSim.Holes;
-                int n = furnitureSim.Count;
-                var visible = new System.Collections.Generic.List<int>();
-                var t = previewTriangles;
-                for (int i = 0; i < t.Length; i += 3)
-                {
-                    if (furnitureSim.Torn(t[i] % n) || furnitureSim.Torn(t[i+1] % n) || furnitureSim.Torn(t[i+2] % n)) continue;
-                    visible.Add(t[i]); visible.Add(t[i+1]); visible.Add(t[i+2]);
-                }
-                furnitureMesh.SetTriangles(visible, 0);
-            }
-            furnitureMesh.RecalculateNormals();
-            furnitureMesh.RecalculateBounds();
-        }
+        if (furnitureMesh && furnitureSim != null)
+            furnitureSurface.Build(furnitureMesh, furnitureSim, previewFabric, Vector3.zero, 1);
     }
 
     void FurnitureUpdate()

@@ -8,6 +8,20 @@ public static class PlayerTests
     {
         float vs = 0.25f;
 
+        {
+            var e = fix.Make(16,16,16);
+            var p = new PlayerController(e.w, fix.reg);
+            p.pos = new Vector3(6.5f, 4f, 6.5f) * vs;
+            int center = e.w.Idx(6,6,6);
+            e.ops.Create(center, fix.idWater);
+            e.w.current.Record(e.w.Idx(5,6,6),center,.5f);
+            Vector3 start = p.pos;
+            p.Step(.02f,0,vs,0,0,false);
+            bool drift = p.pos.x > start.x && p.pos.z == start.z;
+            sb.AppendLine("Персонаж: снос потоком без ввода => " + (drift ? "PASS" : "FAIL"));
+            p.Dispose();
+        }
+
         // P1: падает и встаёт на пол
         {
             var e = FlatWorld(fix, 0, 0);

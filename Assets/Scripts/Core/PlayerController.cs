@@ -256,7 +256,14 @@ public class PlayerController
         if (Blocked(pos, vs)) Unstuck(vs);
         var previous = pos;
 
-        inWater = LiquidAt(pos + Vector3.up * (height * 0.4f), vs);
+        Vector3 chest = pos + Vector3.up * (height * .4f);
+        inWater = LiquidAt(chest, vs);
+        Vector3 current = Vector3.zero;
+        if (inWater && w.current.Settings.player)
+        {
+            var cell = Vector3Int.FloorToInt(chest / vs);
+            current = w.current.Velocity(w.Idx(cell.x, cell.y, cell.z), reg) * vs;
+        }
 
         float yawRad = yaw * Mathf.Deg2Rad;
         Vector3 fwd = new Vector3(Mathf.Sin(yawRad), 0f, Mathf.Cos(yawRad));
@@ -265,7 +272,8 @@ public class PlayerController
         if (wish.sqrMagnitude > 1f) wish.Normalize();
 
         float speed = walkSpeed * (inWater ? 0.5f : 1f);
-        Vector3 d = wish * speed * dt;
+        Vector3 d = (wish * speed + current) * dt;
+        d.y = 0;
         int n = Mathf.Max(1, Mathf.CeilToInt(d.magnitude / (vs * 0.5f)));
         Vector3 dx = new Vector3(d.x, 0f, 0f) / n;
         Vector3 dz = new Vector3(0f, 0f, d.z) / n;
@@ -281,7 +289,7 @@ public class PlayerController
         {
             vy -= gravity * 0.2f * dt;
             if (jump) vy = Mathf.Min(vy + 30f * dt, 3f);
-            vy -= vy * 2f * dt;
+            vy += (current.y - vy) * 2f * dt;
         }
         else
         {

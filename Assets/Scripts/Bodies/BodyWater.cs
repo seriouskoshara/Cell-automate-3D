@@ -17,6 +17,7 @@ public partial class BodyManager
     {
         public float f;
         public float density;
+        public Vector3 velocity;
     }
 
     readonly Dictionary<int, Fluid> fluid = new Dictionary<int, Fluid>();
@@ -24,7 +25,7 @@ public partial class BodyManager
 
     Fluid SampleLiquid(int i, int x, int y, int z)
     {
-        if (!isLiq[w.g[i]] || w.mass[i] <= 0f) return default;
+        if (!w.chunkLoaded[w.ChunkOf(i)] || !isLiq[w.g[i]] || w.mass[i] <= 0f) return default;
         var mix = w.Mixture(i);
         float volume = mix.Total;
         if (volume <= 0f) return default;
@@ -32,7 +33,8 @@ public partial class BodyManager
         return new Fluid
         {
             f = capped ? 1f : Mathf.Clamp01(w.mass[i]),
-            density = mix.Weight(reg.dens) / volume
+            density = mix.Weight(reg.dens) / volume,
+            velocity = w.current.Velocity(i, reg) * wc.voxelSize
         };
     }
 
@@ -61,9 +63,11 @@ public partial class BodyManager
                     sample.f = Mathf.Max(sample.f, neighbor.f);
                     volume += w.mass[j];
                     weight += neighbor.density * w.mass[j];
+                    sample.velocity += neighbor.velocity * w.mass[j];
                 }
                 if (volume <= 0f) continue;
                 sample.density = weight / volume;
+                sample.velocity /= volume;
             }
             fluid[i] = sample;
             fluidQ.Enqueue(i);
@@ -134,6 +138,9 @@ public partial class BodyManager
             float vs = b.vs;
             float fcell = vs * vs * vs * massScale * g * buoyancyScale;
             Vector3 com = b.rb.worldCenterOfMass;
+            // Та же доля погружения, что у линейного сопротивления. Разные
+            // скорости под краями тела создают момент, в том числе у створок.
+            float dragMass = b.rb.mass / b.pts.Length * Mathf.Clamp(waterDrag, 0, 1f/dt);
 
             Vector3 fsum = Vector3.zero;
             Vector3 tsum = Vector3.zero;
@@ -157,7 +164,9 @@ public partial class BodyManager
                 displaced += weight;
                 float surface = hi.f > 0f ? y + 1 + hi.f : y + lo.f;
                 b.waterY = Mathf.Max(b.waterY, surface * vs);
-                Vector3 f = Vector3.up * (fcell * weight);
+                Vector3 flow = w.current.Settings.enabled && w.current.Settings.bodies
+                    ? lo.velocity * lower + hi.velocity * upper : Vector3.zero;
+                Vector3 f = Vector3.up * (fcell * weight) + flow * (dragMass * reg.CurrentResponse(b.ptsMat[k]));
                 fsum += f;
                 tsum += Vector3.Cross(p - com, f);
             }

@@ -15,7 +15,16 @@ public sealed class ClothSimulation
     readonly bool[] pinned;
     readonly Link[] links;
     readonly bool[] torn;
-    readonly float[] loads;
+    readonly float[] loads, buoyancy, drag;
+    readonly Vector3[] current;
+    float currentResponse = 1f;
+
+    public void SetFluid(int i, float fraction, float fluidDensity, float scale, float resistance, Vector3 velocity = default)
+    {
+        buoyancy[i] = fraction * fluidDensity * scale / (density + loads[i]);
+        drag[i] = fraction * Mathf.Max(0, resistance);
+        current[i] = velocity * currentResponse;
+    }
     float stiffness = 1f, stretch = float.PositiveInfinity, density = 1f, sail = 1f;
     public int Holes { get; private set; }
     public bool Torn(int i) => torn[i];
@@ -29,6 +38,7 @@ public sealed class ClothSimulation
         stretch = Mathf.Clamp(fabric.clothStretch, .05f, 3f);
         density = Mathf.Max(.05f, fabric.density);
         sail = Mathf.Max(0, fabric.clothSail);
+        currentResponse = Mathf.Clamp(fabric.currentResponse, 0, 3);
     }
 
     public void Tear(int i)
@@ -53,6 +63,8 @@ public sealed class ClothSimulation
         return dx != 0 && dy != 0 && (torn[a + dx] || torn[b - dx]);
     }
 
+    public float RestWidth { get; }
+    public float RestHeight { get; }
     public int Width { get; }
     public int Height { get; }
     public int Count => positions.Length;
@@ -68,11 +80,15 @@ public sealed class ClothSimulation
         if (width < 2 || height < 2 || spacingX <= 0f || spacingY <= 0f ||
             right.sqrMagnitude < .0001f || down.sqrMagnitude < .0001f)
             throw new ArgumentException("Некорректная сетка ткани");
+        RestWidth = spacingX * (width - 1);
+        RestHeight = spacingY * (height - 1);
         Width = width; Height = height;
         int n = checked(width * height);
         positions = new Vector3[n]; previous = new Vector3[n]; pins = new Vector3[n];
         pinned = new bool[n];
         torn = new bool[n]; loads = new float[n];
+        current = new Vector3[n];
+        buoyancy = new float[n]; drag = new float[n];
         right = right.normalized * spacingX;
         down = down.normalized * spacingY;
         var constraints = new List<Link>();
@@ -100,6 +116,24 @@ public sealed class ClothSimulation
         }
     }
 
+    internal void Separate(int i, ClothSimulation other, int j, float distance)
+    {
+        if (this == other && Mathf.Abs(i % Width - j % Width) <= 1 &&
+            Mathf.Abs(i / Width - j / Width) <= 1) return;
+        Vector3 delta = positions[i] - other.positions[j];
+        if (delta.sqrMagnitude >= distance * distance) return;
+        float a = pinned[i] ? 0 : 1 / (density + loads[i]);
+        float b = other.pinned[j] ? 0 : 1 / (other.density + other.loads[j]);
+        if (a+b == 0) return;
+        float length = delta.magnitude;
+        Vector3 normal = length > 1e-6f ? delta / length : Vector3.forward;
+        Vector3 shift = normal * ((distance - length) / (a + b));
+        positions[i] += shift * a;
+        previous[i] += shift * a;
+        other.positions[j] -= shift * b;
+        other.previous[j] -= shift * b;
+    }
+
     public void SetPinned(int i, bool value)
     {
         if (pinned[i] == value) return;
@@ -119,7 +153,8 @@ public sealed class ClothSimulation
             if (torn[i]) continue;
             if (pinned[i]) { positions[i] = previous[i] = pins[i]; continue; }
             Vector3 p = positions[i];
-            positions[i] += (p - previous[i]) * .995f + (acceleration + wind * (sail / (density + loads[i]))) * dt2;
+            Vector3 force = acceleration * (1f - buoyancy[i]) + wind * (sail / (density + loads[i]));
+            positions[i] += ((p - previous[i]) * .995f + (force + current[i] * drag[i]) * dt2) / (1f + drag[i] * dt);
             previous[i] = p;
         }
         for (int pass = 0; pass < Mathf.Clamp(iterations, 1, 16); pass++)
@@ -143,6 +178,14 @@ public sealed class ClothSimulation
                 Vector3 correction = delta * stiffness * ((length - link.length) / length * link.stiffness / (wa + wb));
                 positions[a] += correction * wa;
                 positions[b] -= correction * wb;
+                // Между узлами крупной сетки проверяем также середину ребра и диагонали.
+                if (collision != null && pass == 0 && link.stiffness >= .85f)
+                {
+                    Vector3 middle = (positions[a] + positions[b]) * .5f;
+                    Vector3 push = collision(middle, (previous[a] + previous[b]) * .5f) - middle;
+                    positions[a] += push * (2 * wa / (wa + wb));
+                    positions[b] += push * (2 * wb / (wa + wb));
+                }
             }
             if (collision == null) continue;
             for (int i = 0; i < Count; i++)

@@ -391,11 +391,27 @@ public partial class FreeParticles
     struct Flight { public float x, y, z; public int steps; }
     Flight[] flights;
 
+    // Координаты и скорости частиц уже выражены в клетках.
+    internal Vector3 Drift(Vector3 position, Vector3 velocity, byte material, float dt)
+    {
+        if (!w.current.Settings.enabled || !w.current.Settings.particles) return velocity;
+        var p = Vector3Int.FloorToInt(position);
+        if (!w.In(p.x,p.y,p.z) || material == 0 || material >= reg.n) return velocity;
+        int cell = w.Idx(p.x,p.y,p.z);
+        if (!IsLiquidId(w.g[cell]) || !w.chunkLoaded[w.ChunkOf(cell)]) return velocity;
+        float depth = Mathf.Clamp01(w.mass[cell] - (position.y - p.y) + .5f);
+        float drag = depth * dt * 4f / Mathf.Max(.25f, reg.dens[material]);
+        Vector3 flow = w.current.Velocity(cell, reg) * reg.CurrentResponse(material);
+        return (velocity + flow * drag) / (1 + drag);
+    }
+
     Flight PrepareFlight(int k, float dt)
     {
         float damp = Mathf.Max(0f, 1f - drag * dt);
         float x = vx[k] * damp, y = (vy[k] - gravity * dt) * damp, z = vz[k] * damp;
-        float speed = Mathf.Sqrt(x * x + y * y + z * z);
+        var velocity = Drift(new Vector3(px[k],py[k],pz[k]), new Vector3(x,y,z), pmat[k], dt);
+        x = velocity.x; y = velocity.y; z = velocity.z;
+        float speed = velocity.magnitude;
         return new Flight { x = x, y = y, z = z, steps = Mathf.Max(1, Mathf.CeilToInt(speed * dt / 0.5f)) };
     }
 

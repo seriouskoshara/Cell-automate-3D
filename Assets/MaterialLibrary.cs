@@ -31,6 +31,9 @@ public class MatDef
     public Color color = Color.white;
     [Range(0, 1)] public float colorVariation = 0.3f;
     public float density = 1f;
+    [Tooltip("Отклик подвижного материала на течение. 0 отключает снос, 1 — обычный отклик.")]
+    [Range(0, 3)] public float currentResponse = 1f;
+    [Range(.01f, .5f)] public float thickness = .0625f;
     [Range(.05f, 1)] public float clothStiffness = .8f;
     [Range(.05f, 3)] public float clothStretch = .75f;
     [Range(0, 4)] public float clothSail = 1f;
@@ -60,7 +63,9 @@ public class MatDef
     [Range(0, 1)] public float flowDamping = 0f;
 
 
-    // Только для твёрдых: энергия до разрушения клетки; 0 = значение по умолчанию (MaterialStrength)
+    [Tooltip("Чувствительность твёрдой поверхности к размыванию. 0 отключает размывание.")]
+    [Range(0, 3)] public float erodibility;
+    // 0 — прочность по умолчанию для материала.
     public float strength = 0f;
     // Неразрушаем: взрывы и выстрелы не повреждают клетку
     public bool indestructible = false;
@@ -191,6 +196,7 @@ public class MaterialLibrary : ScriptableObject
         M("Air",     MatKind.Empty,  Color.black, 0f);
         M("Stone",   MatKind.Solid,  new Color(0.45f, 0.45f, 0.48f), 10f, vari: 0.5f);
         M("Dirt",    MatKind.Solid,  new Color(0.42f, 0.27f, 0.14f), 5f, vari: 0.5f);
+        materials[materials.Count-1].erodibility = 1;
         M("Sand",    MatKind.Powder, new Color(0.89f, 0.78f, 0.45f), 3f, vari: 0.5f);
         M("WetSand", MatKind.Powder, new Color(0.62f, 0.52f, 0.28f), 3.5f, visc: 0.6f, vari: 0.4f);
         M("Mud",     MatKind.Powder, new Color(0.28f, 0.19f, 0.1f), 3.2f, visc: 0.85f, vari: 0.3f);
@@ -261,6 +267,7 @@ public class MaterialLibrary : ScriptableObject
         Card("Leaves", "Fire", 50, Change("Fire"));
         M("Хлопок", MatKind.Cloth, new Color(.78f, .32f, .21f), .5f);
         materials[20].strength = 8f;
+        materials[20].size = .25f;
         Card("Хлопок", "Fire", 100, Change("Fire"));
         Card("Хлопок", "Water", 100, Change("Хлопок", ResultTarget.X, MassMode.Move));
         Card("Leaves", "Water", 100, Change("Air", ResultTarget.X, MassMode.Destroy), Change("LeafWater", ResultTarget.Y));

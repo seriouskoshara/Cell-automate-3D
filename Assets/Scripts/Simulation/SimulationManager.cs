@@ -207,10 +207,10 @@ public class SimulationManager
     // Один шаг воды: последовательно или по чанкам параллельно
     void DoFlow()
     {
-        if (!curPar) { liquid.Flow(); return; }
+        if (!curPar) { liquid.Flow(false); return; }
 
         SyncWorkers();
-        int salt = liquid.BeginFlow();
+        int salt = liquid.BeginFlow(false);
         var w = c.w;
         var hasLiquid = c.ops.chunkLiquid;
         int cnt = 0;
@@ -339,6 +339,7 @@ public class SimulationManager
         var ops = ctx.ops;
         int count = ops.walkCount[chunk];
         if (count == 0) return;
+        bool currents = w.current.Near(chunk);
         int first = local;
         if (count > 0) BuildWalkMask(ops, chunk, count, first, stride);
         int word = 0, wordBase = chunk * (volume / 32);
@@ -388,7 +389,9 @@ public class SimulationManager
                 }
                 switch (reg.kind[m])
                 {
-                    case MatKind.Powder: wk.powder.Step(x, y, z, i, m); break;
+                    case MatKind.Powder:
+                        if (!currents || !w.current.Carry(ctx, x, y, z, i, m, tick)) wk.powder.Step(x, y, z, i, m);
+                        break;
                     case MatKind.Liquid: wk.liquid.StepSwap(x, y, z, i, m); break;
                     case MatKind.Gas:
                     case MatKind.Effect:
@@ -398,7 +401,7 @@ public class SimulationManager
                             moved[i] = true;
                             break;
                         }
-                        wk.gas.Step(x, y, z, i, m);
+                        if (!currents || !w.current.Carry(ctx, x, y, z, i, m, tick)) wk.gas.Step(x, y, z, i, m);
                         break;
                 }
             }
@@ -490,11 +493,13 @@ public class SimulationManager
         PerfStats.phMain += p3 - p2;
 
         c.stepMul = 1;
+        w.current.Advance(stepsPerSecond);
         bool fullFlow = RunLiquid();
 
         // Остатки потока и пометки после Flow
         c.ops.ApplyPending();
         w.deferEvents = false;
+        w.current.Finish(c, events.Particles);
 
         long p4 = PerfStats.Now();
         PerfStats.phFlow += p4 - p3;

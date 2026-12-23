@@ -35,10 +35,180 @@ public static class WaterSurfaceTests
 
     public static void Run(StringBuilder sb, TestFixture fix)
     {
+        TestCurrent(sb, fix);
+        TestCurrentSettings(sb, fix);
         ThinFilm(sb, fix);
         Settle(sb, fix);
         SeedSpread(sb, fix);
         Moving(sb, fix);
+    }
+
+    static void TestCurrentSettings(StringBuilder sb, TestFixture fix)
+    {
+        var e = fix.Make(32,8,8);
+        var w = e.w;
+        var field = w.current;
+        var particles = new FreeParticles(w,e.ops,fix.reg,100);
+        int a = w.Idx(15,3,3), b = w.Idx(16,3,3), wall = w.Idx(17,3,3), bed = w.Idx(16,2,3);
+        void Jet()
+        {
+            field.Advance(30);
+            field.Record(a,b,1);
+            field.Finish(e.ctx,particles);
+        }
+        void Reset(CurrentSettings options)
+        {
+            w.Clear(); particles.Clear();
+            field.Configure(options);
+            e.ops.Create(a,fix.idWater);
+            e.ops.Create(b,fix.idWater);
+        }
+        bool Breaks(CurrentSettings options, int target, byte material)
+        {
+            Reset(options);
+            e.ops.Create(target,material);
+            for (int k = 0; k < 60 && w.g[target] == material; k++) Jet();
+            return w.g[target] == 0 && particles.count == 1 && fix.LiquidMass(e) == 2;
+        }
+        var settings = CurrentSettings.Default;
+        settings.vortices = false;
+        Reset(settings);
+        Jet();
+        float speed = field.At(b).x;
+        field.Advance(30);
+        bool inertia = speed > 0 && field.At(b).x > 0 && field.At(b).x < speed;
+        settings.inertia = false;
+        field.Configure(settings);
+        Jet(); field.Advance(30);
+        bool instant = field.At(b) == Vector3.zero;
+        settings.enabled = false;
+        field.Configure(settings);
+        Jet();
+        bool disabled = field.At(b) == Vector3.zero;
+        w.newMass[a] = 1; w.newMass[b] = 0;
+        disabled &= e.ops.TransferLocal(b, b+1, .25f) == false && e.ops.TransferLocal(a,a-1,.25f)
+            && w.newMass[a-1] == .25f && field.At(a) == Vector3.zero;
+        sb.AppendLine("Течение: общий выключатель, обычное растекание и инерция => " +
+            (inertia && instant && disabled ? "PASS" : "FAIL"));
+
+        settings = CurrentSettings.Default;
+        bool quiet = !Breaks(settings,bed,2) && !Breaks(settings,wall,8) && !Breaks(settings,wall,17);
+        settings.erosion = true;
+        bool erosion = Breaks(settings,bed,2) && !Breaks(settings,bed,1);
+        settings.erosion = false; settings.pressure = true;
+        bool impact = Breaks(settings,wall,8) && !Breaks(settings,wall,14);
+        settings.pressure = false; settings.uproot = true;
+        bool plant = Breaks(settings,wall,17) && !Breaks(settings,wall,8);
+        sb.AppendLine("Течение: размывание грунта и защита каменного дна => " + (erosion ? "PASS" : "FAIL"));
+        sb.AppendLine("Течение: напор на древесину и неразрушаемая порода => " + (impact ? "PASS" : "FAIL"));
+        sb.AppendLine("Течение: отрыв растения и независимые выключатели => " + (quiet && plant ? "PASS" : "FAIL"));
+
+        settings.uproot = false;
+        settings.pressure = true;
+        Reset(settings);
+        e.ops.Create(wall,8);
+        for (int k = 0; k < 5; k++) Jet();
+        bool intact = w.g[wall] == 8;
+        settings.enabled = false;
+        field.Configure(settings);
+        settings.enabled = true;
+        field.Configure(settings);
+        for (int k = 0; k < 5; k++) Jet();
+        bool resetDamage = intact && w.g[wall] == 8;
+        sb.AppendLine("Течение: выключение сбрасывает накопленный урон => " + (resetDamage ? "PASS" : "FAIL"));
+
+        Reset(settings);
+        e.ops.Create(wall,8);
+        for (int k = 0; k < particles.cap; k++) particles.TryAddFragment(wall,Vector3.zero);
+        for (int k = 0; k < 60; k++) Jet();
+        sb.AppendLine("Течение: переполненный пул сохраняет преграду => " +
+            (w.g[wall] == 8 && particles.count == particles.cap ? "PASS" : "FAIL"));
+
+        float Turn(bool enabled)
+        {
+            var o = CurrentSettings.Default;
+            o.vortices = enabled;
+            Reset(o);
+            e.ops.Create(wall,1);
+            e.ops.Create(w.Idx(15,3,4),fix.idWater);
+            int corner = w.Idx(16,3,4);
+            e.ops.Create(corner,fix.idWater);
+            Jet();
+            return field.At(corner).z;
+        }
+        sb.AppendLine("Течение: боковой вихрь у преграды и его отключение => " +
+            (Turn(true) > 0 && Turn(false) == 0 ? "PASS" : "FAIL"));
+        particles.Dispose();
+    }
+
+    static void TestCurrent(StringBuilder sb, TestFixture fix)
+    {
+        var e = fix.Make(32, 8, 8);
+        var w = e.w;
+        int a = w.Idx(15,3,3), b = w.Idx(16,3,3);
+        e.ops.Create(a, fix.idWater);
+        w.newMass[a] = 1;
+        w.current.Advance(30);
+        int faceIndex = 3 * VoxelWorld.ChunkSize + 3;
+        e.ops.TransferOut(a,0,1,faceIndex,b,.25f);
+        bool deferred = w.current.At(a) == Vector3.zero && w.current.At(b) == Vector3.zero;
+        e.ops.ApplyFlow();
+        var flow = w.current.At(b);
+        bool crossed = flow.x > 0 && flow.y == 0 && flow.z == 0 && w.current.At(a) == flow &&
+            w.newMass[a] == .75f && w.newMass[b] == .25f;
+        w.current.Clear();
+        e.ops.TransferOut(a,0,1,faceIndex,b,1f);
+        e.ops.ApplyFlow();
+        bool rejected = w.current.At(a) == Vector3.zero && w.current.At(b) == Vector3.zero;
+        sb.AppendLine("Течение: принятые и отклонённые заявки через границу чанка => " +
+            (deferred && crossed && rejected ? "PASS" : "FAIL"));
+
+        w.Clear();
+        int high = w.Idx(4,4,4), low = w.Idx(4,3,4);
+        e.ops.Create(high, fix.idWater);
+        new LiquidSystem(e.ctx).Flow();
+        bool falling = w.current.At(low).y < 0 && w.current.At(low).x == 0 &&
+            Mathf.Abs(fix.LiquidMass(e) - 1f) < 1e-5f;
+        for (int i = 0; i < 12; i++) w.current.Advance(30);
+        sb.AppendLine("Течение: падение, сохранение массы и затухание => " +
+            (falling && w.current.At(low) == Vector3.zero ? "PASS" : "FAIL"));
+
+        w.Clear();
+        int upstream = w.Idx(5,3,4), downstream = w.Idx(6,3,4);
+        e.ops.Create(upstream,fix.idWater);
+        e.ops.RelayQuarter(upstream,downstream);
+        bool relay = w.current.Velocity(downstream,fix.reg).x > 0;
+        w.current.Record(downstream,upstream,.25f);
+        sb.AppendLine("Течение: выравнивание поверхности и встречный поток => " +
+            (relay && w.current.At(downstream) == Vector3.zero ? "PASS" : "FAIL"));
+
+        var particles = new FreeParticles(w,e.ops,fix.reg,100);
+        Vector3 position = new Vector3(6.5f,3.5f,4.5f);
+        bool calm = particles.Drift(position,Vector3.zero,fix.idStone,.02f) == Vector3.zero;
+        w.current.Record(upstream,downstream,.5f);
+        var drift = particles.Drift(position,Vector3.zero,fix.idStone,.02f);
+        particles.Dispose();
+        sb.AppendLine("Течение: свободный осколок в покое и в струе => " +
+            (calm && drift.x > 0 && drift.y == 0 && drift.z == 0 ? "PASS" : "FAIL"));
+
+        bool swept = true;
+        foreach (byte id in new byte[] { fix.idSand, 10, 11 })
+        {
+            w.Clear();
+            e.ops.Create(upstream, id);
+            w.state[upstream] = 17;
+            var mix = LiquidMix.Pure(fix.idWater,.75f);
+            mix.Add(7,.25f);
+            w.SetMixture(downstream,mix);
+            w.state[downstream] = 31;
+            w.current.Record(upstream,downstream,1);
+            for (int step=0; step<512 && w.g[upstream]==id; step++)
+                w.current.Carry(e.ctx,5,3,4,upstream,id,step);
+            swept &= w.g[downstream] == id && w.state[downstream] == 17 && w.state[upstream] == 31 &&
+                w.Mixture(upstream).Amount(7) == .25f && w.mass[upstream] == 1;
+        }
+        sb.AppendLine("Течение: порошок, эффект и газ, сохранение смеси и состояний => " +
+            (swept ? "PASS" : "FAIL"));
     }
 
     static TestFixture.Env MakeSeeded(TestFixture fix, int seed)

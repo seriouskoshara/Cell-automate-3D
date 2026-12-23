@@ -112,20 +112,26 @@ public class LiquidSystem
     }
 
     // Один шаг воды: подготовка, обход всех чанков, завершение
-    public void Flow()
+    public void Flow() => Flow(true);
+
+    internal void Flow(bool advanceCurrent)
     {
-        int salt = BeginFlow();
+        int salt = BeginFlow(advanceCurrent);
         int chunkCount = c.w.chunkCount;
         for (int chunk = 0; chunk < chunkCount; chunk++)
             FlowChunk(chunk, salt);
         EndFlow();
+        if (advanceCurrent) c.w.current.Finish(c, null);
     }
 
     // Подготовка шага: номер вызова, набор затронутых чанков, копия массы и состояния.
     // Возвращает соль генератора для FlowChunk
-    public int BeginFlow()
+    public int BeginFlow() => BeginFlow(true);
+
+    internal int BeginFlow(bool advanceCurrent)
     {
         var w = c.w;
+        if (advanceCurrent) w.current.Advance(c.reg.StepsPerSecond > 0 ? c.reg.StepsPerSecond : 30f);
 
         flowCount++;
 
@@ -252,7 +258,7 @@ public class LiquidSystem
                     // Перепад в одну четверть устойчив. При большем перепаде отдаём половину разницы.
                     if (Units(rem) >= 2)
                     {
-                        int s = c.rnd.Ri(4);
+                        int s = w.current.FirstDirection(i, c.rnd.Ri(4));
                         for (int k = 0; k < 4; k++)
                         {
                             int d = (s + k) & 3;

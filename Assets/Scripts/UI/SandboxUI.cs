@@ -4,6 +4,7 @@ using TMPro;
 
 public class SandboxState
 {
+    public CurrentSettings currents = CurrentSettings.Default;
     public bool paused;
     public float stepsPerSecond = 30f;
     public int brush = 3;
@@ -25,6 +26,34 @@ public class SandboxUI
     int pendingBrush = -1;
     string editorError;
     bool showWarnings = true;
+    bool showCurrents;
+
+    void DrawCurrents(ref CurrentSettings o, bool gridOnly)
+    {
+        if (GUILayout.Button((showCurrents ? "▼ " : "▶ ") + "Воздействие течения  ·  " +
+            (o.enabled ? "вкл." : "выкл."))) showCurrents = !showCurrents;
+        if (!showCurrents) return;
+        o.enabled = GUILayout.Toggle(o.enabled, " Включить воздействие течения");
+        bool wasEnabled = GUI.enabled;
+        GUI.enabled = wasEnabled && o.enabled;
+        o.inertia = GUILayout.Toggle(o.inertia, " Инерция потока");
+        o.vortices = GUILayout.Toggle(o.vortices, " Завихрения у препятствий");
+        o.powder = GUILayout.Toggle(o.powder, " Перенос сыпучих материалов");
+        o.gas = GUILayout.Toggle(o.gas, " Перенос газов");
+        o.effects = GUILayout.Toggle(o.effects, " Перенос эффектов");
+        if (!gridOnly)
+        {
+            o.bodies = GUILayout.Toggle(o.bodies, " Снос и поворот тел");
+            o.cloth = GUILayout.Toggle(o.cloth, " Отклонение ткани");
+            o.player = GUILayout.Toggle(o.player, " Снос игрока");
+            o.particles = GUILayout.Toggle(o.particles, " Перенос частиц и листьев");
+            GUILayout.Label("Изменения мира");
+            o.erosion = GUILayout.Toggle(o.erosion, " Размывание грунта");
+            o.pressure = GUILayout.Toggle(o.pressure, " Разрушение напором");
+            o.uproot = GUILayout.Toggle(o.uproot, " Отрыв растений");
+        }
+        GUI.enabled = wasEnabled;
+    }
 
     public bool RulesOpen => editor != null && editor.isActiveAndEnabled;
     public bool Typing
@@ -106,6 +135,7 @@ public class SandboxUI
             s.flowDamping = Slider("Скорость течения", s.flowDamping, 0.1f, 1f);
             s.minMass = Slider("Мин. масса воды", s.minMass, 0.005f, 0.15f);
         }
+        DrawCurrents(ref s.currents, liquidControls);
         if (GUILayout.Button("Перегенерировать мир (R)")) regenRequested = true;
         if (GUILayout.Button("Редактор материалов (" + (library.materials.Count - 1) + ")", GUILayout.Height(32)))
         {

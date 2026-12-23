@@ -58,9 +58,8 @@ internal sealed class MaterialCard
             ChangedLayout();
         });
         Appearance(parent);
-        if (mat.kind == MatKind.Cloth) { Physics(parent); return; }
         Surface(parent);
-        Fragments(parent);
+        if (mat.kind != MatKind.Cloth) Fragments(parent);
         Physics(parent);
         StateAndDecay(parent);
     }
@@ -115,7 +114,7 @@ internal sealed class MaterialCard
                     library.CascadeRules(old, name);
                 }
                 title.text = name;
-                DecayChoice();
+                if (decay) DecayChoice();
                 refreshList();
                 notify();
             }
@@ -171,7 +170,7 @@ internal sealed class MaterialCard
             hex.image.color = Background;
         });
         Range(right, "Разброс цвета", () => mat.colorVariation, v => mat.colorVariation = v);
-        Range(right, "Размер вокселя", () => mat.size, v => mat.size = v, min: .2f);
+        Range(right, "Размер элемента", () => mat.size, v => mat.size = v, min: .2f);
         Range(right, "Свечение", () => mat.glow, v => mat.glow = v, 3);
     }
 
@@ -197,7 +196,7 @@ internal sealed class MaterialCard
         Range(right, "Металличность", () => mat.metallic, v => mat.metallic = v);
         if (mat.pattern == SurfacePattern.Plain) return;
         Range(left, "Выраженность", () => mat.detail, v => mat.detail = v);
-        Range(right, "Масштаб", () => mat.patternScale, v => mat.patternScale = v, 4, .25f);
+        Range(right, "Масштаб рисунка", () => mat.patternScale, v => mat.patternScale = v, 4, .25f);
     }
 
     void Fragments(Transform parent)
@@ -220,6 +219,7 @@ internal sealed class MaterialCard
         var heading = Row(box);
         ui.Label(heading, "Физические свойства", size: 18, bold: true);
         var (left, right) = Columns(box);
+        Range(right, mat.kind == MatKind.Liquid ? "Сила течения" : "Снос течением", () => mat.currentResponse, v => mat.currentResponse = v, 3);
         Action syncMass = null;
         var syncDensity = ui.Range(left, "Плотность", () => mat.density, v =>
         {
@@ -237,6 +237,7 @@ internal sealed class MaterialCard
                 Range(left, "Жёсткость", () => mat.clothStiffness, v => mat.clothStiffness = v, 1, .05f);
                 Range(left, "Растяжимость", () => mat.clothStretch, v => mat.clothStretch = v, 3, .05f);
                 Range(left, "Прочность", () => mat.strength, v => mat.strength = v, 100, 0);
+                Range(right, "Толщина", () => mat.thickness, v => mat.thickness = v, .5f, .01f);
                 Range(right, "Парусность", () => mat.clothSail, v => mat.clothSail = v, 4);
                 Range(right, "Впитываемость", () => mat.absorbency, v => mat.absorbency = v);
                 Range(right, "Горючесть", () => mat.flammability, v => mat.flammability = v);
@@ -247,6 +248,7 @@ internal sealed class MaterialCard
                     mat.passThrough ? 1 : 0, i => { mat.passThrough = i == 1; ChangedLayout(); });
                 if (mat.passThrough)
                     Range(right, "Расступание", () => mat.parting, v => mat.parting = v);
+                Range(left, "Прочность", () => mat.strength, v => mat.strength = v, 60);
                 ui.Label(right, "Опора", color: Muted);
                 ui.Choice(right, "Опора растения", new[] { "Без опоры", "Почва снизу", "Связь с древесиной" },
                     (int)mat.anchor, i => { mat.anchor = (PlantAnchor)i; notify(); });
@@ -258,7 +260,10 @@ internal sealed class MaterialCard
                     ChangedLayout();
                 }, 166, mat.indestructible ? Selected : Control, mat.indestructible ? Accent : Ink, 30);
                 if (!mat.indestructible)
+                {
                     Range(right, "Прочность", () => mat.strength, v => mat.strength = v, 60);
+                    Range(left, "Размываемость", () => mat.erodibility, v => mat.erodibility = v, 3);
+                }
                 else ui.Label(right, "Урон от взрывов и выстрелов отключён", color: Muted);
                 break;
             case MatKind.Powder:
@@ -294,8 +299,9 @@ internal sealed class MaterialCard
     {
         var box = ui.Box(parent, Panel);
         var top = Row(box);
-        ui.Label(top, "Состояние и распад", size: 18, bold: true);
-        ui.Label(top, "Время жизни 0 — без распада", 215, Muted, 14);
+        bool cloth = mat.kind == MatKind.Cloth;
+        ui.Label(top, cloth ? "Состояние узла" : "Состояние и распад", size: 18, bold: true);
+        if (!cloth) ui.Label(top, "Время жизни 0 — без распада", 215, Muted, 14);
         var (left, right) = Columns(box);
         var state = Row(left);
         ui.Label(state, "Состояние", 134, Muted);
@@ -304,6 +310,11 @@ internal sealed class MaterialCard
             mat.stateKind = (StateKind)i;
             ChangedLayout();
         });
+        if (cloth)
+        {
+            ui.Label(right, "Масса узла в карточке реакции — объём впитанной жидкости.", color: Muted, size: 14);
+            return;
+        }
         Range(left, "Время жизни, с", () => mat.lifetime, v => mat.lifetime = v, 30);
         if (mat.kind == MatKind.Liquid)
         {

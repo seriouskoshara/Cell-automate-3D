@@ -304,24 +304,7 @@ public class VoxelRenderer
                 Color c = new Color(d.color.r * f, d.color.g * f, d.color.b * f, 1f);
                 palette[i * S + s] = new Vector4(c.r, c.g, c.b, Mathf.Max(0f, d.glow));
                 var m = mats[i * S + s];
-                m.SetColor("_BaseColor", c);
-                bool gas = transmitting[i] && d.kind == MatKind.Gas;
-                m.renderQueue = transmitting[i] ? (gas ? 3050 : 3000) : 2000;
-                m.SetFloat("_WriteDepth", gas ? 0 : 1);
-                m.SetFloat("_Transmission", Mathf.Clamp01(d.transmission));
-                m.SetFloat("_Bevel", Mathf.Clamp(d.bevel,0,.2f));
-                m.SetShaderPassEnabled("ShadowCaster", !transmitting[i]);
-                if (gas) m.EnableKeyword("_CELL_GAS"); else m.DisableKeyword("_CELL_GAS");
-                if (transmitting[i] && !gas) m.EnableKeyword("_CELL_CLEAR"); else m.DisableKeyword("_CELL_CLEAR");
-                m.SetTexture("_BaseMap", d.surfaceTexture);
-                m.SetTexture("_BumpMap", d.normalMap);
-                if (d.normalMap) m.EnableKeyword("_NORMALMAP"); else m.DisableKeyword("_NORMALMAP");
-                m.SetFloat("_CustomMap", d.surfaceTexture ? 1f : 0f);
-                m.SetFloat("_Smoothness", 1f - Mathf.Clamp01(d.roughness));
-                m.SetFloat("_Metallic", Mathf.Clamp01(d.metallic));
-                m.SetFloat("_CellVariant", s);
-                m.SetVector("_Pattern", new Vector4((int)d.pattern, Mathf.Clamp01(d.detail),
-                    Mathf.Clamp(d.patternScale, .25f, 4), d.glow));
+                ApplySurface(m, d, c, s);
             }
         }
 
@@ -336,6 +319,29 @@ public class VoxelRenderer
             for (int c = 0; c < cc.Length; c++) cc[c] = new ChunkCache(mats.Length);
         }
         w.MarkAllDirty();
+    }
+
+    internal static void ApplySurface(Material m, MatDef d, Color c, int s)
+    {
+        bool transparent = d.transmission > 0;
+        m.SetColor("_BaseColor", c);
+        bool gas = transparent && d.kind == MatKind.Gas;
+        m.renderQueue = transparent ? (gas ? 3050 : 3000) : 2000;
+        m.SetFloat("_WriteDepth", gas ? 0 : 1);
+        m.SetFloat("_Transmission", Mathf.Clamp01(d.transmission));
+        m.SetFloat("_Bevel", Mathf.Clamp(d.bevel,0,.2f));
+        m.SetShaderPassEnabled("ShadowCaster", !transparent);
+        if (gas) m.EnableKeyword("_CELL_GAS"); else m.DisableKeyword("_CELL_GAS");
+        if (transparent && !gas) m.EnableKeyword("_CELL_CLEAR"); else m.DisableKeyword("_CELL_CLEAR");
+        m.SetTexture("_BaseMap", d.surfaceTexture);
+        m.SetTexture("_BumpMap", d.normalMap);
+        if (d.normalMap) m.EnableKeyword("_NORMALMAP"); else m.DisableKeyword("_NORMALMAP");
+        m.SetFloat("_CustomMap", d.surfaceTexture ? 1f : 0f);
+        m.SetFloat("_Smoothness", 1f - Mathf.Clamp01(d.roughness));
+        m.SetFloat("_Metallic", Mathf.Clamp01(d.metallic));
+        m.SetFloat("_CellVariant", s);
+        m.SetVector("_Pattern", new Vector4((int)d.pattern, Mathf.Clamp01(d.detail),
+            Mathf.Clamp(d.patternScale, .25f, 4), d.glow));
     }
 
     public void Dispose()

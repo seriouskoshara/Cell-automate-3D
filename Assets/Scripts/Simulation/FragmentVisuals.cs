@@ -11,6 +11,7 @@ public partial class FreeParticles
         public Color tint;
         public float age, lifetime, gravity, spin;
         public bool leaf;
+        public byte material;
     }
 
     FragmentVisual[] visuals;
@@ -106,7 +107,7 @@ public partial class FreeParticles
                 size = new Vector3(.65f, .65f, 5);
             }
             details[detailCount++] = new Detail {
-                position = center + direction * .3f, velocity = direction * speed,
+                material = material, position = center + direction * .3f, velocity = direction * speed,
                 size = size * width, gravity = spark ? 18 : 42,
                 lifetime = (large ? .42f : .17f) + .17f * Sample(ref seed), tint = color,
                 spin = spark ? 0 : d.fragmentSpin * (.8f + Sample(ref seed))
@@ -140,7 +141,7 @@ public partial class FreeParticles
             Color color = spark ? new Color(1, .68f, .25f, 3) : Color.Lerp(d.color, Color.white, liquid ? .12f : .22f);
             if (!spark) color.a = d.glow;
             details[detailCount++] = new Detail {
-                position = new Vector3(px[k], py[k], pz[k]) +
+                material = pmat[k], position = new Vector3(px[k], py[k], pz[k]) +
                     scatter.normalized * (landing ? .1f : .58f * d.fragmentSize),
                 velocity = (landing ? Vector3.zero : velocity * .38f) + scatter * (spark ? 10 : 4),
                 gravity = liquid ? 36 : spark ? 24 : 9,
@@ -162,7 +163,7 @@ public partial class FreeParticles
             var color = leafColors[id] * (.85f + Sample(ref seed) * .35f);
             color.a = .1f;
             details[detailCount++] = new Detail {
-                leaf = true, position = center + new Vector3(Sample(ref seed)-.5f, Sample(ref seed)-.5f, Sample(ref seed)-.5f),
+                material = (byte)id, leaf = true, position = center + new Vector3(Sample(ref seed)-.5f, Sample(ref seed)-.5f, Sample(ref seed)-.5f),
                 velocity = new Vector3(Sample(ref seed)-.5f, 0, Sample(ref seed)-.5f),
                 age = -Sample(ref seed) * .8f, lifetime = 2.8f + Sample(ref seed) * 1.5f,
                 spin = 100 + 190 * Sample(ref seed), tint = color, gravity = 5,
@@ -185,9 +186,23 @@ public partial class FreeParticles
             }
             if (d.age < 0) continue;
             d.velocity.y -= dt * d.gravity;
+            d.velocity = Drift(d.position, d.velocity, d.material, dt);
             if (d.leaf)
             {
-                if (d.gravity == 0) continue;
+                if (d.gravity == 0)
+                {
+                    if (!w.current.Settings.enabled || !w.current.Settings.particles) continue;
+                    var under = Vector3Int.FloorToInt(d.position - Vector3.up * .05f);
+                    if (w.In(under.x,under.y,under.z))
+                    {
+                        Vector3 flow = w.current.Velocity(w.Idx(under.x,under.y,under.z), reg);
+                        flow.y = 0;
+                        Vector3 next = d.position + flow * (reg.CurrentResponse(d.material) * dt);
+                        var to = Vector3Int.FloorToInt(next);
+                        if (w.In(to.x,to.y,to.z) && w.g[w.Idx(to.x,to.y,to.z)] == 0) d.position = next;
+                    }
+                    continue;
+                }
                 d.velocity.y = Mathf.Max(d.velocity.y, -3.4f);
                 float phase = d.age * 4 + d.spin;
                 d.position += new Vector3(1.3f * Mathf.Sin(phase), 0, .9f * Mathf.Cos(phase)) * dt;

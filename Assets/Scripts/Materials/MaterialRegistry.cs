@@ -17,7 +17,10 @@ public class MaterialRegistry
     public bool[] hasRule;
     public StateKind[] stateKind;
     public StateMerge[] stateMerge;
-    public float[] strength;
+    public float[] strength, erodibility;
+    float[] currentResponse;
+    // Минимальные реестры без библиотеки используют стандартный отклик.
+    internal float CurrentResponse(byte id) => currentResponse == null ? 1f : currentResponse[id];
     internal CellRules.CompiledRule[] contacts, tickRules;
     public readonly List<string> warnings = new List<string>();
 
@@ -64,6 +67,7 @@ public class MaterialRegistry
         kind = new MatKind[n];
         blockingPlant = new bool[256];
         anchors = new PlantAnchor[n]; woody = new bool[n];
+        currentResponse = new float[n];
         dens = new float[n]; visc = new float[n]; buoy = new float[n];
         lifeCh = new float[n]; size = new float[n]; vari = new float[n];
         minMassOf = new float[n]; dampOf = new float[n];
@@ -73,6 +77,7 @@ public class MaterialRegistry
         stateKind = new StateKind[n];
         stateMerge = new StateMerge[n];
         strength = new float[n];
+        erodibility = new float[n];
 
         var ids = new Dictionary<string, int>();
         for (int i = 0; i < n; i++)
@@ -106,6 +111,7 @@ public class MaterialRegistry
             anchors[i] = d.kind == MatKind.Plant ? d.anchor : PlantAnchor.None;
             woody[i] = d.kind == MatKind.Solid && (d.name == "Wood" || d.name == "Branch" || d.name == "BurningWood");
             dens[i] = d.density;
+            currentResponse[i] = Mathf.Clamp(d.currentResponse, 0, 3);
             brushVolume[i] = d.BrushVolume;
             visc[i] = d.viscosity;
             buoy[i] = d.buoyancy;
@@ -119,6 +125,7 @@ public class MaterialRegistry
             // [прочность]
             MaterialStrength.SetCustom(d.name, d.indestructible ? float.PositiveInfinity : d.strength);
             strength[i] = MaterialStrength.Get(d.name, d.kind);
+            erodibility[i] = Mathf.Clamp(d.erodibility, 0, 3);
             stateKind[i] = d.stateKind;
             stateMerge[i] = d.stateMerge;
 

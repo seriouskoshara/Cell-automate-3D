@@ -11,6 +11,8 @@ Shader "CellAutomate/VoxelLiquid"
         _CellVariant("Variant", Float) = 0
         _BaseColor("Tint", Color) = (1,1,1,1)
         _Metallic("Metallic", Range(0,1)) = 0
+        [HideInInspector] _SurfaceCondition("Wetness and heat", 2D) = "black" {}
+        [HideInInspector] _Fabric("Element size and variation", Vector) = (0,0,0,0)
         _Pattern("Pattern, strength, scale, glow", Vector) = (0,0,1,0)
         _LiquidOptics("Transmission, smoothness, ripples, metallic", Vector) = (0,0,0,0)
         [HideInInspector] _Wear("Fracture and char", Vector) = (0,0,0,0)
@@ -72,6 +74,9 @@ Shader "CellAutomate/VoxelLiquid"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
             float _Transmission, _Bevel;
             float _CustomMap;
+            float4 _Fabric, _SurfaceCondition_TexelSize;
+            TEXTURE2D(_SurfaceCondition);
+            SAMPLER(sampler_SurfaceCondition);
             #include "../SurfacePattern.hlsl"
             #include "../CellHaze.hlsl"
             #include "../WorldIrradiance.hlsl"
@@ -129,6 +134,19 @@ Shader "CellAutomate/VoxelLiquid"
                 else
                     if (_VoxelQuality.z < .5) ApplyCellPattern(uv, world, _Pattern.xyz, _CellVariant, surface);
                 float2 wear = UNITY_ACCESS_INSTANCED_PROP(Liquid, _Wear).xy;
+                if (_Fabric.x > 0)
+                {
+                    float2 tile = uv / _Fabric.x;
+                    float2 border = abs(frac(tile) - .5);
+                    float seam = smoothstep(.46 - _Bevel, .5, max(border.x, border.y));
+                    surface.albedo *= 1 + (CellGrain(floor(tile)) - .5) * _Fabric.y - .1 * seam;
+                    float2 texel = _SurfaceCondition_TexelSize.xy;
+                    float2 st = uv * _Fabric.zw * (1 - texel) + .5 * texel;
+                    float2 state = SAMPLE_TEXTURE2D(_SurfaceCondition, sampler_SurfaceCondition, st).rg;
+                    surface.albedo *= 1 - .38 * state.r;
+                    surface.smoothness = lerp(surface.smoothness, 1, .32 * state.r);
+                    wear.y = max(wear.y, state.g);
+                }
                 if (wear.y * _VoxelQuality.y > 0)
                 {
                     float soot = saturate(wear.y * _VoxelQuality.y * (.58+.62*CellGrain(floor(uv*19))));
@@ -206,7 +224,7 @@ Shader "CellAutomate/VoxelLiquid"
                     }
                     return half4(CellHaze(_BaseColor.rgb,input.positionWS), 1-exp(-max(0,stop-mid+radius)*density*(1-_Transmission)*2.52/samples));
                 #else
-                    if (_Bevel > 0)
+                    if (_Bevel > 0 && _Fabric.x == 0)
                     {
                         float3 edge = p - clamp(p, -.5+_Bevel, .5-_Bevel);
                         if (dot(edge,edge) > 1e-8)

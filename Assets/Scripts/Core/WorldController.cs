@@ -86,6 +86,9 @@ public class WorldController : MonoBehaviour
     public float liquidSpeedMax = 2f;
 
 
+    [Header("Воздействие течения")]
+    public CurrentSettings currents = CurrentSettings.Default;
+
     [Header("Liquids (mass based)")]
     public float minMass = 0.03f;
     public float maxCompress = 0.02f;
@@ -148,6 +151,7 @@ public class WorldController : MonoBehaviour
     public bool EditingRules => ui != null && (ui.RulesOpen || ui.Typing);
     SandboxState st;
     PlayerController player;
+    internal PlayerController Player => player;
     ColumnStore store;
     internal ColumnStore Columns => store;
     ColumnStreamer streamer;
@@ -206,6 +210,7 @@ public class WorldController : MonoBehaviour
 
 
         w = new VoxelWorld(sx, sy, sz);
+        w.current.Configure(currents);
         ops = new CellOperations(w);
         reg = new MaterialRegistry();
         rnd = new SimRandom((uint)Environment.TickCount);
@@ -393,7 +398,7 @@ public class WorldController : MonoBehaviour
 
         // Всё, что трогает мир, выполняется только когда фоновый тик закончен
         JoinSimulation();
-
+        w.current.Configure(currents);
 
         if (ui.ConsumeEditorChanges(ref selected)) RebuildTables();
         if (pendingRegen)
@@ -692,7 +697,12 @@ public class WorldController : MonoBehaviour
 
 
         if (shooter?.Editing == true) shooter.Draw();
-        else ui.Draw(st, library, reg, ops);
+        else
+        {
+            st.currents = currents;
+            ui.Draw(st, library, reg, ops);
+            currents = st.currents;
+        }
 
 
         paused = st.paused;
