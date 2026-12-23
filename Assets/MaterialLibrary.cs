@@ -33,7 +33,6 @@ public class MatDef
     public float density = 1f;
     [Tooltip("Отклик подвижного материала на течение. 0 отключает снос, 1 — обычный отклик.")]
     [Range(0, 3)] public float currentResponse = 1f;
-    [Range(.01f, .5f)] public float thickness = .0625f;
     [Range(.05f, 1)] public float clothStiffness = .8f;
     [Range(.05f, 3)] public float clothStretch = .75f;
     [Range(0, 4)] public float clothSail = 1f;

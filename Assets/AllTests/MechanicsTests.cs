@@ -135,8 +135,40 @@ public partial class BodyManager
 
             model.furnitureKind = BlockModel.FurnitureKind.Cloth;
             model.cloth.materialId = 20;
-            model.cloth.width = 2; model.cloth.height = 3;
-            model.cloth.columns = 3; model.cloth.rows = 4;
+            model.cloth.width = 3; model.cloth.height = 4;
+            model.blocks.Clear();
+            var cotton = library.materials[20];
+            var generated = model.cloth.Generate(cotton);
+            bool scale = generated.Count == 192 && generated[0].Size == .25f;
+            model.blocks.AddRange(model.cloth.Generate(new MatDef { id=20, kind=MatKind.Cloth, size=1 }));
+            var custom = new System.Collections.Generic.List<BlockModel.Block> {
+                new BlockModel.Block { min=Vector3.zero, divisions=4, materialId=20, clothPin=true },
+                new BlockModel.Block { min=Vector3.forward*.25f, divisions=4, materialId=fix.idStone },
+                new BlockModel.Block { min=Vector3.right*.5f, divisions=4, materialId=20 }
+            };
+            var selected = new BlockModel.ClothDefinition { pins=BlockModel.ClothPins.Selected };
+            var mixed = ClothSimulation.Create(selected,custom,library,null,1,Quaternion.identity,Vector3.zero);
+            mixed.Step(.02f,Vector3.down*10,6);
+            bool layers = mixed.IsPinned(0) && !mixed.IsPinned(1) && mixed.Mass(1)>mixed.Mass(0) &&
+                mixed.Position(2).y < mixed.Position(0).y && mixed.Material(1).id==fix.idStone;
+            var mesh = new Mesh();
+            var surface = new ClothSurface();
+            surface.Build(mesh,mixed,Vector3.zero);
+            layers &= mesh.subMeshCount==2 && mesh.triangles.Length==108;
+            mixed.SetMaterial(2,library.materials[fix.idStone]);
+            surface.Build(mesh,mixed,Vector3.zero);
+            layers &= mesh.GetIndexCount(1)==72;
+            mixed.SetMaterial(2,cotton);
+            mixed.Tear(1);
+            surface.Build(mesh,mixed,Vector3.zero);
+            layers &= mesh.triangles.Length==72 && mesh.GetIndexCount(1)==0;
+            Destroy(mesh);
+            report.AppendLine("Ткань: слои, отверстие, разные материалы и ручное крепление => " + (layers ? "PASS" : "FAIL"));
+            var hanging = ClothSimulation.Create(new BlockModel.ClothDefinition { width=6, height=6,
+                pins=BlockModel.ClothPins.Corners, materialId=20 },null,library,null,.25f,Quaternion.identity,Vector3.zero);
+            for (int tick=0; tick<120; tick++) hanging.Step(.02f,Vector3.down*9.81f,6,wind:new Vector3(.3f,0,.15f));
+            report.AppendLine("Штора 24 × 24 на двух углах под ветром => " +
+                (hanging.Count==576 && hanging.BrokenLinks==0 && hanging.Position(575).y > -2 ? "PASS" : "FAIL"));
             for (int x = 7; x <= 9; x++) CreateSolidCell(new Vector3Int(x, 10, 8));
             bool hung = TryHangClothModel(model, new Vector3Int(8,10,8), Vector3Int.forward);
             bool clothOk = hung && clothSheets.Count > 0;
@@ -146,19 +178,13 @@ public partial class BodyManager
                 SceneManager.MoveGameObjectToScene(sheet.go, scene);
                 int intact = sheet.mesh.triangles.Length;
                 var sim = sheet.simulation;
-                var f = sheet.fabric;
-                float size = f.size;
                 float volume = 0;
                 for (int i = 0; i < sim.Count; i++) volume += NodeVolume(sheet,i);
-                bool geometry = Mathf.Abs(volume - 6*f.thickness) < 1e-5f &&
-                    Mathf.Abs(sheet.mesh.bounds.size.z - f.thickness*wc.voxelSize) < 1e-5f;
-                f.size = 1;
-                UpdateClothSurface(sheet);
-                geometry &= sheet.mesh.triangles.Length < intact && sheet.material.shader == Resources.Load<Shader>("VoxelLiquid");
-                f.size = size;
-                UpdateClothSurface(sheet);
-                report.AppendLine("Ткань: размер элемента, толщина, объём и общий шейдер => " + (geometry ? "PASS" : "FAIL"));
-                clothOk &= sim.Width == 3 && sim.Height == 4 && sim.IsPinned(0) && sim.IsPinned(1) && sim.IsPinned(2);
+                bool geometry = scale && Mathf.Abs(volume - 12) < 1e-5f && intact == 36*sim.Count &&
+                    sheet.mesh.vertexCount == 24*sim.Count && Mathf.Abs(sheet.mesh.bounds.size.z-wc.voxelSize)<1e-5f &&
+                    sheet.materials[0].shader == Resources.Load<Shader>("VoxelLiquid");
+                report.AppendLine("Ткань: кубы, размер материала, объём и общий шейдер => " + (geometry ? "PASS" : "FAIL"));
+                clothOk &= sim.Count == 12 && sim.IsPinned(0) && sim.IsPinned(1) && sim.IsPinned(2);
                 ops.Clear(w.Idx(8,10,8));
                 StepCloth(.02f);
                 clothOk &= sim.IsPinned(0) && !sim.IsPinned(1) && sim.IsPinned(2);
@@ -172,7 +198,7 @@ public partial class BodyManager
                 w.SetMixture(wet, mix);
                 Soak(sheet, 4, wet, .25f);
                 UpdateClothSurface(sheet);
-                bool soaked = sheet.condition.GetPixel(1,1).r > 0 && sheet.condition.GetPixel(0,0).r == 0 &&
+                bool soaked = sheet.condition.GetPixel(4,0).r > 0 && sheet.condition.GetPixel(0,0).r == 0 &&
                     sim.Load(4) > 0 && w.Mixture(wet).Amount(7) == .25f &&
                     Mathf.Abs(w.mass[wet] + sheet.water[4].Total - .75f) < 1e-5f;
                 var start = sim.Position(4) / wc.voxelSize - Vector3.forward;
@@ -203,6 +229,33 @@ public partial class BodyManager
                     (sim.Torn(0) && sheet.mesh.triangles.Length < intact ? "PASS" : "FAIL"));
             }
             report.AppendLine("Модель ткани: размеры и потеря крепления => " + (clothOk ? "PASS" : "FAIL"));
+
+            // Сброс через тот же путь, что при разрушении опоры в игре.
+            ClearCloth();
+            model.cloth.width = model.cloth.height = 6;
+            model.blocks = model.cloth.Generate(cotton);
+            for (int x=13; x<=29; x++)
+            for (int z=13; z<=29; z++) CreateSolidCell(new Vector3Int(x,2,z));
+            for (int x=17; x<=23; x++) CreateSolidCell(new Vector3Int(x,20,20));
+            bool landed = TryHangClothModel(model,new Vector3Int(20,20,20),Vector3Int.forward);
+            if (landed)
+            {
+                var drop = clothSheets[0];
+                SceneManager.MoveGameObjectToScene(drop.go,scene);
+                for (int x=17; x<=23; x++) ops.Clear(w.Idx(x,20,20));
+                for (int tick=0; tick<110; tick++) StepCloth(.02f);
+                var sim = drop.simulation;
+                float min = float.PositiveInfinity, max = float.NegativeInfinity;
+                for (int i=0; i<sim.Count; i++)
+                {
+                    float y = sim.Position(i).y / wc.voxelSize;
+                    min = Mathf.Min(min,y);
+                    max = Mathf.Max(max,y);
+                }
+                landed = sim.Count==576 && sim.BrokenLinks==0 && sim.Holes==0 &&
+                    min>=3.12f && min<3.2f && max<8f;
+            }
+            report.AppendLine("Штора 24 × 24: падение на пол без разрыва и проваливания => " + (landed ? "PASS" : "FAIL"));
 
             void CreateSolidCell(Vector3Int p) => ops.Create(w.Idx(p.x, p.y, p.z), fix.idStone);
         }
@@ -284,16 +337,29 @@ public partial class BodyManager
             bool partial = grid.g[above] == 12 && grid.mass[above] == .005f &&
                 Math.Abs(held.Amount(6) - .015f) < 1e-6f;
             report.AppendLine("Хлопок: частичный перенос влаги вверх по таймеру => " + (partial ? "PASS" : "FAIL"));
+            lib.materials.Add(new MatDef { id=21, name="Лён", kind=MatKind.Cloth });
+            rule.sets[0].results[0] = new CellRules.RuleResult { material="Лён" };
+            engine = Build();
+            var swap = engine.Apply(origin,-1,0,20,true,ref held,ref state,1,5);
+            report.AppendLine("Ткань: замена материала куба реакцией => " +
+                (swap==StoredReaction.Outcome.Changed && engine.ResultMaterial==21 ? "PASS" : "FAIL"));
         }
         finally { if (Application.isPlaying) Destroy(lib); else DestroyImmediate(lib); }
     }
 
     static void TestCloth(StringBuilder report)
     {
+        ClothSimulation Grid(int width,int height,float size,Vector3 origin)
+        {
+            var c = new BlockModel.ClothDefinition { width=width, height=height };
+            var blocks = c.Generate(new MatDef { kind=MatKind.Cloth, size=1 });
+            return new ClothSimulation(c,blocks,new MatDef[blocks.Count],size,Quaternion.identity,origin-blocks[0].Box.center*size);
+        }
         float Drift(float response)
         {
-            var sim = new ClothSimulation(3,3,1,Vector3.zero,Vector3.right,Vector3.down);
-            sim.Configure(new MatDef { kind = MatKind.Cloth, currentResponse = response });
+            var sim = Grid(3,3,1,Vector3.zero);
+            var material = new MatDef { kind = MatKind.Cloth, currentResponse = response };
+            for (int i=0; i<sim.Count; i++) sim.SetMaterial(i,material);
             for (int i = 0; i < sim.Count; i++)
                 sim.SetFluid(i,1,1,1,4,Vector3.forward * 3);
             sim.Step(.02f,Vector3.zero,3);
@@ -301,9 +367,9 @@ public partial class BodyManager
         }
         report.AppendLine("Течение: отклик ткани и нулевой коэффициент => " +
             (Drift(1) > 0 && Drift(0) == 0 ? "PASS" : "FAIL"));
-        var cloth = new ClothSimulation(6, 5, .25f, new Vector3(0, 2, 0), Vector3.right, Vector3.down);
-        var dry = new ClothSimulation(3, 3, 1f, Vector3.zero, Vector3.right, Vector3.down);
-        var wet = new ClothSimulation(3, 3, 1f, Vector3.zero, Vector3.right, Vector3.down);
+        var cloth = Grid(6,5,.25f,new Vector3(0,2,0));
+        var dry = Grid(3,3,1,Vector3.zero);
+        var wet = Grid(3,3,1,Vector3.zero);
         for (int i = 0; i < dry.Count; i++)
         {
             dry.SetPinned(i, false); wet.SetPinned(i, false); wet.SetLoad(i, 2f);
@@ -322,12 +388,14 @@ public partial class BodyManager
         report.AppendLine("Ткань: сухая всплывает, насыщенная погружается => " +
             (dry.Position(4).y > -1 && wet.Position(4).y < -1 ? "PASS" : "FAIL"));
         dry.Separate(4, wet, 4, .1f);
+        dry.ResolveContacts();
+        wet.ResolveContacts();
         report.AppendLine("Ткань: разделение двух полотен => " +
             (Vector3.Distance(dry.Position(4), wet.Position(4)) >= .0999f ? "PASS" : "FAIL"));
-        dry.Configure(new MatDef { kind = MatKind.Cloth, clothStretch = .1f });
+        dry.SetMaterial(4,new MatDef { kind = MatKind.Cloth, clothStretch = .1f });
         dry.Impulse(4, Vector3.forward * 2);
         dry.Step(.02f, Vector3.zero, 2);
-        report.AppendLine("Ткань: разрыв при растяжении => " + (dry.Holes > 0 ? "PASS" : "FAIL"));
+        report.AppendLine("Ткань: разрыв при растяжении => " + (dry.BrokenLinks > 0 && dry.Holes == 0 ? "PASS" : "FAIL"));
         Vector3 pin = cloth.Position(0);
         Vector3 Floor(Vector3 p, Vector3 old) { p.y = Mathf.Max(1.1f, p.y); return p; }
         for (int i = 0; i < 120; i++) cloth.Step(.02f, new Vector3(2f, -9.81f, 0f), 8, Floor);
@@ -336,10 +404,10 @@ public partial class BodyManager
         {
             Vector3 p = cloth.Position(i);
             stable &= p.y >= 1.099f && !float.IsNaN(p.x) && !float.IsNaN(p.y) && !float.IsNaN(p.z);
-            if (i % cloth.Width != 0)
+            if (i % 6 != 0)
                 stable &= Vector3.Distance(p, cloth.Position(i - 1)) < .34f;
         }
-        for (int x = 0; x < cloth.Width; x++) cloth.SetPinned(x, false);
+        for (int x = 0; x < 6; x++) cloth.SetPinned(x, false);
         for (int i = 0; i < 20; i++) cloth.Step(.02f, Vector3.down * 9.81f, 8);
         bool falls = cloth.Position(0).y < pin.y - .1f;
         report.AppendLine("Ткань: закрепление, длины, пол и освобождение => " + (stable && falls ? "PASS" : "FAIL"));

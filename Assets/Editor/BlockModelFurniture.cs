@@ -11,7 +11,6 @@ public partial class BlockModelWindow
     ClothSimulation furnitureSim;
     Mesh furnitureMesh;
     readonly ClothSurface furnitureSurface = new ClothSurface();
-    MatDef previewFabric;
 
     static Vector3[] ClothCorners(BlockModel.ClothDefinition c) => new[]
     {
@@ -76,11 +75,11 @@ public partial class BlockModelWindow
         bool active = model.furnitureKind == kind;
         if (!active && model.furnitureKind != BlockModel.FurnitureKind.None)
             EditorGUILayout.HelpBox(door ? "Петля отключит ткань. Настройки сохранятся."
-                : "Полотно отключит петлю. Настройки сохранятся.", MessageType.Info);
+                : "Ткань отключит петлю. Настройки сохранятся.", MessageType.Info);
         if (GUILayout.Button(door ? (active ? "Снять петлю" : "Добавить петлю")
-                                  : (active ? "Отключить ткань" : "Создать полотно")))
+                                  : (active ? "Отключить ткань" : "Включить ткань")))
         {
-            RecordModel(door ? "Петля створки" : "Полотно");
+            RecordModel(door ? "Петля створки" : "Ткань");
             if (!active && !(door ? model.doorConfigured : model.clothConfigured)) SetFurnitureDefaults(kind);
             model.doorConfigured |= door || model.furnitureKind == BlockModel.FurnitureKind.Door;
             model.clothConfigured |= !door || model.furnitureKind == BlockModel.FurnitureKind.Cloth;
@@ -133,15 +132,18 @@ public partial class BlockModelWindow
         furnitureScroll = GUILayout.BeginScrollView(furnitureScroll);
         var old = model.cloth ?? new BlockModel.ClothDefinition();
         EditorGUI.BeginChangeCheck();
-        Vector3 corner = EditorGUILayout.Vector3Field("Верхний угол", old.corner);
+        bool generate = model.blocks.Count == 0;
+        Vector3 corner = generate ? EditorGUILayout.Vector3Field("Верхний угол", old.corner) : old.corner;
         var u = DirectionField("Направление ширины", old.widthAxis);
         var v = DirectionField("Направление высоты", old.downAxis);
-        float width = Mathf.Max(.01f, EditorGUILayout.FloatField("Ширина", old.width));
-        float height = Mathf.Max(.01f, EditorGUILayout.FloatField("Высота", old.height));
-        int columns = EditorGUILayout.IntSlider("Столбцы", old.columns, 2, 32);
-        int rows = EditorGUILayout.IntSlider("Строки", old.rows, 2, 48);
+        float width = old.width, height = old.height;
+        if (generate)
+        {
+            width = Mathf.Max(.01f,EditorGUILayout.FloatField("Ширина", width));
+            height = Mathf.Max(.01f,EditorGUILayout.FloatField("Высота", height));
+        }
         var pins = (BlockModel.ClothPins)EditorGUILayout.Popup("Крепления", (int)old.pins,
-            new[] { "Верхний край", "Углы" });
+            new[] { "Верхний край", "Углы", "Выбранные кубы" });
         int iterations = EditorGUILayout.IntSlider("Итерации", old.iterations, 1, 16);
         float wind = Mathf.Max(0f, EditorGUILayout.FloatField("Сила ветра", old.windScale));
         int materialId = old.materialId;
@@ -166,24 +168,49 @@ public partial class BlockModelWindow
             model.cloth = new BlockModel.ClothDefinition
             {
                 corner = corner, widthAxis = u, downAxis = v, width = width, height = height,
-                columns = columns, rows = rows, pins = pins, iterations = iterations,
+                pins = pins, iterations = iterations,
                 windScale = wind, materialId = materialId
             };
             EditorUtility.SetDirty(model);
             ReleaseFurniturePreview();
         }
-        if (GUILayout.Button("По габаритам"))
+        if (generate && model.library && model.cloth != null && model.cloth.ValidAxes)
         {
-            Undo.RecordObject(model, "Размер ткани");
-            FitFurnitureBounds(kind); EditorUtility.SetDirty(model);
-            ReleaseFurniturePreview(); Frame();
+            var fabric = model.library.materials.Find(m => m.id == materialId);
+            if (fabric != null)
+            {
+                int d = model.cloth.Divisions(fabric);
+                GUILayout.Label($"Куб 1/{d} клетки. После создания редактируйте блоки на вкладке «Модель».", EditorStyles.wordWrappedMiniLabel);
+                if (GUILayout.Button("Создать кубы из размеров"))
+                {
+                    var cubes = model.cloth.Generate(fabric);
+                    if (cubes == null) ShowNotification(new GUIContent("Проверьте материал и лимит 8192 кубов"));
+                    else
+                    {
+                        RecordModel("Создать кубы ткани");
+                        model.blocks.AddRange(cubes);
+                        brush = d;
+                        this.materialId = materialId;
+                        EditorUtility.SetDirty(model);
+                        ResetFurniturePreview();
+                        Frame();
+                        GUIUtility.ExitGUI();
+                    }
+                }
+            }
         }
-        FurniturePickButton();
-        bool valid = model.cloth != null && model.cloth.ValidAxes;
+        else if (!generate)
+        {
+            GUILayout.Label($"Кубов в модели — {model.blocks.Count}. Размер и материал задаёт каждый блок. Выбранный материал ткани можно заменить при установке.", EditorStyles.wordWrappedMiniLabel);
+            if (pins == BlockModel.ClothPins.Selected) FurniturePickButton();
+            else furniturePicking = false;
+        }
+        string error = ClothError();
+        bool valid = error == null;
         if (!valid)
         {
             furniturePreview = false;
-            EditorGUILayout.HelpBox("Направления ширины и высоты должны быть перпендикулярны.", MessageType.Warning);
+            EditorGUILayout.HelpBox(error,MessageType.Warning);
         }
         using (new EditorGUI.DisabledScope(!valid))
             furniturePreview = GUILayout.Toggle(furniturePreview, "Проверить ткань", "Button");
@@ -198,14 +225,36 @@ public partial class BlockModelWindow
         GUILayout.EndScrollView();
     }
 
+    string ClothError()
+    {
+        var c = model.cloth;
+        if (c == null || !c.ValidAxes) return "Направления должны быть перпендикулярны.";
+        if (!model.library) return "Выберите библиотеку материалов.";
+        if (model.blocks.Count == 0)
+        {
+            var m = model.library.materials.Find(mat => mat.id == c.materialId);
+            if (m == null || m.kind != MatKind.Cloth) return "Выберите материал ткани.";
+            int d = c.Divisions(m);
+            if ((long)Mathf.Max(1,Mathf.RoundToInt(c.width*d))*Mathf.Max(1,Mathf.RoundToInt(c.height*d)) >
+                BlockModel.ClothDefinition.Limit) return "Уменьшите размеры до 8192 кубов.";
+        }
+        if (model.blocks.Count > BlockModel.ClothDefinition.Limit) return "Допускается до 8192 кубов.";
+        if (model.blocks.Exists(b => b.IsWedge)) return "Замените клинья кубами.";
+        if (model.blocks.Exists(b => b.materialId <= 0 || b.materialId >= model.library.materials.Count))
+            return "Проверьте материалы блоков.";
+        if (c.pins == BlockModel.ClothPins.Selected && !model.blocks.Exists(b => b.clothPin))
+            return "Создайте кубы и отметьте хотя бы одно крепление.";
+        return null;
+    }
+
     void StandControls()
     {
         if (model.furnitureKind == BlockModel.FurnitureKind.None) return;
         bool door = model.furnitureKind == BlockModel.FurnitureKind.Door;
         GUILayout.Label(door ? "Створка на петле · H / U" : "Ткань на стене · J", EditorStyles.boldLabel);
         bool valid = door ? model.blocks.Count > 0 && model.door != null && Mathf.Abs(model.door.openAngle) >= 1
-                          : model.cloth != null && model.cloth.ValidAxes;
-        if (!valid) EditorGUILayout.HelpBox(door ? "Проверьте блоки и угол петли." : "Проверьте направления ткани.", MessageType.Warning);
+                          : ClothError() == null;
+        if (!valid) EditorGUILayout.HelpBox(door ? "Проверьте блоки и угол петли." : ClothError(), MessageType.Warning);
         using (new EditorGUI.DisabledScope(!valid || Application.isPlaying || !sceneWorld))
             if (GUILayout.Button("Назначить на стенд")) AssignFurniture();
     }
@@ -218,10 +267,11 @@ public partial class BlockModelWindow
 
     void FurniturePickButton()
     {
+        bool cloth = model.furnitureKind == BlockModel.FurnitureKind.Cloth;
         furniturePicking = GUILayout.Toggle(furniturePicking,
-            furniturePicking ? "Отмена выбора" : "Указать точку на блоке", "Button");
+            furniturePicking ? "Отмена выбора" : cloth ? "Изменить крепление куба" : "Указать точку на блоке", "Button");
         if (furniturePicking) { furniturePreview = false; furniturePlaying = false; }
-        GUILayout.Label("Выберите точку щелчком по видимому блоку.", EditorStyles.wordWrappedMiniLabel);
+        GUILayout.Label(cloth ? "Щелчок по кубу ставит или снимает крепление." : "Выберите точку щелчком по видимому блоку.", EditorStyles.wordWrappedMiniLabel);
     }
 
     void PickFurniturePoint(BlockModel.Block block, Vector3 contact)
@@ -242,17 +292,12 @@ public partial class BlockModelWindow
         else if (model.furnitureKind == BlockModel.FurnitureKind.Cloth)
         {
             if (model.cloth == null) model.cloth = new BlockModel.ClothDefinition();
-            int face = 0;
-            float closest = float.PositiveInfinity;
-            for (int i = 0; i < 3; i++)
+            int index = model.blocks.IndexOf(block);
+            if (index >= 0)
             {
-                float d = Mathf.Min(Mathf.Abs(contact[i] - b.min[i]), Mathf.Abs(contact[i] - b.max[i]));
-                if (d < closest) { closest = d; face = i; }
+                block.clothPin = !block.clothPin;
+                model.blocks[index] = block;
             }
-            Vector3 p = contact;
-            for (int i = 0; i < 3; i++) p[i] = Mathf.Clamp(Mathf.Round(p[i] * Grid) / Grid, b.min[i], b.max[i]);
-            p[face] = contact[face] < b.center[face] ? b.min[face] : b.max[face];
-            model.cloth.corner = p;
         }
         EditorUtility.SetDirty(model);
         furniturePicking = false;
@@ -304,7 +349,7 @@ public partial class BlockModelWindow
     void ReleaseFurniturePreview()
     {
         if (furnitureMesh) DestroyImmediate(furnitureMesh);
-        furnitureMesh = null; furnitureSim = null; previewFabric = null;
+        furnitureMesh = null; furnitureSim = null;
         furnitureTime = furnitureAccumulator = 0;
     }
 
@@ -312,13 +357,8 @@ public partial class BlockModelWindow
     {
         if (furnitureSim != null || !model || model.cloth == null || !model.cloth.ValidAxes) return;
         var c = model.cloth;
-        int cols = Mathf.Clamp(c.columns, 2, 32), rows = Mathf.Clamp(c.rows, 2, 48);
-        furnitureSim = new ClothSimulation(cols, rows, Mathf.Max(.01f,c.width) / (cols - 1),
-            Mathf.Max(.01f,c.height) / (rows - 1), c.corner, BlockModel.Axis(c.widthAxis), BlockModel.Axis(c.downAxis));
-        previewFabric = model.library ? model.library.materials.Find(m => m.id == c.materialId) : null;
-        furnitureSim.Configure(previewFabric);
-        if (c.pins == BlockModel.ClothPins.Corners)
-            for (int x = 1; x < cols - 1; x++) furnitureSim.SetPinned(x, false);
+        furnitureSim = ClothSimulation.Create(c,model.blocks,model.library,null,1,Quaternion.identity,Vector3.zero);
+        if (furnitureSim == null) return;
         furnitureMesh = new Mesh { name = "Предпросмотр ткани", hideFlags = HideFlags.HideAndDontSave };
         furnitureMesh.MarkDynamic();
         UpdateFurnitureMesh();
@@ -327,7 +367,7 @@ public partial class BlockModelWindow
     void UpdateFurnitureMesh()
     {
         if (furnitureMesh && furnitureSim != null)
-            furnitureSurface.Build(furnitureMesh, furnitureSim, previewFabric, Vector3.zero, 1);
+            furnitureSurface.Build(furnitureMesh, furnitureSim, Vector3.zero);
     }
 
     void FurnitureUpdate()
@@ -354,8 +394,11 @@ public partial class BlockModelWindow
     {
         EnsureFurnitureCloth();
         if (furnitureMesh == null) return;
-        props.SetColor("_Color", colors.TryGetValue(model.cloth.materialId, out var color) ? color : new Color(.55f,.23f,.14f));
-        preview.DrawMesh(furnitureMesh, Matrix4x4.identity, solid, 0, props);
+        for (int i=0; i<furnitureSurface.Materials.Count; i++)
+        {
+            props.SetColor("_Color",furnitureSurface.Materials[i].color);
+            preview.DrawMesh(furnitureMesh, Matrix4x4.identity, solid, i, props);
+        }
     }
 
     void DrawFurnitureGuides(Rect rect, Camera cam, float unit)
@@ -380,7 +423,13 @@ public partial class BlockModelWindow
         {
             var c = model.cloth;
             Handles.color = Color.cyan;
-            Handles.DrawAAPolyLine(2f, Project(c.Point(0,0)), Project(c.Point(1,0)), Project(c.Point(1,1)),
+            if (model.blocks.Count > 0)
+            {
+                if (c.pins == BlockModel.ClothPins.Selected)
+                    foreach (var b in model.blocks)
+                        if (b.clothPin) Handles.DrawSolidDisc(Project(b.Box.center),Vector3.forward,5);
+            }
+            else Handles.DrawAAPolyLine(2f, Project(c.Point(0,0)), Project(c.Point(1,0)), Project(c.Point(1,1)),
                 Project(c.Point(0,1)), Project(c.Point(0,0)));
         }
         Handles.color = previous;

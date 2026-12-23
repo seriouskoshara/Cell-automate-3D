@@ -16,6 +16,7 @@ internal sealed class StoredReaction
     int count;
     bool blocked;
     internal float capacity;
+    internal byte ResultMaterial => local.g[0];
 
     internal StoredReaction(VoxelWorld world, CellOperations ops, MaterialRegistry reg, uint seed)
     {
@@ -110,14 +111,13 @@ internal sealed class StoredReaction
         if (!changed) return Outcome.None;
 
         byte result = local.g[0];
-        bool removed = shell && result != id;
+        bool removed = shell && result != id && reg.kind[result] != MatKind.Cloth;
         if (removed && !ready) return Outcome.Pending;
         var next = contents;
         float output = local.mass[0];
         bool emit = false;
         if (shell)
         {
-            if (result != id && reg.kind[result] == MatKind.Cloth) return Outcome.None;
             if (output > mass && (!ops.IsLiquid(other) || !next.Add(other, output - mass))) return Outcome.None;
             if (output < mass) next = contents.Scaled(output / mass);
             // Сохранившуюся влагу отделяем от разорванной оболочки.

@@ -92,7 +92,7 @@ public partial class BlockModelWindow : EditorWindow
         {
             if (tool == 4) UpdatePoses();
             foreach (var b in model.blocks)
-                if (Visible(b) && !(studio == 7 && furniturePreview)) IncludeBlock(b, studio == 6 ? FurniturePose() : tool == 4 && poses.TryGetValue(b.partId, out var pose)
+                if (Visible(b)) IncludeBlock(b, studio == 6 ? FurniturePose() : tool == 4 && poses.TryGetValue(b.partId, out var pose)
                     ? pose : Matrix4x4.identity);
             if (studio < 6) VisitAssembly(true);
             if (studio == 6 && model.furnitureKind == BlockModel.FurnitureKind.Door && model.door != null)
@@ -101,7 +101,7 @@ public partial class BlockModelWindow : EditorWindow
                 if (frameBox.HasValue) bounds.Encapsulate(frameBox.Value);
                 frameBox = bounds;
             }
-            if (studio == 7 && model.furnitureKind == BlockModel.FurnitureKind.Cloth && model.cloth != null && model.cloth.ValidAxes)
+            if (studio == 7 && model.blocks.Count == 0 && model.furnitureKind == BlockModel.FurnitureKind.Cloth && model.cloth != null && model.cloth.ValidAxes)
                 foreach (var p in ClothCorners(model.cloth))
                 {
                     var bounds = new Bounds(p, Vector3.zero);
@@ -175,7 +175,7 @@ public partial class BlockModelWindow : EditorWindow
         DrawCameraBar();
         float sidebar = Mathf.Clamp(position.width * .30f, 294, 360);
         GUILayout.BeginArea(new Rect(8, 106, sidebar - 16, position.height - 114));
-        EditorGUILayout.HelpBox(studio == 6 ? "Все блоки модели образуют одну створку. Жёлтая линия показывает ось петли." : studio == 7 ? "Голубая рамка показывает полотно. Размеры заданы в клетках мира." : studio == 5 ? "IK сгибает цепочку суставов к цели. Настройте конечности и проверьте шаг, хват и прицел." : studio == 4 ? "Назначьте персонажа или добавьте отдельный объект. Сохраните сцену перед запуском. Изменения можно отменить через Ctrl+Z." : studio == 3 ? "Внутренние грани удалены внутри каждой детали. Сечение показывает исходные блоки. Экспорт создаёт отдельную копию." : studio == 2 ? "Выберите время, настройте суставы и запишите ключ. Смена времени загружает позу из клипа." : ToolHint(), MessageType.None);
+        EditorGUILayout.HelpBox(studio == 6 ? "Все блоки модели образуют одну створку. Жёлтая линия показывает ось петли." : studio == 7 ? "Ткань состоит из кубов. Связи образуются между соседями с общей гранью." : studio == 5 ? "IK сгибает цепочку суставов к цели. Настройте конечности и проверьте шаг, хват и прицел." : studio == 4 ? "Назначьте персонажа или добавьте отдельный объект. Сохраните сцену перед запуском. Изменения можно отменить через Ctrl+Z." : studio == 3 ? "Внутренние грани удалены внутри каждой детали. Сечение показывает исходные блоки. Экспорт создаёт отдельную копию." : studio == 2 ? "Выберите время, настройте суставы и запишите ключ. Смена времени загружает позу из клипа." : ToolHint(), MessageType.None);
         if (previous != tool || oldPage != studio || oldModel != model)
         {
             anchor = null;

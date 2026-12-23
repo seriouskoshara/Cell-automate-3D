@@ -13,7 +13,3463 @@ MonoBehaviour:
   m_Name: "\u0448\u0442\u043E\u0440\u0430"
   m_EditorClassIdentifier: Assembly-CSharp::BlockModel
   library: {fileID: 11400000, guid: 80d77cf0af7a97943b8f7ef82e410c2d, type: 2}
-  blocks: []
+  blocks:
+  - min: {x: -2, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: 2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: 2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: 2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: 2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: 1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: 1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: 1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: 0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: 0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: 0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: 0, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: -0.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: -0.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: -0.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: -1, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: -1.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: -1.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: -1.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: -2, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: -2.25, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: -2.5, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: -2.75, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -2, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.75, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.5, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1.25, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -1, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.75, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.25, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.5, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 1.75, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.25, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.5, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 2.75, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.25, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.5, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 3.75, y: -3, z: 0}
+    divisions: 4
+    materialId: 20
+    clothPin: 0
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
   parts: []
   rig:
     enabled: 0
@@ -71,8 +3527,6 @@ MonoBehaviour:
     downAxis: 3
     width: 6
     height: 6
-    columns: 6
-    rows: 6
     pins: 0
     iterations: 6
     windScale: 1

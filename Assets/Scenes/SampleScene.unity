@@ -560,6 +560,20 @@ MonoBehaviour:
   liquidShare: 0.25
   liquidSpeedComp: 1
   liquidSpeedMax: 2
+  currents:
+    enabled: 1
+    inertia: 1
+    vortices: 1
+    bodies: 1
+    cloth: 1
+    player: 1
+    particles: 1
+    powder: 1
+    gas: 1
+    effects: 1
+    erosion: 0
+    pressure: 0
+    uproot: 0
   minMass: 0.03
   maxCompress: 0.02
   minFlow: 0.01
@@ -747,7 +761,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 982770628}
-  m_Enabled: 0
+  m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 6dd72446e8139984c9009185402ecb62, type: 3}
   m_Name: 
@@ -814,6 +828,20 @@ MonoBehaviour:
   heightShade: 1.5
   shadows: 1
   uiScale: 1
+  currents:
+    enabled: 1
+    inertia: 1
+    vortices: 1
+    bodies: 1
+    cloth: 1
+    player: 1
+    particles: 1
+    powder: 1
+    gas: 1
+    effects: 1
+    erosion: 0
+    pressure: 0
+    uproot: 0
 --- !u!1 &1878074546
 GameObject:
   m_ObjectHideFlags: 0

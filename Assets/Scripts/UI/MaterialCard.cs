@@ -237,11 +237,10 @@ internal sealed class MaterialCard
                 Range(left, "Жёсткость", () => mat.clothStiffness, v => mat.clothStiffness = v, 1, .05f);
                 Range(left, "Растяжимость", () => mat.clothStretch, v => mat.clothStretch = v, 3, .05f);
                 Range(left, "Прочность", () => mat.strength, v => mat.strength = v, 100, 0);
-                Range(right, "Толщина", () => mat.thickness, v => mat.thickness = v, .5f, .01f);
                 Range(right, "Парусность", () => mat.clothSail, v => mat.clothSail = v, 4);
                 Range(right, "Впитываемость", () => mat.absorbency, v => mat.absorbency = v);
                 Range(right, "Горючесть", () => mat.flammability, v => mat.flammability = v);
-                ui.Label(box, "ЛКМ по стене — полотно из выбранной ткани. J — ткань модели.");
+                ui.Label(box, "ЛКМ по стене — кубы выбранной ткани. J — ткань модели.");
                 return;
             case MatKind.Plant:
                 ui.Choice(right, "Столкновения", new[] { "Можно ходить сверху", "Можно пройти сквозь" },
@@ -300,7 +299,7 @@ internal sealed class MaterialCard
         var box = ui.Box(parent, Panel);
         var top = Row(box);
         bool cloth = mat.kind == MatKind.Cloth;
-        ui.Label(top, cloth ? "Состояние узла" : "Состояние и распад", size: 18, bold: true);
+        ui.Label(top, cloth ? "Состояние куба" : "Состояние и распад", size: 18, bold: true);
         if (!cloth) ui.Label(top, "Время жизни 0 — без распада", 215, Muted, 14);
         var (left, right) = Columns(box);
         var state = Row(left);
@@ -312,7 +311,7 @@ internal sealed class MaterialCard
         });
         if (cloth)
         {
-            ui.Label(right, "Масса узла в карточке реакции — объём впитанной жидкости.", color: Muted, size: 14);
+            ui.Label(right, "Масса куба в карточке реакции — объём впитанной жидкости.", color: Muted, size: 14);
             return;
         }
         Range(left, "Время жизни, с", () => mat.lifetime, v => mat.lifetime = v, 30);

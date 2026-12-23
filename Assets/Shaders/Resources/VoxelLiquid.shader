@@ -12,7 +12,7 @@ Shader "CellAutomate/VoxelLiquid"
         _BaseColor("Tint", Color) = (1,1,1,1)
         _Metallic("Metallic", Range(0,1)) = 0
         [HideInInspector] _SurfaceCondition("Wetness and heat", 2D) = "black" {}
-        [HideInInspector] _Fabric("Element size and variation", Vector) = (0,0,0,0)
+        [HideInInspector] _Fabric("Voxel state and variation", Vector) = (0,0,0,0)
         _Pattern("Pattern, strength, scale, glow", Vector) = (0,0,1,0)
         _LiquidOptics("Transmission, smoothness, ripples, metallic", Vector) = (0,0,0,0)
         [HideInInspector] _Wear("Fracture and char", Vector) = (0,0,0,0)
@@ -108,6 +108,8 @@ Shader "CellAutomate/VoxelLiquid"
 
             void InitializeVoxelSurface(float2 uv, float3 world, float3 normalWS, out SurfaceData surface)
             {
+                float2 voxel = _Fabric.x > 0 ? floor((uv + .5) * .5) : 0;
+                uv -= voxel * 2;
                 #if defined(_MIXED_TINT)
                 float4 tint = UNITY_ACCESS_INSTANCED_PROP(Liquid, _LiquidTint);
                 #ifndef UNITY_COLORSPACE_GAMMA
@@ -136,12 +138,8 @@ Shader "CellAutomate/VoxelLiquid"
                 float2 wear = UNITY_ACCESS_INSTANCED_PROP(Liquid, _Wear).xy;
                 if (_Fabric.x > 0)
                 {
-                    float2 tile = uv / _Fabric.x;
-                    float2 border = abs(frac(tile) - .5);
-                    float seam = smoothstep(.46 - _Bevel, .5, max(border.x, border.y));
-                    surface.albedo *= 1 + (CellGrain(floor(tile)) - .5) * _Fabric.y - .1 * seam;
-                    float2 texel = _SurfaceCondition_TexelSize.xy;
-                    float2 st = uv * _Fabric.zw * (1 - texel) + .5 * texel;
+                    surface.albedo *= 1 + (CellGrain(voxel) - .5) * _Fabric.y;
+                    float2 st = (voxel + .5) * _SurfaceCondition_TexelSize.xy;
                     float2 state = SAMPLE_TEXTURE2D(_SurfaceCondition, sampler_SurfaceCondition, st).rg;
                     surface.albedo *= 1 - .38 * state.r;
                     surface.smoothness = lerp(surface.smoothness, 1, .32 * state.r);

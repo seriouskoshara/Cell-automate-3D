@@ -12,6 +12,7 @@ public partial class BlockModel : ScriptableObject
         public Vector3 min;
         public int divisions;
         public int materialId;
+        public bool clothPin;
         // Zero = cube. A wedge keeps the half with dot(slope, localPosition) <= 0.
         public Vector3Int slope;
         public bool IsWedge => slope.sqrMagnitude == 2;

@@ -19,18 +19,17 @@ public partial class BodyManager
         public Mesh mesh;
         public Vector3 origin;
         public readonly ClothSurface surface = new ClothSurface();
-        public Material material;
+        public Material[] materials = System.Array.Empty<Material>();
+        public MeshRenderer renderer;
+        public Material template;
         public Texture2D condition;
         public Color32[] pixels;
         public int iterations;
-        public int fabricId;
         public LiquidMix[] water;
         public float[] heat;
         public byte[] contentState, fabricState;
         public float reactionTime;
         public int tick;
-        public float area;
-        public MatDef fabric;
         public float windScale;
     }
 
@@ -51,92 +50,75 @@ public partial class BodyManager
     {
         if (w == null || wc == null || isSol == null || clothSheets.Count >= maxClothSheets ||
             outward.y != 0 || Mathf.Abs(outward.x) + Mathf.Abs(outward.z) != 1) return false;
-        wc.JoinSimulation();
-        var material = GetClothMaterial();
-        if (material == null) return false;
-        int width = Mathf.Clamp(clothWidth, 2, 32), height = Mathf.Clamp(clothHeight, 2, 48);
-        Vector3Int tangent = Vector3Int.RoundToInt(Vector3.Cross(Vector3.up, outward));
-        Vector3Int first = centerCell - tangent * ((width - 1) / 2);
-        var anchors = new Vector3Int[width];
-        var attached = new bool[width];
-        int count = 0;
-        for (int x = 0; x < width; x++)
-        {
-            var p = first + tangent * x;
-            anchors[x] = p;
-            attached[x] = AnchorPresent(p) && !ClothSolid(null, p.x + outward.x, p.y, p.z + outward.z);
-            if (attached[x]) count++;
-        }
-        if (count < 2) return false;
-
-        float vs = wc.voxelSize;
-        Vector3 corner = ((Vector3)first + Vector3.one * .5f +
-            (Vector3)outward * .54f + Vector3.up * .35f) * vs;
-        var sim = new ClothSimulation(width, height, vs, corner, tangent, Vector3.down);
-        for (int x = 0; x < width; x++) if (!attached[x]) sim.SetPinned(x, false);
-
-        AddClothSheet(sim, anchors, corner, clothIterations, 1f, material, wc.library?.materials.Find(m => m.kind == MatKind.Cloth));
-        return true;
+        var fabric = wc.library?.materials.Find(m => m.kind == MatKind.Cloth);
+        if (fabric == null) return false;
+        var pattern = new BlockModel.ClothDefinition { materialId = fabric.id, iterations = clothIterations };
+        int d = pattern.Divisions(fabric);
+        pattern.width = Mathf.Clamp(clothWidth,2,32)/(float)d;
+        pattern.height = Mathf.Clamp(clothHeight,2,48)/(float)d;
+        return HangVoxels(pattern,null,centerCell,outward,fabric);
     }
 
     void AddClothSheet(ClothSimulation sim, Vector3Int[] anchors, Vector3 corner,
-        int iterations, float windScale, Material material, MatDef fabric)
+        int iterations, float windScale, Material material)
     {
-        int width = sim.Width, height = sim.Height;
         var sheet = new ClothSheet
         {
             simulation = sim, anchors = anchors, origin = corner,
             iterations = Mathf.Clamp(iterations, 1, 16), windScale = Mathf.Max(0f, windScale),
-            material = new Material(material), mesh = new Mesh { name = "Cloth" },
+            template = material, mesh = new Mesh { name = "Cloth" },
             go = new GameObject("Cloth")
         };
-        sheet.fabric = fabric;
-        sheet.fabricId = fabric?.id ?? -1;
         sheet.water = new LiquidMix[sim.Count];
         sheet.heat = new float[sim.Count];
         sheet.contentState = new byte[sim.Count];
         sheet.fabricState = new byte[sim.Count];
-        sheet.pixels = new Color32[sim.Count];
-        sheet.condition = new Texture2D(width, height, TextureFormat.RGBA32, false, true)
-            { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
-        sheet.material.SetTexture("_SurfaceCondition", sheet.condition);
-        sheet.area = Vector3.Cross(sim.Position(1) - corner, sim.Position(width) - corner).magnitude /
-            (wc.voxelSize * wc.voxelSize);
-        sim.Configure(fabric);
+        sheet.condition = new Texture2D(ClothSurface.StateWidth, (sim.Count+ClothSurface.StateWidth-1)/ClothSurface.StateWidth, TextureFormat.RGBA32, false, true)
+            { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Point };
+        sheet.pixels = new Color32[sheet.condition.width * sheet.condition.height];
         sheet.go.transform.position = corner;
         sheet.mesh.MarkDynamic();
         sheet.go.AddComponent<MeshFilter>().sharedMesh = sheet.mesh;
-        sheet.go.AddComponent<MeshRenderer>().sharedMaterial = sheet.material;
+        sheet.renderer = sheet.go.AddComponent<MeshRenderer>();
         UpdateClothSurface(sheet);
         clothSheets.Add(sheet);
     }
 
+    static void ApplyClothMaterial(Material m, MatDef fabric)
+    {
+        VoxelRenderer.ApplySurface(m, fabric, fabric.color, 0);
+        m.SetVector("_Fabric",new Vector4(1, fabric.colorVariation,0,0));
+    }
+
     void UpdateClothSurface(ClothSheet sheet)
     {
-        var fabric = sheet.fabric;
-        if (fabric != null)
+        var sim = sheet.simulation;
+        sheet.surface.Build(sheet.mesh,sim,sheet.origin);
+        int oldCount = sheet.materials.Length;
+        if (oldCount < sheet.surface.Materials.Count)
         {
-            VoxelRenderer.ApplySurface(sheet.material, fabric, fabric.color, 0);
-            var sim = sheet.simulation;
-            sheet.material.SetVector("_Fabric", new Vector4(Mathf.Clamp(fabric.size, .2f, 1), fabric.colorVariation,
-                wc.voxelSize / sim.RestWidth, wc.voxelSize / sim.RestHeight));
-            bool dirty = false;
-            for (int i = 0; i < sim.Count; i++)
+            System.Array.Resize(ref sheet.materials,sheet.surface.Materials.Count);
+            for (int i=oldCount; i<sheet.materials.Length; i++)
             {
-                float capacity = NodeVolume(sheet,i) * fabric.absorbency;
-                byte wet = (byte)Mathf.RoundToInt(255 * Mathf.Clamp01(sheet.water[i].Total / Mathf.Max(capacity, 1e-8f)));
-                byte hot = (byte)Mathf.RoundToInt(255 * Mathf.Clamp01(sheet.heat[i] * 4));
-                if (sheet.pixels[i].r == wet && sheet.pixels[i].g == hot && sheet.pixels[i].a == 255) continue;
-                sheet.pixels[i] = new Color32(wet, hot, 0, 255);
-                dirty = true;
+                sheet.materials[i] = new Material(sheet.template);
+                sheet.materials[i].SetTexture("_SurfaceCondition",sheet.condition);
             }
-            if (dirty)
-            {
-                sheet.condition.SetPixels32(sheet.pixels);
-                sheet.condition.Apply(false, false);
-            }
+            sheet.renderer.sharedMaterials = sheet.materials;
         }
-        sheet.surface.Build(sheet.mesh, sheet.simulation, fabric, sheet.origin, wc.voxelSize);
+        for (int i=0; i<sheet.materials.Length; i++) ApplyClothMaterial(sheet.materials[i],sheet.surface.Materials[i]);
+        bool dirty = false;
+        for (int i=0; i<sim.Count; i++)
+        {
+            float capacity = NodeVolume(sheet,i) * sim.Material(i).absorbency;
+            byte wet = (byte)Mathf.RoundToInt(255 * Mathf.Clamp01(sheet.water[i].Total / Mathf.Max(capacity, 1e-8f)));
+            byte hot = (byte)Mathf.RoundToInt(255 * Mathf.Clamp01(sheet.heat[i] * 4));
+            if (sheet.pixels[i].r == wet && sheet.pixels[i].g == hot && sheet.pixels[i].a == 255) continue;
+            sheet.pixels[i] = new Color32(wet, hot, 0, 255);
+            dirty = true;
+        }
+        if (!dirty) return;
+        sheet.condition.SetPixels32(sheet.pixels);
+        sheet.condition.Apply(false, false);
     }
 
     bool ClothSolid(Body body, int x, int y, int z)
@@ -246,7 +228,7 @@ public partial class BodyManager
         return ProjectClothGrid(p / vs, old / vs, null) * vs;
     }
 
-    // Индекс общих контактов на один шаг, включая несоседние узлы одного полотна.
+    // Индекс общих контактов на один шаг, включая кубы одной модели.
     readonly Dictionary<Vector3Int, int> clothBuckets = new Dictionary<Vector3Int, int>();
     readonly List<(ClothSimulation sim, int node, float radius, int next)> clothNodes =
         new List<(ClothSimulation, int, float, int)>();
@@ -255,14 +237,15 @@ public partial class BodyManager
     {
         clothBuckets.Clear();
         clothNodes.Clear();
-        float bin = wc.voxelSize * .5f;
+        float bin = wc.voxelSize;
         foreach (var sheet in clothSheets)
         {
+            if (!sheet.go) continue;
             var sim = sheet.simulation;
-            float radius = Mathf.Clamp(sheet.fabric?.thickness ?? .0625f, .01f, .5f) * bin;
             for (int i = 0; i < sim.Count; i++)
             {
                 if (sim.Torn(i)) continue;
+                float radius = sim.Size(i)*.5f;
                 var cell = Vector3Int.FloorToInt(sim.Position(i) / bin);
                 for (int z = -1; z <= 1; z++)
                 for (int y = -1; y <= 1; y++)
@@ -286,6 +269,8 @@ public partial class BodyManager
 
     void StepCloth(float dt)
     {
+        if (clothSheets.Count == 0) return;
+        if (dt > 0) SeparateSheets();
         for (int n = clothSheets.Count - 1; n >= 0; n--)
         {
             var sheet = clothSheets[n];
@@ -300,17 +285,19 @@ public partial class BodyManager
                 if (w.chunkLoaded[w.ChunkOf(i)] && !isSol[w.g[i]]) sim.SetPinned(x, false);
             }
             InteractCloth(sheet, dt);
-            contactRadius = .5f * Mathf.Clamp(sheet.fabric?.thickness ?? .0625f, .01f, .5f);
-            contactMass = sheet.area * 2 * contactRadius * (sheet.fabric?.density ?? 1) *
-                wc.voxelSize * wc.voxelSize * wc.voxelSize * massScale / sheet.iterations;
-            sim.Step(dt, Physics.gravity, sheet.iterations, CollideCloth, clothWind * sheet.windScale);
+            sim.Step(dt, Physics.gravity, sheet.iterations, wind: clothWind * sheet.windScale, voxelCollision: Project);
+            Vector3 Project(int index,Vector3 position,Vector3 previous)
+            {
+                contactRadius = sim.Size(index)*.5f / wc.voxelSize;
+                contactMass = sim.Mass(index)*massScale / sheet.iterations;
+                return CollideCloth(position,previous);
+            }
             bool below = true;
             for (int i = 0; i < sim.Count; i++)
                 if (sheet.water[i].Total > 0 || (!sim.Torn(i) && sim.Position(i).y >= killBelowY)) { below = false; break; }
             if (below) { DestroySheet(sheet); clothSheets.RemoveAt(n); continue; }
         }
         if (clothSheets.Count == 0) return;
-        SeparateSheets();
         foreach (var sheet in clothSheets) UpdateClothSurface(sheet);
     }
 
@@ -335,30 +322,35 @@ public partial class BodyManager
         }
     }
 
-    // На краях узлу принадлежит половина площади, в углах четверть.
-    static float NodeVolume(ClothSheet sheet, int node)
+    float NodeVolume(ClothSheet sheet, int node)
     {
-        int w = sheet.simulation.Width, h = sheet.simulation.Height;
-        float area = sheet.area;
-        if (node % w == 0 || node % w == w-1) area *= .5f;
-        if (node / w == 0 || node / w == h-1) area *= .5f;
-        return area * Mathf.Clamp(sheet.fabric.thickness, .01f, .5f);
+        float size = sheet.simulation.Size(node)/wc.voxelSize;
+        return size*size*size;
+    }
+
+    void ApplyVoxelResult(ClothSheet sheet, int i, StoredReaction.Outcome outcome)
+    {
+        var sim = sheet.simulation;
+        if (outcome == StoredReaction.Outcome.Removed) sim.Tear(i);
+        else if (outcome == StoredReaction.Outcome.Changed && Reactions.ResultMaterial != sim.Material(i).id)
+            sim.SetMaterial(i,wc.library.materials[Reactions.ResultMaterial]);
     }
 
     void Soak(ClothSheet sheet, int node, int cell, float dt)
     {
         var src = w.Mixture(cell);
         float volume = NodeVolume(sheet, node);
-        float capacity = sheet.fabric.absorbency * volume;
+        float capacity = sheet.simulation.Material(node).absorbency * volume;
         float limit = Mathf.Min(capacity, sheet.water[node].Total + dt * volume);
         for (int k = src.Count - 1; k >= 0; k--)
         {
             byte id = src.Id(k);
             if (ReactContents(sheet, node, cell, cell, id)) continue;
-            if (reg.contacts[sheet.fabricId * reg.n + id] == null) continue;
-            var outcome = Reactions.Apply(cell, cell, id, (byte)sheet.fabricId, true,
+            if (reg.contacts[sheet.simulation.Material(node).id * reg.n + id] == null) continue;
+            var outcome = Reactions.Apply(cell, cell, id, (byte)sheet.simulation.Material(node).id, true,
                 ref sheet.water[node], ref sheet.fabricState[node], limit, sheet.tick + node);
-            if (outcome == StoredReaction.Outcome.Removed) { sheet.simulation.Tear(node); break; }
+            ApplyVoxelResult(sheet,node,outcome);
+            if (sheet.simulation.Torn(node)) break;
         }
         sheet.simulation.SetLoad(node, sheet.water[node].Weight(reg.dens) / volume);
     }
@@ -385,13 +377,13 @@ public partial class BodyManager
         if (ReactContents(sheet, i, origin, otherCell, other)) return true;
         bool timer = otherCell < 0;
         int tick = unchecked(sheet.tick * 65537 + i * 31 + origin);
-        int fabric = sheet.fabricId;
+        int fabric = sheet.simulation.Material(i).id;
         if ((timer ? reg.tickRules[fabric] : reg.contacts[fabric * reg.n + other]) == null) return false;
-        float heat = sheet.heat[i] + dt * sheet.fabric.flammability / (1 + sheet.simulation.Load(i) * 5);
+        float heat = sheet.heat[i] + dt * sheet.simulation.Material(i).flammability / (1 + sheet.simulation.Load(i) * 5);
         var result = Reactions.Apply(origin, otherCell, other, (byte)fabric, true, ref sheet.water[i],
-            ref sheet.fabricState[i], NodeVolume(sheet,i) * sheet.fabric.absorbency, tick, timer || reg.kind[other] != MatKind.Effect || heat >= .25f);
+            ref sheet.fabricState[i], NodeVolume(sheet,i) * sheet.simulation.Material(i).absorbency, tick, timer || reg.kind[other] != MatKind.Effect || heat >= .25f);
         if (result == StoredReaction.Outcome.Pending) sheet.heat[i] = heat;
-        if (result == StoredReaction.Outcome.Removed) sheet.simulation.Tear(i);
+        ApplyVoxelResult(sheet,i,result);
         return result != StoredReaction.Outcome.None;
     }
 
@@ -415,10 +407,6 @@ public partial class BodyManager
     void InteractCloth(ClothSheet sheet, float dt)
     {
         var sim = sheet.simulation;
-        if (wc.library && (uint)sheet.fabricId < wc.library.materials.Count)
-            sheet.fabric = wc.library.materials[sheet.fabricId];
-        if (sheet.fabric == null || sheet.fabric.kind != MatKind.Cloth) return;
-        sim.Configure(sheet.fabric);
         float frequency = Mathf.Max(1f, reg.StepsPerSecond);
         sheet.reactionTime += dt * frequency;
         int ticks = Mathf.FloorToInt(sheet.reactionTime);
@@ -426,6 +414,9 @@ public partial class BodyManager
         sheet.tick += ticks;
         for (int i = 0; i < sim.Count; i++)
         {
+            int materialId = sim.Material(i).id;
+            if ((uint)materialId >= reg.n || (uint)materialId >= wc.library.materials.Count) sim.Tear(i);
+            else sim.SetMaterial(i,wc.library.materials[materialId]);
             var p = Vector3Int.FloorToInt(sim.Position(i) / wc.voxelSize);
             if (sim.Torn(i)) { ReleaseWater(sheet, i, p); continue; }
             sim.SetFluid(i, 0, 0, 0, 0);
@@ -438,7 +429,7 @@ public partial class BodyManager
             {
                 var fluid = SampleLiquid(cell, p.x, p.y, p.z);
                 float depth = p.y + fluid.f - sim.Position(i).y / wc.voxelSize;
-                float immersed = Mathf.Clamp01(.5f + depth / Mathf.Max(.01f, sheet.fabric.thickness));
+                float immersed = Mathf.Clamp01(.5f + depth / Mathf.Max(.01f, sim.Size(i)/wc.voxelSize));
                 if (immersed > 0 && ticks > 0) Soak(sheet, i, cell, ticks / frequency * immersed);
                 if (sim.Torn(i)) { ReleaseWater(sheet, i, p); continue; }
                 // Вода вытесняет воздух из пор. Учитываем её массу и потерю воздушного объёма.
@@ -476,7 +467,7 @@ public partial class BodyManager
 
     static void ImpactCloth(ClothSheet sheet, int i, float energy, Vector3 kick)
     {
-        float limit = sheet.fabric?.strength ?? 0;
+        float limit = sheet.simulation.Material(i)?.strength ?? 0;
         if (energy >= (limit > 0 ? limit : 8f)) sheet.simulation.Tear(i);
         else sheet.simulation.Impulse(i, kick);
     }
@@ -494,16 +485,17 @@ public partial class BodyManager
         start *= vs; step *= vs;
         foreach (var sheet in clothSheets)
         {
-            float radius = vs * Mathf.Max(.2f, Mathf.Sqrt(sheet.area) * .75f);
+
             var bounds = sheet.mesh.bounds;
-            if (bounds.SqrDistance(start - sheet.origin) > Mathf.Pow(radius + step.magnitude, 2)) continue;
+            if (bounds.SqrDistance(start - sheet.origin) > step.sqrMagnitude) continue;
             var sim = sheet.simulation;
             for (int i = 0; i < sim.Count; i++)
             {
                 if (sim.Torn(i)) continue;
-                Vector3 delta = sim.Position(i) - start;
-                float t = Mathf.Clamp01(Vector3.Dot(delta, step) / Mathf.Max(1e-10f, step.sqrMagnitude));
-                if ((delta - t * step).sqrMagnitude <= radius * radius)
+                var inverse = Quaternion.Inverse(sim.Rotation(i));
+                var ray = new Ray(inverse * (start - sim.Position(i)), inverse * step);
+                var cube = new Bounds(Vector3.zero,Vector3.one*sim.Size(i));
+                if (cube.Contains(ray.origin) || (cube.IntersectRay(ray,out float distance) && distance <= step.magnitude))
                     ImpactCloth(sheet, i, speed, step.normalized * (.03f * vs));
             }
         }
@@ -535,7 +527,7 @@ public partial class BodyManager
     {
         if (sheet.go) Destroy(sheet.go);
         Destroy(sheet.mesh);
-        Destroy(sheet.material);
+        foreach (var m in sheet.materials) Destroy(m);
         Destroy(sheet.condition);
     }
 

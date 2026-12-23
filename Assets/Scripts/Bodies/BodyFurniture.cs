@@ -113,31 +113,44 @@ public partial class BodyManager
         if (model == null || model.furnitureKind != BlockModel.FurnitureKind.Cloth || model.cloth == null ||
             w == null || wc == null || isSol == null || clothSheets.Count >= maxClothSheets ||
             outward.y != 0 || Mathf.Abs(outward.x) + Mathf.Abs(outward.z) != 1) return false;
-        var pattern = model.cloth;
-        if (!pattern.ValidAxes || pattern.width <= 0f || pattern.height <= 0f) return false;
+        return HangVoxels(model.cloth, model.blocks, centerCell, outward, overrideFabric);
+    }
+
+    bool HangVoxels(BlockModel.ClothDefinition pattern, System.Collections.Generic.List<BlockModel.Block> blocks,
+        Vector3Int centerCell, Vector3Int outward, MatDef replacement)
+    {
+        if (!pattern.ValidAxes || !wc.library) return false;
         wc.JoinSimulation();
         var material = GetClothMaterial();
         if (material == null) return false;
-        int cols = Mathf.Clamp(pattern.columns, 2, 32), rows = Mathf.Clamp(pattern.rows, 2, 48);
-        Vector3 tangent = Vector3.Cross(Vector3.up, outward);
+        if (blocks == null || blocks.Count == 0)
+            blocks = pattern.Generate(replacement ?? wc.library.materials.Find(m => m.id == pattern.materialId));
+        if (blocks == null || blocks.Count == 0) return false;
+        Vector3 down = BlockModel.Axis(pattern.downAxis), right = BlockModel.Axis(pattern.widthAxis);
+        var rotation = Quaternion.LookRotation(outward,Vector3.up) *
+            Quaternion.Inverse(Quaternion.LookRotation(Vector3.Cross(down,right),-down));
+        var bounds = blocks[0].Box;
+        foreach (var b in blocks) bounds.Encapsulate(b.Box);
+        Vector3 extent = rotation * bounds.extents;
+        float depth = Mathf.Abs(Vector3.Dot(extent,outward));
         float vs = wc.voxelSize;
-        Vector3 corner = ((Vector3)centerCell + Vector3.one * .5f + (Vector3)outward * .54f +
-            Vector3.up * .35f - tangent * (pattern.width * .5f)) * vs;
-        var sim = new ClothSimulation(cols, rows, pattern.width * vs / (cols - 1),
-            pattern.height * vs / (rows - 1), corner, tangent, Vector3.down);
-        var anchors = new Vector3Int[cols];
+        Vector3 offset = ((Vector3)centerCell + Vector3.one*.5f + (Vector3)outward*(.51f+depth)
+            + Vector3.up*(.49f - Mathf.Abs(extent.y)) - rotation*bounds.center)*vs;
+        var sim = ClothSimulation.Create(pattern,blocks,wc.library,replacement,vs,rotation,offset);
+        if (sim == null) return false;
+        var anchors = new Vector3Int[sim.Count];
         int count = 0;
-        for (int x = 0; x < cols; x++)
+        for (int i=0; i<sim.Count; i++)
         {
-            var p = Vector3Int.FloorToInt((sim.Position(x) / vs) - (Vector3)outward * .08f);
-            anchors[x] = p;
-            bool pin = (pattern.pins == BlockModel.ClothPins.TopEdge || x == 0 || x == cols - 1) && AnchorPresent(p);
-            if (!pin) sim.SetPinned(x, false); else count++;
+            if (!sim.IsPinned(i)) continue;
+            Vector3 p = sim.Position(i)/vs;
+            p -= (Vector3)outward * Vector3.Dot(p - ((Vector3)centerCell + Vector3.one*.5f),outward);
+            anchors[i] = Vector3Int.FloorToInt(p);
+            if (!AnchorPresent(anchors[i])) sim.SetPinned(i,false);
+            else count++;
         }
-        if (count < 2) return false;
-        var library = wc.library ? wc.library : model.library;
-        var fabric = overrideFabric ?? (library ? library.materials.Find(m => m.id == pattern.materialId) : null);
-        AddClothSheet(sim, anchors, corner, pattern.iterations, pattern.windScale, material, fabric);
+        if (count == 0) return false;
+        AddClothSheet(sim, anchors, offset, pattern.iterations, pattern.windScale, material);
         return true;
     }
 }
