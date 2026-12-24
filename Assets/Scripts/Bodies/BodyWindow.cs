@@ -34,7 +34,9 @@ public partial class BodyManager
 
     bool InsideWindow(Body b)
     {
-        Vector3 p = b.rb.position / wc.voxelSize;
+        // У выключенного объекта PhysX может вернуть нулевую позицию.
+        // Transform сохраняет мировое положение и во время выгрузки.
+        Vector3 p = (b.go.activeSelf ? b.rb.position : b.go.transform.position) / wc.voxelSize;
         float r = b.radius / wc.voxelSize;
         if (b.hinge != null && !w.ContainsXZ(b.hinge.cell.x,b.hinge.cell.z)) return false;
         return (w.MinX==0 || p.x-r>=w.MinX) && (w.MinZ==0 || p.z-r>=w.MinZ) &&
@@ -86,6 +88,14 @@ public partial class BodyManager
             distantBodies.RemoveAt(i);
             if (!b.go) continue;
             b.go.SetActive(true);
+            // PhysX при активации принимает текущий поворот за начало отсчёта петли.
+            var hinge=b.hinge;
+            if (hinge!=null && hinge.joint)
+            {
+                float angle=Vector3.SignedAngle(hinge.closedRotation*hinge.localReference,
+                    b.go.transform.rotation*hinge.localReference,hinge.axis);
+                SetHingeReference(b,angle);
+            }
             b.rb.linearVelocity=record.velocity;
             b.rb.angularVelocity=record.angular;
             System.Array.Fill(b.last,-1);

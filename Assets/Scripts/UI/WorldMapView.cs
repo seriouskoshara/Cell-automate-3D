@@ -1,0 +1,377 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using UnityEngine;
+using Object=UnityEngine.Object;
+
+// Экранные координаты идут вниз, мировая ось Z вверх.
+internal sealed class MapViewport
+{
+    readonly Vector2 size;
+    internal Vector2 center;
+    internal float zoom=1;
+    internal Rect panel;
+    internal float Scale => zoom*Mathf.Min(panel.width/size.x,panel.height/size.y);
+
+    internal MapViewport(int width,int depth)
+    {
+        size=new Vector2(width,depth);
+        center=size*.5f;
+    }
+
+    internal Vector2 ScreenPoint(Vector2 p) => panel.center+Vector2.Scale(p-center,new Vector2(Scale,-Scale));
+    internal Vector2 WorldPoint(Vector2 p) => center+Vector2.Scale(p-panel.center,new Vector2(1/Scale,-1/Scale));
+
+    internal Rect ScreenRect(RectInt r)
+    {
+        Vector2 p=ScreenPoint(new Vector2(r.x,r.yMax));
+        return new Rect(p.x,p.y,r.width*Scale,r.height*Scale);
+    }
+
+    internal void Focus(Vector2 p,float factor)
+    {
+        zoom=Mathf.Clamp(factor,1,Mathf.Max(4,Mathf.Max(size.x,size.y)/32));
+        Vector2 pad=Vector2.Min(size*.5f,panel.size*(.5f/Scale));
+        center=Vector2.Min(size-pad,Vector2.Max(pad,p));
+    }
+
+    internal void ZoomAt(Vector2 cursor,float factor)
+    {
+        var before=WorldPoint(cursor);
+        Focus(center,zoom*factor);
+        Focus(center+before-WorldPoint(cursor),zoom);
+    }
+
+    internal RectInt Visible()
+    {
+        Vector2 lo=WorldPoint(new Vector2(panel.x,panel.yMax));
+        Vector2 hi=WorldPoint(new Vector2(panel.xMax,panel.y));
+        int left=Mathf.Max(0,Mathf.FloorToInt(lo.x)), front=Mathf.Max(0,Mathf.FloorToInt(lo.y));
+        return new RectInt(left,front,Mathf.Min((int)size.x,Mathf.CeilToInt(hi.x))-left,
+            Mathf.Min((int)size.y,Mathf.CeilToInt(hi.y))-front);
+    }
+}
+
+// Общий вид для Play и предпросмотра в редакторе. Одновременно строится один фрагмент.
+public sealed class WorldMapView : IDisposable
+{
+    readonly WorldMapSource source;
+    readonly MapViewport view;
+    readonly RectInt full;
+    Texture2D overview, detail;
+    RectInt detailArea, pending;
+    int resolution,pendingStep;
+    Task<Color32[]> work;
+    CancellationTokenSource cancellation;
+    bool dragging, failed;
+    double changed;
+
+    public bool CloseRequested { get; private set; }
+    public bool Busy => work!=null;
+    internal bool Ready => overview;
+    internal bool Detailed => resolution==1 && detail && Covers(detailArea,view.Visible());
+    bool Surface => source.generator==null || Detailed;
+    internal MapViewport View => view;
+    internal WorldMapView(WorldMapSource source)
+    {
+        this.source=source;
+        view=new MapViewport(source.width,source.depth);
+        full=new RectInt(0,0,source.width,source.depth);
+        Start(full,source.generator==null ? 1 : 8);
+    }
+
+#if UNITY_EDITOR
+    public static WorldMapView Preview(MaterialLibrary library,BlockModel[] models,int seed,
+        bool impact,int occupied,float meters)
+    {
+        using var catalog=new HouseCatalog(library,models);
+        var village=new VillagePlan(catalog,library,seed,impact,occupied);
+        var generator=new ColumnGenerator(seed,VoxelWorld.MapHeight,new GenSettings(),library,village);
+        return new WorldMapView(new WorldMapSource(seed,meters,library,generator));
+    }
+#endif
+
+    void Start(RectInt area,int step)
+    {
+        pending=area;
+        pendingStep=step;
+        cancellation=new CancellationTokenSource();
+        var token=cancellation.Token;
+        work=Task.Run(()=>source.Raster(area,step,token),token);
+    }
+
+    static void Release(Texture2D t)
+    {
+        if (!t) return;
+        if (Application.isPlaying) Object.Destroy(t);
+        else Object.DestroyImmediate(t);
+    }
+
+    public void Dispose()
+    {
+        cancellation?.Cancel();
+        cancellation?.Dispose();
+        cancellation=null;
+        work=null;
+        Release(overview);
+        Release(detail);
+        detail=overview=null;
+    }
+
+    static bool Covers(RectInt a,RectInt b) => a.x<=b.x && a.y<=b.y && a.xMax>=b.xMax && a.yMax>=b.yMax;
+
+    internal void Refresh()
+    {
+        if (failed) return;
+        var visible=view.Visible();
+        int span=Math.Max(visible.width,visible.height);
+        int step=span>4096 ? 8 : span>2048 ? 4 : span>576 ? 2 : 1;
+        if (work!=null)
+        {
+            if (overview && (pendingStep!=step || !Covers(pending,visible))) cancellation.Cancel();
+            if (!work.IsCompleted) return;
+            try
+            {
+                var pixels=work.GetAwaiter().GetResult();
+                if (!cancellation.IsCancellationRequested)
+                {
+                    var tex=new Texture2D(pending.width/pendingStep,pending.height/pendingStep,TextureFormat.RGBA32,false)
+                    {
+                        name="Карта мира", hideFlags=HideFlags.HideAndDontSave,
+                        wrapMode=TextureWrapMode.Clamp,
+                        filterMode=pendingStep==1 ? FilterMode.Point : FilterMode.Bilinear
+                    };
+                    tex.SetPixels32(pixels);
+                    tex.Apply(false,true);
+                    if (!overview) overview=tex;
+                    else
+                    {
+                        Release(detail);
+                        detail=tex;
+                        detailArea=pending;
+                        resolution=pendingStep;
+                    }
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { failed=true; Debug.LogException(ex); }
+            finally { work=null; cancellation.Dispose(); cancellation=null; }
+        }
+        if (!overview || source.generator==null || step==8 || dragging ||
+            (resolution==step && Covers(detailArea,visible)) || Time.realtimeSinceStartupAsDouble-changed<.12) return;
+        // Выравнивание по чанкам и запас по краям для небольших сдвигов.
+        int x=Math.Max(0,(visible.x&~63)-64), z=Math.Max(0,(visible.y&~63)-64);
+        int right=Math.Min(full.width,((visible.xMax+63)&~63)+64);
+        int back=Math.Min(full.height,((visible.yMax+63)&~63)+64);
+        Start(new RectInt(x,z,right-x,back-z),step);
+    }
+
+    static readonly Color32 Ink=new(17,30,34,255), Panel=new(26,42,45,255), Edge=new(66,86,87,255),
+        Light=new(237,241,226,255), Muted=new(175,196,190,255), Gold=new(255,201,96,255), Cyan=new(99,232,224,255);
+    GUIStyle text,title,button;
+    static void Fill(Rect r,Color color)
+    {
+        Color old=GUI.color;
+        GUI.color=color;
+        GUI.DrawTexture(r,Texture2D.whiteTexture);
+        GUI.color=old;
+    }
+    static void Outline(Rect r,Color c)
+    {
+        Fill(new Rect(r.x,r.y,r.width,1),c); Fill(new Rect(r.x,r.yMax-1,r.width,1),c);
+        Fill(new Rect(r.x,r.y,1,r.height),c); Fill(new Rect(r.xMax-1,r.y,1,r.height),c);
+    }
+    void Label(Rect r,string value,Color color,bool bold=false)
+    {
+        var style=bold ? title : text;
+        style.normal.textColor=color;
+        GUI.Label(r,value,style);
+    }
+    bool Button(Rect r,string name)
+    {
+        Fill(r,r.Contains(Event.current.mousePosition) ? Edge : Panel);
+        Outline(r,Edge);
+        return GUI.Button(r,name,button);
+    }
+    static Vector2 XZ(Vector3Int p) => new Vector2(p.x+.5f,p.z+.5f);
+
+    void Marker(Vector2 world,Color color,string name,int offset=0)
+    {
+        var p=view.ScreenPoint(world);
+        if (!view.panel.Contains(p)) return;
+        int radius=name==null ? 4 : 6;
+        Fill(new Rect(p.x-radius,p.y-radius,2*radius,2*radius),Ink);
+        Fill(new Rect(p.x-radius+2,p.y-radius+2,2*radius-4,2*radius-4),color);
+        if (name==null) return;
+        float width=text.CalcSize(new GUIContent(name)).x+16;
+        var r=new Rect(p.x+10,p.y-11+offset,width,22);
+        if (r.xMax>view.panel.xMax) r.x=p.x-width-10;
+        r.y=Mathf.Clamp(r.y,0,Mathf.Max(0,view.panel.height-r.height));
+        Fill(r,Ink);
+        r.x+=8;
+        Label(r,name,color);
+    }
+
+    void Navigate()
+    {
+        Event e=Event.current;
+        if (e.type==EventType.ScrollWheel && view.panel.Contains(e.mousePosition))
+        {
+            view.ZoomAt(e.mousePosition,Mathf.Pow(1.18f,-Mathf.Clamp(e.delta.y,-4,4)));
+            changed=Time.realtimeSinceStartupAsDouble;
+            e.Use();
+        }
+        if (e.type==EventType.MouseDown && e.button==0 && view.panel.Contains(e.mousePosition))
+        {
+            dragging=true;
+            if (e.clickCount==2) view.ZoomAt(e.mousePosition,2);
+            e.Use();
+        }
+        if (e.type==EventType.MouseDrag && dragging)
+        {
+            view.Focus(view.center+new Vector2(-e.delta.x,e.delta.y)/view.Scale,view.zoom);
+            changed=Time.realtimeSinceStartupAsDouble;
+            e.Use();
+        }
+        if (e.rawType==EventType.MouseUp || e.type==EventType.MouseLeaveWindow) dragging=false;
+    }
+
+    string Status(Vector2 world)
+    {
+        int x=Mathf.FloorToInt(world.x),z=Mathf.FloorToInt(world.y);
+        var cell=new Vector2Int(x,z);
+        if (!full.Contains(cell)) return "Колесо — масштаб     ЛКМ — перемещение";
+        string info=$"X {x}    Z {z}";
+        if (Surface)
+            info+=source.loaded.Contains(cell) ? "    ·    Снимок сетки" : "    ·    Исходная поверхность";
+        var h=source.Village?.Lot(x,z);
+        if (h==null)
+        {
+            string landmark=Surface ? null : source.Village?.Landmark(x,z);
+            return landmark==null ? info : info+"    ·    "+landmark;
+        }
+        string state=h.condition switch
+        {
+            HousePlan.Condition.InUse=>"Обжитой дом", HousePlan.Condition.Empty=>"Пустующий дом",
+            HousePlan.Condition.Abandoned=>"Заброшенный дом",HousePlan.Condition.Ruin=>"Руины",_=>"Пустырь"
+        };
+        return info+"    ·    "+state;
+    }
+
+    public void Draw(Rect bounds,bool inGame)
+    {
+        text??=new GUIStyle(GUIStyle.none) { font=GUI.skin.label.font,fontSize=13,alignment=TextAnchor.MiddleLeft,clipping=TextClipping.Clip };
+        title??=new GUIStyle(text) { fontSize=16,fontStyle=FontStyle.Bold };
+        button??=new GUIStyle(text) { alignment=TextAnchor.MiddleCenter,normal={textColor=Light},hover={textColor=Gold},active={textColor=Cyan} };
+        GUI.BeginGroup(bounds);
+        float w=bounds.width,h=bounds.height;
+        bool wide=w>=860 && h>=500;
+        float left=wide ? 216 : 0;
+        Fill(new Rect(0,0,w,h),Ink);
+        Fill(new Rect(0,0,w,54),Panel);
+        if (w>=510) Label(new Rect(16,0,136,54),"Карта мира",Light,true);
+        if (w>=790) Label(new Rect(153,0,202,54),$"Семя {source.seed}",Muted);
+        float right=w-12;
+        bool Action(string caption,float width)
+        {
+            right-=width;
+            var clicked=Button(new Rect(right,11,width,32),caption);
+            right-=6;
+            return clicked;
+        }
+        view.panel=new Rect(left+10,64,Mathf.Max(1,w-left-20),Mathf.Max(1,h-110));
+        view.Focus(view.center,view.zoom);
+        if (inGame && Action(w<510 ? "M" : "Закрыть  M",w<510 ? 36 : 96)) CloseRequested=true;
+        if (Action("+",34)) view.ZoomAt(view.panel.center,1.6f);
+        if (Action("−",34)) view.ZoomAt(view.panel.center,1/1.6f);
+        if (Action("Вся карта",88)) view.Focus(view.center,1);
+        if (source.player.HasValue && w>320 && Action("Игрок",66))
+            view.Focus(source.player.Value,Mathf.Max(2,source.width/240f));
+        if (source.home!=null && w>560 && Action("Дом",60))
+            view.Focus(XZ(source.home.center),Mathf.Max(2,source.width/180f));
+        Navigate();
+        if (Event.current.type==EventType.Repaint) Refresh();
+        var cursor=Event.current.mousePosition;
+        if (wide) Sidebar(h);
+        Rect clip=view.panel;
+        GUI.BeginGroup(clip);
+        view.panel=new Rect(Vector2.zero,clip.size);
+        if (overview)
+        {
+            GUI.DrawTexture(view.ScreenRect(full),overview);
+            if (detail && view.zoom>1 && Covers(detailArea,view.Visible()))
+                GUI.DrawTexture(view.ScreenRect(detailArea),detail);
+            if (source.generator!=null && source.loaded.width>0) Outline(view.ScreenRect(source.loaded),Cyan);
+            if (source.Village!=null)
+                foreach (var gate in source.Village.gates)
+                    Marker(XZ(gate+Vector3Int.forward*5),Gold,view.Scale>1 ? "Ворота" : null);
+            bool together=source.home!=null && source.player.HasValue &&
+                Vector2.Distance(XZ(source.home.center),source.player.Value)*view.Scale<16;
+            if (source.home!=null && !together) Marker(XZ(source.home.center),Gold,"Дом",-14);
+            if (source.player.HasValue) Marker(source.player.Value,Cyan,together ? "Вы · дом" : "Вы",together ? -20 : 10);
+        }
+        else Label(new Rect(view.panel.center.x-84,view.panel.center.y-16,270,32),failed ? "Ошибка построения" : "Строим карту…",Light,true);
+        view.panel=clip;
+        GUI.EndGroup();
+        Outline(view.panel,Edge);
+        Label(new Rect(left+12,h-43,w-left-182,38),Status(view.WorldPoint(cursor)),Light);
+        Label(new Rect(w-158,h-43,150,38),failed ? "Ошибка карты" : Busy ? "Обновление…" : $"Масштаб  ×{view.zoom:0.#}",Gold);
+        GUI.EndGroup();
+    }
+
+    void Sidebar(float height)
+    {
+        Fill(new Rect(0,54,216,height-54),Panel);
+        Label(new Rect(16,68,190,25),$"{source.width*source.meters:0.#} × {source.depth*source.meters:0.#} м",Light,true);
+        Label(new Rect(16,94,185,24),"Север ↑    +Z",Muted);
+        float y=132;
+        void Key(Color c,string name)
+        {
+            Fill(new Rect(17,y+6,11,11),c);
+            Label(new Rect(39,y,174,23),name,Light);
+            y+=24;
+        }
+        if (source.player.HasValue) Key(Cyan,source.generator!=null ? "Игрок и окно" : "Игрок");
+        if (Surface)
+        {
+            Key(MapColors.Timber,"Дерево");
+            Key(MapColors.Rock,"Камень");
+            Key(MapColors.Soil,"Грунт");
+            if (source.Village!=null) Key(MapColors.Asphalt,"Асфальт");
+            Key(MapColors.Forest,"Листва");
+            Key(MapColors.Meadow,"Трава");
+        }
+        else if (source.Village!=null)
+        {
+            Key(Gold,source.Village.gates.Length>0 ? "Дом и ворота" : "Дом героя");
+            Key(MapColors.Roof,"Обжитой дом");
+            Key(MapColors.Empty,"Пустующий дом");
+            Key(MapColors.Ruin,"Прочие постройки");
+            Key(MapColors.Asphalt,"Асфальт");
+            Key(MapColors.Road,"Просёлок");
+            if (source.Village.gates.Length>0) Key(MapColors.Wall,"Стены");
+            Key(MapColors.Forest,"Лес");
+        }
+        else
+        {
+            Key(MapColors.Highland,"Возвышенности");
+            Key(MapColors.Lowland,"Низины");
+            Key(MapColors.Sand,"Песок");
+        }
+        Key(MapColors.Water,"Вода");
+        if (height>=590)
+        {
+            Label(new Rect(16, height-189,185,24),Surface ? "Поверхность" : "План мира",Light,true);
+            Label(new Rect(16,height-162,185,22),source.generator==null ? "Снимок сетки" :
+                source.loaded.width>0 ? "За окном — генерация" : "Исходная генерация",Muted);
+        }
+        Label(new Rect(16,height-120,190,24),"Колесо   ·   масштаб",Muted);
+        Label(new Rect(16,height-97,190,24),"ЛКМ   ·   перемещение",Muted);
+        float pixels=view.Scale/source.meters;
+        float step=Mathf.Pow(10,Mathf.Floor(Mathf.Log10(160/pixels)));
+        if (step*pixels*5<=160) step*=5;
+        else if (step*pixels*2<=160) step*=2;
+        Fill(new Rect(16,height-30,step*pixels,2),Light);
+        Label(new Rect(16,height-58,180,24),$"{step:0.##} м",Light);
+    }
+}

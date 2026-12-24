@@ -363,12 +363,13 @@ public partial class BodyManager
             bool partial = grid.g[above] == 12 && grid.mass[above] == .005f &&
                 Math.Abs(held.Amount(6) - .015f) < 1e-6f;
             report.AppendLine("Хлопок: частичный перенос влаги вверх по таймеру => " + (partial ? "PASS" : "FAIL"));
-            lib.materials.Add(new MatDef { id=21, name="Лён", kind=MatKind.Cloth });
+            int linen = lib.materials.Count;
+            lib.materials.Add(new MatDef { id=linen, name="Лён", kind=MatKind.Cloth });
             rule.sets[0].results[0] = new CellRules.RuleResult { material="Лён" };
             engine = Build();
             var swap = engine.Apply(origin,-1,0,20,true,ref held,ref state,1,5);
             report.AppendLine("Ткань: замена материала куба реакцией => " +
-                (swap==StoredReaction.Outcome.Changed && engine.ResultMaterial==21 ? "PASS" : "FAIL"));
+                (swap==StoredReaction.Outcome.Changed && engine.ResultMaterial==linen ? "PASS" : "FAIL"));
         }
         finally { if (Application.isPlaying) Destroy(lib); else DestroyImmediate(lib); }
     }

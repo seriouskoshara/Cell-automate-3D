@@ -406,6 +406,17 @@ MonoBehaviour:
     absorbency: 0.5
     flammability: 0.8
     size: 0.25
+  - id: 21
+    name: Asphalt
+    kind: 5
+    pattern: 1
+    roughness: 0.9
+    detail: 0.36
+    patternScale: 0.5
+    bevel: 0.045
+    color: {r: 0.22, g: 0.23, b: 0.25, a: 1}
+    colorVariation: 0.14
+    density: 9
   rules:
   - enabled: 1
     materialX: Хлопок

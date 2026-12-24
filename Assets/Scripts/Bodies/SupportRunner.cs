@@ -16,6 +16,7 @@ public class SupportRunner : MonoBehaviour
 
     void Update()
     {
+        if (WorldController.MapOpen) return;
         if (bm == null) bm = FindFirstObjectByType<BodyManager>();
         if (bm == null) return;
         bm.RunSupportPass();

@@ -6,14 +6,16 @@ using UnityEngine;
 internal sealed class ColumnGenerator
 {
     internal const int Version = 1;
+    readonly VillagePlan village;
     readonly GenSettings s;
     readonly int seed, top, waterLevel;
     readonly float scale, offset;
     readonly byte rock, dirt, sand, water, wood, leaves, grass;
     readonly bool[] liquid = new bool[256];
 
-    internal ColumnGenerator(int seed, int height, GenSettings settings, MaterialLibrary library)
+    internal ColumnGenerator(int seed, int height, GenSettings settings, MaterialLibrary library, VillagePlan village=null)
     {
+        this.village = village;
         this.seed = seed;
         s = JsonUtility.FromJson<GenSettings>(JsonUtility.ToJson(settings));
         top = Mathf.Clamp(s.genHeight,10,height);
@@ -29,7 +31,12 @@ internal sealed class ColumnGenerator
             liquid[i] = library.materials[i].kind == MatKind.Liquid;
     }
 
-    int Height(int x, int z)
+    internal int WaterLevel => waterLevel;
+    internal float Relief(int height) => Mathf.InverseLerp(s.baseHeight,
+        Mathf.Max(s.baseHeight+1,Mathf.Min(top-8,s.baseHeight+s.amplitude+s.detail)), height);
+    internal VillagePlan Village => village;
+
+    internal int Height(int x, int z)
     {
         float h = s.baseHeight + Mathf.PerlinNoise(x*scale+offset,z*scale+offset)*s.amplitude
             + Mathf.PerlinNoise(x*scale*3+offset,z*scale*3+offset)*s.detail;
@@ -41,6 +48,7 @@ internal sealed class ColumnGenerator
         Array.Clear(column.ids,0,column.ids.Length);
         Array.Clear(column.mass,0,column.mass.Length);
         Array.Clear(column.state,0,column.state.Length);
+        if (village!=null) { village.Fill(column); return; }
         int x0 = column.x*16, z0 = column.z*16;
         int Index(int x,int y,int z) => (y<<8) | ((z-z0)<<4) | (x-x0);
         bool Inside(int x,int z) => (uint)(x-x0)<16 && (uint)(z-z0)<16;

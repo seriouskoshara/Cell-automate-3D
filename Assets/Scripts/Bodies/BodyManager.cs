@@ -710,7 +710,7 @@ public partial class BodyManager : MonoBehaviour
         stCount = 0;
     }
 
-    bool RayGrid(Ray ray, out Vector3 hit)
+    bool RayGrid(Ray ray, out Vector3 hit, bool visibleOnly=false)
     {
         float vs = wc.voxelSize;
         float step = vs * 0.5f;
@@ -722,6 +722,7 @@ public partial class BodyManager : MonoBehaviour
             int z = Mathf.FloorToInt(p.z / vs);
             if (!w.In(x, y, z)) continue;
             byte id = w.g[w.Idx(x, y, z)];
+            if (visibleOnly && wc.HiddenRoof(x,y,z)) continue;
             if (collidable[id] || isLiq[id]) { hit = p; return true; }
         }
         hit = Vector3.zero;
@@ -976,6 +977,7 @@ public partial class BodyManager : MonoBehaviour
 
     void Update()
     {
+        if (WorldController.MapOpen) return;
         if (!TryInit()) return;
 
         // Мир трогаем только когда фоновый тик закончен
@@ -1011,6 +1013,7 @@ public partial class BodyManager : MonoBehaviour
 
     void OnGUI()
     {
+        if (WorldController.MapOpen) return;
         if (w == null) return;
         GUI.Label(new Rect(10, Screen.height - 28, 1400, 24),
             "B - дерево, V - камень, C - вырезать, N - убрать | тел: " + bodies.Count

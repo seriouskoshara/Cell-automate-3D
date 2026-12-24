@@ -26,6 +26,7 @@ public class SimMassTest : MonoBehaviour
 
     void Update()
     {
+        if (WorldController.MapOpen) return;
         bool key = false;
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current;
@@ -38,6 +39,7 @@ public class SimMassTest : MonoBehaviour
 
     void OnGUI()
     {
+        if (WorldController.MapOpen) return;
         if (GUI.Button(new Rect(Screen.width - 190, Screen.height - 85, 180, 35), "Mass test (F6)")) Run();
     }
 

@@ -5,6 +5,27 @@ using UnityEngine;
 public partial class BlockModel
 {
     public enum FurnitureKind { None, Door, Cloth }
+    // Роль определяет место в доме независимо от механизма створки или ткани.
+    public enum HouseRole
+    {
+        [InspectorName("Без роли")] None,
+        [InspectorName("Входная дверь")] Door,
+        [InspectorName("Сундук")] Chest,
+        [InspectorName("Газовая плита")] Stove,
+        [InspectorName("Холодильник")] Fridge,
+        [InspectorName("Стол")] Table,
+        [InspectorName("Шкаф")] Cupboard,
+        [InspectorName("Диван")] Sofa,
+        [InspectorName("Телевизор")] TV,
+        [InspectorName("Тумба")] Stand,
+        [InspectorName("Кровать")] Bed,
+        [InspectorName("Печь")] Heater,
+        [InspectorName("Ящик")] Crate,
+        [InspectorName("Табурет")] Stool
+    }
+    public HouseRole houseRole;
+    [Min(0)] public int houseVariant;
+
     public enum Direction { PositiveX, NegativeX, PositiveY, NegativeY, PositiveZ, NegativeZ }
     public enum ClothPins { TopEdge, Corners, Selected }
 

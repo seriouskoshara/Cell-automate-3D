@@ -15,6 +15,7 @@ public class FrameProbe : MonoBehaviour
 
     void Update()
     {
+        if (WorldController.MapOpen) return;
         if (!running) return;
         if (warm < warmupFrames)
         {
@@ -28,6 +29,7 @@ public class FrameProbe : MonoBehaviour
 
     void OnGUI()
     {
+        if (WorldController.MapOpen) return;
         Event e = Event.current;
         if (e != null && e.type == EventType.KeyDown && e.keyCode == KeyCode.F7 && !running)
         {

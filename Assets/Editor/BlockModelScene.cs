@@ -38,6 +38,27 @@ public partial class BlockModelWindow
         gameScroll = GUILayout.BeginScrollView(gameScroll);
         if (!sceneWorld) sceneWorld = FindAnyObjectByType<WorldController>();
         sceneWorld = (WorldController)EditorGUILayout.ObjectField("Мир", sceneWorld, typeof(WorldController), true);
+        GUILayout.Label("Наполнение дома", EditorStyles.boldLabel);
+        var role = (BlockModel.HouseRole)EditorGUILayout.EnumPopup("Роль", model.houseRole);
+        int variant = Mathf.Max(0, EditorGUILayout.IntField("Номер варианта", model.houseVariant));
+        if (role != model.houseRole || variant != model.houseVariant)
+        {
+            RecordModel("Назначение предмета в доме");
+            model.houseRole = role;
+            model.houseVariant = variant;
+        }
+        if (role != BlockModel.HouseRole.None)
+        {
+            GUILayout.Label(HouseFurniture.Hint(role), EditorStyles.wordWrappedLabel);
+            if (sceneWorld && !Application.isPlaying && EditorUtility.IsPersistent(model) &&
+                System.Array.IndexOf(sceneWorld.houseModels, model) < 0 && GUILayout.Button("Добавить в каталог домов"))
+            {
+                Undo.RecordObject(sceneWorld, "Добавить вариант предмета");
+                ArrayUtility.Add(ref sceneWorld.houseModels, model);
+                EditorUtility.SetDirty(sceneWorld);
+                UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(sceneWorld.gameObject.scene);
+            }
+        }
         StandControls();
         if (sceneWorld) sceneCellSize = sceneWorld.voxelSize;
         using (new EditorGUI.DisabledScope(sceneWorld))

@@ -25,6 +25,7 @@ public class AllTests : MonoBehaviour
 
     void Update()
     {
+        if (WorldController.MapOpen) return;
         bool key = false;
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current;
@@ -37,6 +38,7 @@ public class AllTests : MonoBehaviour
 
     void OnGUI()
     {
+        if (WorldController.MapOpen) return;
         if (GUI.Button(new Rect(Screen.width - 190, Screen.height - 165, 180, 35), "ALL TESTS (F9)")) RunAll();
     }
 
@@ -94,6 +96,10 @@ public class AllTests : MonoBehaviour
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { BlockModelTests.Run(sb); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { HouseTests.Run(sb,library); }
+        catch (Exception e) { sb.AppendLine("FAIL Дом " + e); }
+        try { VillageTests.Run(sb,library); }
+        catch (Exception e) { sb.AppendLine("FAIL Деревня " + e); }
         try { BlockRigTests.Run(sb); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { LiquidStateTests.Run(); sb.AppendLine("PASS Слияние, грани и выгрузка состояния жидкости"); }
@@ -119,6 +125,8 @@ public class AllTests : MonoBehaviour
         GoldenTests.Run(sb, captured.ToString());
         sb.AppendLine();
         sb.AppendLine("=== Уровни симуляции (4c) ===");
+        try { WorldMapTests.Run(sb,fix,library); }
+        catch (Exception e) { sb.AppendLine("FAIL Карта " + e); }
         try { WindowTests.Run(sb,fix,library); }
         catch (Exception e) { sb.AppendLine("FAIL Окно " + e); }
         try { LevelTests.Run(sb, fix); }

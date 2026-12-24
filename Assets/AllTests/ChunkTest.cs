@@ -29,6 +29,7 @@ public class ChunkTest : MonoBehaviour
 
     void Update()
     {
+        if (WorldController.MapOpen) return;
         bool key = false;
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current;
@@ -41,6 +42,7 @@ public class ChunkTest : MonoBehaviour
 
     void OnGUI()
     {
+        if (WorldController.MapOpen) return;
         if (GUI.Button(new Rect(Screen.width - 190, Screen.height - 125, 180, 35), "Chunk test (F8)")) Run();
     }
 

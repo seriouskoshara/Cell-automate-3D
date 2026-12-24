@@ -74,16 +74,23 @@ public partial class BodyManager
         joint.connectedAnchor = hinge.pivot;
         joint.anchor = body.go.transform.InverseTransformPoint(hinge.pivot);
         joint.axis = Quaternion.Inverse(body.rb.rotation) * hinge.axis;
+        hinge.joint = joint;
+        body.hinge = hinge;
+        body.rb.solverIterations = Mathf.Max(body.rb.solverIterations, 12);
+        SetHingeReference(body,referenceAngle);
+    }
+
+    void SetHingeReference(Body body, float referenceAngle)
+    {
+        var hinge=body.hinge;
+        var joint=hinge.joint;
         var limits = joint.limits;
         limits.min = Mathf.Max(-180f, hinge.minAngle - referenceAngle);
         limits.max = Mathf.Min(180f, hinge.maxAngle - referenceAngle);
         limits.bounciness = 0f;
         joint.limits = limits;
         joint.useLimits = true;
-        hinge.joint = joint;
         hinge.referenceAngle = referenceAngle;
-        body.hinge = hinge;
-        body.rb.solverIterations = Mathf.Max(body.rb.solverIterations, 12);
         SetHingeTarget(body);
     }
 
@@ -191,7 +198,7 @@ public partial class BodyManager
     bool ToggleHingeAt(Ray ray)
     {
         float closest = 30f;
-        if (RayGrid(ray, out Vector3 wall)) closest = Mathf.Min(closest, Vector3.Distance(ray.origin, wall) + wc.voxelSize * .5f);
+        if (RayGrid(ray, out Vector3 wall, true)) closest = Mathf.Min(closest, Vector3.Distance(ray.origin, wall) + wc.voxelSize * .5f);
         Body target = null;
         foreach (var b in bodies)
         {

@@ -48,6 +48,7 @@ public class SimTestRunner : MonoBehaviour
 
     void Update()
     {
+        if (WorldController.MapOpen) return;
         bool key = false;
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current;
@@ -60,6 +61,7 @@ public class SimTestRunner : MonoBehaviour
 
     void OnGUI()
     {
+        if (WorldController.MapOpen) return;
         if (GUI.Button(new Rect(Screen.width - 190, Screen.height - 45, 180, 35), "Run tests (F5)")) RunAll();
     }
 

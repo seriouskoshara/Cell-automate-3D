@@ -7,6 +7,17 @@ public partial class BodyManager
     public BlockModel doorModel;
     public BlockModel clothModel;
 
+    internal bool InstallHouseDoor(WorldController owner, BlockModel model, Vector3Int anchor, Vector3Int across)
+    {
+        if (!TryInit() || wc!=owner) return false;
+        RefreshCollidable();
+        if (!TryPlaceDoor(model,anchor,across)) return false;
+        CollectFootprint();
+        BuildCellMap();
+        BuildStamps();
+        return true;
+    }
+
     // Устанавливает створку так, чтобы её ось проходила через грань опоры.
     public bool TryPlaceDoor(BlockModel model, Vector3Int anchor, Vector3Int direction)
     {
@@ -93,6 +104,14 @@ public partial class BodyManager
         var body = CreateBody(vox, new float[vox.Length], size.x, size.y, size.z,
             center, Quaternion.identity, Vector3.zero, Vector3.zero, null, lo);
         if (body == null) return false;
+        // В плотно заполненном проёме ось на середине толщины заводит угол в косяк.
+        // Вынесем её на внешнюю грань. Зазор для PhysX не меняет штамп и геометрию модели.
+        if (model.houseRole==BlockModel.HouseRole.Door)
+        {
+            pivotCell+=Vector3.Cross(Vector3.up,direction)*(.5f*Mathf.Sign(angle));
+            foreach (var box in body.go.GetComponents<BoxCollider>())
+                box.size-=Vector3.one*(vs*.16f);
+        }
         if (!TryAttachHinge(body.go, anchor, pivotCell * vs, Vector3.up, Mathf.Min(0, angle), Mathf.Max(0, angle)))
         {
             Destroy(body.go); bodies.Remove(body); return false;

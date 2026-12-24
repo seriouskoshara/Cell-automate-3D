@@ -736,6 +736,44 @@ public class VoxelRenderer
             g[w.Idx(x,y,z-1)] == m && g[w.Idx(x,y,z+1)] == m;
     }
 
+    HousePlan interior;
+    bool cellar;
+    VillagePlan cutWalls;
+    internal bool HiddenRoof(int x,int y,int z,byte id) =>
+        (interior!=null && y>=interior.center.y+(cellar ? 0 : HousePlan.Ceiling) &&
+        y<interior.center.y+HousePlan.Height && interior.Contains(x,z)) ||
+        (cutWalls!=null && cutWalls.WallTop(y,id));
+
+    // Срез меняет только видимость. Крыша остаётся в физике, освещении и сохранении.
+    internal void ViewInterior(HousePlan next,VillagePlan walls,int feet)
+    {
+        if (cutWalls!=walls)
+        {
+            cutWalls=walls;
+            for (int i=0;i<w.chunkCount;i++)
+            {
+                w.ChunkCoords(i,out _,out int cy,out _);
+                if (cy>=VillagePlan.Ground/16 && cy<=(VillagePlan.Ground+72)/16) w.chunkDirty[i]=true;
+            }
+        }
+        bool underground=next!=null && feet<next.center.y;
+        if (interior==next && cellar==underground) return;
+        void Invalidate(HousePlan h)
+        {
+            if (h==null) return;
+            int x0=Mathf.Max(w.MinX,h.center.x-h.halfX), x1=Mathf.Min(w.MaxX-1,h.center.x+h.halfX);
+            int z0=Mathf.Max(w.MinZ,h.center.z-h.halfZ), z1=Mathf.Min(w.MaxZ-1,h.center.z+h.halfZ);
+            for (int cz=z0>>4;cz<=z1>>4;cz++)
+            for (int cx=x0>>4;cx<=x1>>4;cx++)
+            for (int cy=h.center.y>>4;cy<=(h.center.y+HousePlan.Height-1)>>4;cy++)
+                w.chunkDirty[w.Slot(cx,cy,cz)]=true;
+        }
+        Invalidate(interior);
+        interior=next;
+        cellar=underground;
+        Invalidate(next);
+    }
+
     // Пересобрать кэш матриц одного чанка.
     // Можно вызывать из разных потоков для разных чанков: пишет только в cc[chunk],
     // читает мир, реестр и openTab (последний не меняется во время пересборки).
@@ -809,6 +847,7 @@ public class VoxelRenderer
                     if (m == 0 || m >= n) continue;
 
                     int x = bx + lx, y = by + ly, z = bz + lz;
+                    if (HiddenRoof(x,y,z,m)) continue;
                     if (rows != null && fullBlock[m]) ChunkShadow.Add(rows,w,fullBlock,x,y,z);
 
                     bool fluid = kind[m] == MatKind.Liquid;

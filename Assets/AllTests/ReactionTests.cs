@@ -31,6 +31,12 @@ public static class ReactionTests
         {
             SimulationManager.ParallelEnabled = false;
             lib.FillDefaults();
+            lib.materials.RemoveAt(21);
+            var oldJson = lib.ExportJson();
+            lib.FillDefaults();
+            lib.ImportJson(oldJson);
+            Check(lib.materials[21].name == "Asphalt" && lib.materials[21].id == 21 &&
+                lib.materials[20].name == "Хлопок", "Старые ID при добавлении асфальта");
             var json = lib.ExportJson();
             lib.rules.Clear();
             lib.ImportJson(json);

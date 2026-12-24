@@ -55,6 +55,18 @@ internal static class WindowTests
         string dir=Path.Combine(Application.temporaryCachePath,"VoxelTest-"+Guid.NewGuid().ToString("N"));
         try
         {
+            var settings=new GenSettings();
+            var profile=new StringBuilder(JsonUtility.ToJson(settings));
+            for (int id=0;id<21;id++)
+                profile.Append('|').Append(library.materials[id].name).Append('/').Append((int)library.materials[id].kind);
+            var old=Path.Combine(dir,"Terrain",ColumnGenerator.Version+"_"+fix.seed+"_"+Hash128.Compute(profile.ToString()));
+            var current=WorldController.TerrainFolder(dir,fix.seed,settings,library);
+            Directory.CreateDirectory(old);
+            Check(current!=old && WorldController.TerrainFolder(dir,fix.seed,settings,library)==old,"Архив до добавления асфальта");
+            Directory.CreateDirectory(current);
+            Check(WorldController.TerrainFolder(dir,fix.seed,settings,library)==current,"Приоритет текущего архива");
+            log.AppendLine("PASS OM6 Выбор старого архива после добавления асфальта");
+
             var e=fix.Make(64,32,64);
             var w=e.w;
             var generator=new ColumnGenerator(fix.seed,w.sy,new GenSettings { treeCount=240 },library);

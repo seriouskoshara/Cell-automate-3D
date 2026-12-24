@@ -146,6 +146,7 @@ public class RenderProbe : MonoBehaviour
 
     void Update()
     {
+        if (WorldController.MapOpen) return;
         if (!running) return;
         if (!wc) { StopRun(); return; }
 
@@ -370,6 +371,7 @@ public class RenderProbe : MonoBehaviour
 
     void OnGUI()
     {
+        if (WorldController.MapOpen) return;
         Event e = Event.current;
         if (e != null && e.type == EventType.KeyDown && e.keyCode == KeyCode.F10 && !running)
             StartRun();

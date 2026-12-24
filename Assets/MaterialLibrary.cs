@@ -101,13 +101,16 @@ public class MaterialLibrary : ScriptableObject
         {
             for (int i = 17; i < 20; i++) data.materials.Add(materials[i].Copy());
         }
-        if (data.materials.Count == 20 && materials.Count == 21 && materials[20].name == "Хлопок" &&
+        if (data.materials.Count == 20 && materials.Count >= 21 && materials[20].name == "Хлопок" &&
             data.materials[19]?.name == "LeafWater")
         {
             data.materials.Add(materials[20].Copy());
             foreach (var rule in rules)
                 if (rule?.materialX == "Хлопок") data.rules.Add(rule);
         }
+        if (data.materials.Count == 21 && materials.Count >= 22 && materials[21].name == "Asphalt" &&
+            data.materials[20]?.name == "Хлопок")
+            data.materials.Add(materials[21].Copy());
         if (data.materials.Count < materials.Count)
             throw new FormatException("В сохранении нет всех ID текущего мира");
         var names = new HashSet<string>();
@@ -267,6 +270,10 @@ public class MaterialLibrary : ScriptableObject
         M("Хлопок", MatKind.Cloth, new Color(.78f, .32f, .21f), .5f);
         materials[20].strength = 8f;
         materials[20].size = .25f;
+        M("Asphalt", MatKind.Solid, new Color(.22f,.23f,.25f), 9f, vari: .14f);
+        materials[21].pattern = SurfacePattern.Rock;
+        materials[21].detail = .36f;
+        materials[21].patternScale = .5f;
         Card("Хлопок", "Fire", 100, Change("Fire"));
         Card("Хлопок", "Water", 100, Change("Хлопок", ResultTarget.X, MassMode.Move));
         Card("Leaves", "Water", 100, Change("Air", ResultTarget.X, MassMode.Destroy), Change("LeafWater", ResultTarget.Y));

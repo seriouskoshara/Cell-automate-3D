@@ -19,6 +19,7 @@ public class SandboxUI
 {
     public Rect panel = new Rect(10, 10, 340, 0);
     public bool regenRequested;
+    internal bool mapRequested;
 
     Vector2 scrollPos;
     RuleEditor editor;
@@ -117,7 +118,7 @@ public class SandboxUI
 
     public void Draw(SandboxState s, MaterialLibrary library, MaterialRegistry reg, CellOperations ops, bool liquidControls = false)
     {
-        regenRequested = false;
+        regenRequested = mapRequested = false;
         if (RulesOpen) return;
         int n = reg.n;
 
@@ -127,6 +128,7 @@ public class SandboxUI
         GUILayout.BeginArea(new Rect(panel.x + 8, panel.y + 8, panel.width - 16, panel.height - 16));
         scrollPos = GUILayout.BeginScrollView(scrollPos);
 
+        if (!liquidControls && GUILayout.Button("Карта мира  (M)", GUILayout.Height(28))) mapRequested = true;
         s.paused = GUILayout.Toggle(s.paused, " Пауза (Space)");
         s.stepsPerSecond = Slider("Шагов в секунду", s.stepsPerSecond, 5f, 120f);
         s.brush = Mathf.RoundToInt(Slider("Кисть", s.brush, 1, 10));

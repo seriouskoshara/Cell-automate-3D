@@ -20,6 +20,16 @@ public class WorldController : MonoBehaviour
     public bool randomSeed = false;
 
 
+    [Header("Застройка")]
+    [InspectorName("Режим при запуске")] public SettlementMode settlement;
+    [Range(15,85), InspectorName("Обжитые дворы, %")] public int occupiedPercent = 55;
+    [Range(0,3), InspectorName("Поворот стенда × 90°")] public int houseTurns;
+    [InspectorName("Каталог домов")] public BlockModel[] houseModels = Array.Empty<BlockModel>();
+
+    SettlementMode activeSettlement;
+    HouseWorld buildings;
+    internal bool HiddenRoof(int x,int y,int z) => buildings!=null && vr.HiddenRoof(x,y,z,w.g[w.Idx(x,y,z)]);
+
     [Header("Открытый мир")]
     [Tooltip("Карта 8192 × 8192, высота 256. Выключите для фиксированного стенда.")]
     public bool openWorld;
@@ -50,10 +60,19 @@ public class WorldController : MonoBehaviour
     internal int EffectiveMargin { get; private set; }
     internal int PreparedColumns => window?.Prepared ?? 0;
     WorldWindow window;
+    ColumnGenerator terrain;
+    WorldMapView map;
+    float previousTimeScale;
+    bool requestMap;
+    static WorldController viewer;
+    internal static bool MapOpen => viewer && viewer.map!=null;
     string sessionFolder;
     bool persistentWindow, useWindow;
     Exception reportedWindowError;
 #if UNITY_EDITOR || WINDOW_BENCHMARK
+    internal WorldMapView TestMap => map;
+    internal VillagePlan TestVillage => buildings?.village;
+    internal HousePlan TestHouse => buildings?.Home;
     internal VoxelWorld Grid => w;
     internal CellOperations TestOperations => ops;
     internal WorldWindow Window => window;
@@ -253,7 +272,8 @@ public class WorldController : MonoBehaviour
         library = MaterialRegistry.Prepare(library);
 
 
-        useWindow = openWorld;
+        activeSettlement = settlement;
+        useWindow = activeSettlement==SettlementMode.Terrain ? openWorld : activeSettlement!=SettlementMode.House;
         if (useWindow && windowRadius>0)
             sx = sz = 2 * Mathf.Clamp(windowRadius,2,20) * VoxelWorld.ChunkSize;
         if (useWindow && (sx < 64 || sz < 64 || sx % 32 != 0 || sz % 32 != 0 ||
@@ -324,6 +344,7 @@ public class WorldController : MonoBehaviour
 
     void OnDisable()
     {
+        CloseMap();
         JoinSimulation();
         ui?.CloseRules();
         quality.Dispose();
@@ -336,6 +357,7 @@ public class WorldController : MonoBehaviour
         JoinSimulation();
         try { CloseWindow(); }
         catch (Exception ex) { Debug.LogException(ex); }
+        buildings?.Dispose();
         ui?.Dispose();
         shooter?.Dispose();
         fp?.Dispose();
@@ -448,16 +470,34 @@ public class WorldController : MonoBehaviour
         window?.Retry();
     }
 
+    // Старый профиль с теми же ID 0..20 остаётся доступен при добавлении асфальта.
+    internal static string TerrainFolder(string root,int seed,GenSettings settings,MaterialLibrary library)
+    {
+        var profile=new System.Text.StringBuilder(JsonUtility.ToJson(settings));
+        string Folder() => System.IO.Path.Combine(root,"Terrain",ColumnGenerator.Version+"_"+seed+"_"+Hash128.Compute(profile.ToString()));
+        var materials=library.materials;
+        string previous=null;
+        for (int i=0;i<materials.Count;i++)
+        {
+            var m=materials[i];
+            if (i==21 && materials.Count==22 && m.name=="Asphalt" && m.kind==MatKind.Solid)
+                previous=Folder();
+            profile.Append('|').Append(m.name).Append('/').Append((int)m.kind);
+        }
+        string current=Folder();
+        return previous!=null && !System.IO.Directory.Exists(current) && System.IO.Directory.Exists(previous)
+            ? previous : current;
+    }
+
     void StartWindow()
     {
-        persistentWindow = keepTerrain && !randomSeed;
-        var profile = new System.Text.StringBuilder(JsonUtility.ToJson(gen));
-        foreach (var m in library.materials) profile.Append('|').Append(m.name).Append('/').Append((int)m.kind);
+        // Деревня живёт в пределах забега, пока архив не хранит динамические тела.
+        persistentWindow = keepTerrain && !randomSeed && buildings==null;
         sessionFolder = persistentWindow
-            ? System.IO.Path.Combine(Application.persistentDataPath,"Terrain",ColumnGenerator.Version+"_"+currentSeed+"_"+Hash128.Compute(profile.ToString()))
+            ? TerrainFolder(Application.persistentDataPath,currentSeed,gen,library)
             : System.IO.Path.Combine(Application.temporaryCachePath,"VoxelRun",Guid.NewGuid().ToString("N"));
-        var generator = new ColumnGenerator(currentSeed,w.sy,gen,library);
-        var archive = new ColumnArchive(sessionFolder,generator,currentSeed,w.ncy);
+        terrain = new ColumnGenerator(currentSeed,w.sy,gen,library,buildings?.village);
+        var archive = new ColumnArchive(sessionFolder,terrain,currentSeed,w.ncy);
         var next = new WorldWindow(w,ops,fp,archive);
         w.SimulationTicks = 0;
         next.Start((VoxelWorld.MapColumns-w.ncx)/2,(VoxelWorld.MapColumns-w.ncz)/2);
@@ -468,7 +508,9 @@ public class WorldController : MonoBehaviour
     void BuildWorld()
     {
         CloseWindow();
-        if (w.Windowed && BodyManager.Instance) BodyManager.Instance.ResetWindowBodies(this);
+        if ((w.Windowed || buildings!=null) && BodyManager.Instance) BodyManager.Instance.ResetWindowBodies(this);
+        buildings?.Dispose();
+        buildings=null;
         shooter?.Clear();
         vr.ResetEffects();
         // Перед генерацией все колонки возвращаются в мир
@@ -476,17 +518,68 @@ public class WorldController : MonoBehaviour
         currentSeed = randomSeed ? (Environment.TickCount & 0x7FFFFFFF) : seed;
         sim.ResetSeed((uint)currentSeed);
         if (fp != null) { fp.Clear(); fp.ResetStats(); }
+        if (activeSettlement!=SettlementMode.Terrain)
+            buildings=new HouseWorld(this,w,currentSeed,activeSettlement);
         if (useWindow) StartWindow();
+        else if (buildings!=null) buildings.Stand(w,ops);
         else WorldGenerator.Generate(w, ops, library, currentSeed, gen);
         ops.ResetCounters();
         if (!w.Windowed) w.WakeAll();
-        if (player != null) player.Respawn(voxelSize);
+        buildings?.InstallDoors(this,w,FindAnyObjectByType<BodyManager>());
+        if (player != null)
+        {
+            player.houseSpawn=buildings?.spawn;
+            player.Respawn(voxelSize);
+        }
     }
 
 
+    internal void OpenMap()
+    {
+        if (!ready || MapOpen || EditingRules || graphicsPanel.open || shooter?.Editing==true) return;
+        JoinSimulation();
+        Vector2? point=player==null ? null : new Vector2(player.pos.x,player.pos.z)/voxelSize;
+        map=new WorldMapView(new WorldMapSource(currentSeed,voxelSize,library,terrain,w,store,point,buildings?.Home));
+        viewer=this;
+        previousTimeScale=Time.timeScale;
+        Time.timeScale=0;
+    }
+
+    internal void CloseMap()
+    {
+        if (map==null) return;
+        Time.timeScale=previousTimeScale;
+        viewer=null;
+        map.Dispose();
+        map=null;
+    }
+
+    bool HandleMap()
+    {
+#if ENABLE_INPUT_SYSTEM
+        var keyboard=Keyboard.current;
+        bool toggle=keyboard!=null && keyboard.mKey.wasPressedThisFrame;
+        bool back=keyboard!=null && keyboard.escapeKey.wasPressedThisFrame;
+#else
+        bool toggle=Input.GetKeyDown(KeyCode.M);
+        bool back=Input.GetKeyDown(KeyCode.Escape);
+#endif
+        if (map!=null)
+        {
+            if (toggle || back || map.CloseRequested) CloseMap();
+            return true;
+        }
+        if (requestMap || (toggle && GUIUtility.keyboardControl==0))
+        {
+            requestMap=false;
+            OpenMap();
+        }
+        return map!=null;
+    }
+
     void Update()
     {
-        if (!ready) return;
+        if (!ready || HandleMap()) return;
 
 
         // Всё, что трогает мир, выполняется только когда фоновый тик закончен
@@ -554,14 +647,17 @@ public class WorldController : MonoBehaviour
                 int required = Mathf.Max(ViewColumns + viewReserve, effRadius + ring);
                 EffectiveMargin = Mathf.Clamp(windowMargin,0,Mathf.Max(0,WindowSize/2-required-1));
                 if (window.Follow(fx,fz,ring,safe,EffectiveMargin) && manager)
+                {
                     manager.WindowChanged(this);
+                    buildings?.InstallDoors(this,w,manager);
+                }
                 if (window.Error != null && window.Error != reportedWindowError)
                 {
                     reportedWindowError = window.Error;
                     Debug.LogException(window.Error);
                 }
             }
-            else if (streamColumns)
+            else if (streamColumns && buildings==null)
             {
                 // Радиус загрузки не меньше зоны Full плюс кольцо плюс один чанк запаса
                 streamer.loadRadius = Mathf.Max(streamLoadRadius, effRadius + ring + 1);
@@ -662,6 +758,12 @@ public class WorldController : MonoBehaviour
         if (player != null)
             vr.PlantContact(player.pos + Vector3.up * (.5f * player.height),
                 new Vector3(player.radius, .5f * player.height, player.radius), Quaternion.identity);
+        if (buildings!=null && player!=null)
+        {
+            var p=Vector3Int.FloorToInt(player.pos/voxelSize);
+            var village=buildings.village;
+            vr.ViewInterior(buildings.Interior(p),village!=null && village.NearWall(p) ? village : null,p.y);
+        }
         vr.Render(viewReserve);
         if (bodyManager != null) bodyManager.RenderBodies(this);
         shooter?.QueueLights(vr);
@@ -771,6 +873,11 @@ public class WorldController : MonoBehaviour
 
     void OnGUI()
     {
+        if (map!=null)
+        {
+            map.Draw(new Rect(0,0,Screen.width,Screen.height),true);
+            return;
+        }
         long t0 = PerfStats.Now();
         if (ready && !EditingRules && shooter?.Editing != true) graphicsPanel.Draw(this);
         if (!graphicsPanel.open) DrawGui();
@@ -834,5 +941,6 @@ public class WorldController : MonoBehaviour
 
         // Изменения мира из GUI откладываются до следующего Update (после ожидания фонового тика)
         if (ui.regenRequested) pendingRegen = true;
+        if (ui.mapRequested) requestMap = true;
     }
 }

@@ -123,17 +123,26 @@ public class PlayerController
         return false;
     }
 
+    internal Vector3Int? houseSpawn;
+
     public void Respawn(float vs)
     {
         int cx = w.MinX + w.sx / 2, cz = w.MinZ + w.sz / 2;
         int top = 0;
-        for (int y = w.sy - 1; y >= 0; y--)
+        if (houseSpawn is Vector3Int p && w.ContainsXZ(p.x-4,p.z-4) && w.ContainsXZ(p.x+4,p.z+4))
         {
-            byte id = w.g[w.Idx(cx, y, cz)];
-            if (id != 0 && id < reg.n)
+            cx=p.x; cz=p.z; top=p.y;
+        }
+        else
+        {
+            for (int y = w.sy - 1; y >= 0; y--)
             {
-                var k = reg.kind[id];
-                if (reg.Walkable(id) || k == MatKind.Liquid) { top = y + 1; break; }
+                byte id = w.g[w.Idx(cx, y, cz)];
+                if (id != 0 && id < reg.n)
+                {
+                    var k = reg.kind[id];
+                    if (reg.Walkable(id) || k == MatKind.Liquid) { top = y + 1; break; }
+                }
             }
         }
         pos = new Vector3((cx + 0.5f) * vs, top * vs, (cz + 0.5f) * vs);
