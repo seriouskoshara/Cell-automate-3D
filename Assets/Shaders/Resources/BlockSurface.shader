@@ -1,5 +1,6 @@
 Shader "CellAutomate/BlockSurface"
 {
+    Properties { [HideInInspector] _KeepInView("Camera target", Float) = 0 }
     SubShader
     {
         Tags { "RenderType"="Opaque" "Queue"="Geometry" "RenderPipeline"="UniversalPipeline" }
@@ -15,6 +16,9 @@ Shader "CellAutomate/BlockSurface"
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #include "../CellLight.hlsl"
+
+            #include "../PlayerView.hlsl"
+            float _KeepInView;
 
             struct InputVertex { float4 vertex : POSITION; float3 normal : NORMAL; float4 color : COLOR; };
             struct OutputVertex
@@ -36,6 +40,7 @@ Shader "CellAutomate/BlockSurface"
             }
             half4 frag(OutputVertex i) : SV_Target
             {
+                if (_KeepInView == 0) PlayerViewClip(i.world.y);
                 return CellLight(i.position, i.world, i.normal, i.tint.rgb, i.tint.a);
             }
             ENDHLSL

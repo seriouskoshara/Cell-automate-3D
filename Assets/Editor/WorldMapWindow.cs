@@ -45,7 +45,8 @@ public sealed class WorldMapWindow : EditorWindow
                 AssetDatabase.LoadAssetAtPath<MaterialLibrary>("Assets/MaterialLibrary.asset");
             if (!library) throw new InvalidOperationException("Не найдена библиотека материалов");
             map=WorldMapView.Preview(library,owner ? owner.houseModels : null,seed,impact,
-                occupied,owner ? owner.voxelSize : .25f);
+                occupied,owner ? owner.voxelSize : .25f,owner ? owner.playerDiameterCells : 5,
+                owner ? owner.powerLines : null);
         }
         catch (Exception ex) { error=ex.Message; }
         Repaint();

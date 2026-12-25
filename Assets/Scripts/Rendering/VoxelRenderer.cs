@@ -12,7 +12,7 @@ public class VoxelRenderer
 
     class ChunkCache
     {
-        public bool hasCubes, hasDamage;
+        public bool hasCubes, hasSurfaceData;
         public Matrix4x4[][] a;
         public int[] c;
         // В конце пакета жидкости лежат экземпляры с одной верхней гранью.
@@ -175,6 +175,7 @@ public class VoxelRenderer
 
     internal void Suspend()
     {
+        Shader.SetGlobalVector(ViewCut,Vector4.zero);
         lighting.Dispose();
         useGrid = false;
         Shader.SetGlobalVector("_LightResponse",Vector4.zero);
@@ -256,6 +257,7 @@ public class VoxelRenderer
     public VoxelRenderer(VoxelWorld world, MaterialRegistry registry)
     {
         w = world;
+        ViewLimit = world.sy;
         lighting = new GridLighting(world);
         reg = registry;
         var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -289,6 +291,7 @@ public class VoxelRenderer
     {
         int n = reg.n;
         lighting.Refresh(library);
+        VillagePalette.Bind();
         System.Array.Clear(fullBlock, 0, fullBlock.Length);
         caster = null;
         if (mats == null || mats.Length != n * S)
@@ -351,6 +354,7 @@ public class VoxelRenderer
         bool gas = transparent && d.kind == MatKind.Gas;
         m.renderQueue = transparent ? (gas ? 3050 : 3000) : 2000;
         m.SetFloat("_WriteDepth", gas ? 0 : 1);
+        m.SetFloat("_ThinPane", d.name=="Glass" ? 1f : 0f);
         m.SetFloat("_Transmission", Mathf.Clamp01(d.transmission));
         m.SetFloat("_Bevel", Mathf.Clamp(d.bevel,0,.2f));
         m.SetShaderPassEnabled("ShadowCaster", !transparent);
@@ -411,7 +415,7 @@ public class VoxelRenderer
     // Любая жидкость сверху закрывает поверхность, в том числе в соседнем чанке.
     bool Capped(int i, int y)
     {
-        if (y + 1 >= w.sy) return false;
+        if (y + 1 >= ViewLimit) return false;
         int above;
         if ((y & VoxelWorld.ChunkMask) != VoxelWorld.ChunkMask)
             above = i + (1 << (2 * VoxelWorld.ChunkBits));
@@ -589,7 +593,8 @@ public class VoxelRenderer
             Graphics.RenderMeshInstanced(rp,cube,0,buf[k],cnt[k]);
             rp.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
-        Graphics.RenderMeshInstanced(rp, topOnly ? waterTop : curvedBatch[k] ? rounded : cube, 0, buf[k], cnt[k]);
+        Mesh mesh = topOnly ? waterTop : curvedBatch[k] ? rounded : cube;
+        Graphics.RenderMeshInstanced(rp, mesh, 0, buf[k], cnt[k]);
         if (hasWear[k])
         {
             System.Array.Clear(wearBatch[k],0,cnt[k]);
@@ -650,7 +655,7 @@ public class VoxelRenderer
     }
 
     // Пометить, какие чанки видит камера в этом кадре (с учётом теней от невидимых чанков)
-    void UpdateVisibility()
+    void UpdateVisibility(int count)
     {
         if (chunkBounds == null || chunkBounds.Length != w.chunkCount || boundsVoxelSize != voxelSize || boundsVersion != w.WindowVersion)
             BuildBounds();
@@ -678,12 +683,12 @@ public class VoxelRenderer
 
         if (cam == null)
         {
-            for (int c = 0; c < visible.Length; c++) { visible[c] = w.chunkLoaded[c]; shadowOnly[c] = false; }
+            for (int c = 0; c < count; c++) { visible[c] = w.chunkLoaded[c]; shadowOnly[c] = false; }
             return;
         }
 
         GeometryUtility.CalculateFrustumPlanes(cam, planes);
-        for (int c = 0; c < visible.Length; c++)
+        for (int c = 0; c < count; c++)
         {
             if (!w.chunkLoaded[c]) { visible[c] = false; continue; }
             Bounds b = chunkBounds[c];
@@ -736,42 +741,72 @@ public class VoxelRenderer
             g[w.Idx(x,y,z-1)] == m && g[w.Idx(x,y,z+1)] == m;
     }
 
-    HousePlan interior;
-    bool cellar;
-    VillagePlan cutWalls;
-    internal bool HiddenRoof(int x,int y,int z,byte id) =>
-        (interior!=null && y>=interior.center.y+(cellar ? 0 : HousePlan.Ceiling) &&
-        y<interior.center.y+HousePlan.Height && interior.Contains(x,z)) ||
-        (cutWalls!=null && cutWalls.WallTop(y,id));
+    internal HouseWorld buildings;
+    static readonly int ViewCut=Shader.PropertyToID("_PlayerViewPlane");
+    internal int ViewLimit { get; private set; }
 
-    // Срез меняет только видимость. Крыша остаётся в физике, освещении и сохранении.
-    internal void ViewInterior(HousePlan next,VillagePlan walls,int feet)
+    // Идём от персонажа к камере по границам клеток. Так при нескольких
+    // препятствиях получаем самый низкий закрывающий ряд, даже под свесом.
+    internal int BlockedLevel(Vector3 target,Vector3 camera)
     {
-        if (cutWalls!=walls)
+        var p=Vector3Int.FloorToInt(target);
+        var delta=camera-target;
+        float Step(float d) => d==0 ? float.PositiveInfinity : 1f/Mathf.Abs(d);
+        float First(float a,int i,float d) => d==0 ? float.PositiveInfinity : ((d>0 ? i+1 : i)-a)/d;
+        float tx=First(target.x,p.x,delta.x),ty=First(target.y,p.y,delta.y),tz=First(target.z,p.z,delta.z);
+        float sx=Step(delta.x),sy=Step(delta.y),sz=Step(delta.z);
+        while (w.In(p.x,p.y,p.z))
         {
-            cutWalls=walls;
-            for (int i=0;i<w.chunkCount;i++)
+            float t=Mathf.Min(tx,Mathf.Min(ty,tz));
+            int i=w.Idx(p.x,p.y,p.z);
+            if (t>0 && w.chunkLoaded[w.ChunkOf(i)])
             {
-                w.ChunkCoords(i,out _,out int cy,out _);
-                if (cy>=VillagePlan.Ground/16 && cy<=(VillagePlan.Ground+72)/16) w.chunkDirty[i]=true;
+                byte m=w.g[i];
+                if (m==0) BodyManager.ContactMaterial(w,i,out m,out _);
+                if (m!=0 && m<reg.n && !transmitting[m] && reg.kind[m]!=MatKind.Gas) return p.y;
             }
+            if (t>=1) break;
+            // При пересечении ребра или угла пропускаем соседей, которых луч лишь коснулся.
+            if (tx==t) { p.x+=delta.x>0 ? 1 : -1; tx+=sx; }
+            if (ty==t) { p.y+=delta.y>0 ? 1 : -1; ty+=sy; }
+            if (tz==t) { p.z+=delta.z>0 ? 1 : -1; tz+=sz; }
         }
-        bool underground=next!=null && feet<next.center.y;
-        if (interior==next && cellar==underground) return;
-        void Invalidate(HousePlan h)
+        return -1;
+    }
+
+    internal void PlayerView(Camera cam,PlayerController player)
+    {
+        if (player==null) { SetViewLimit(w.sy); return; }
+        Vector3 target=player.CameraTarget(), end=cam.transform.position;
+        if (cam.orthographic) end=target+Vector3.Project(end-target,cam.transform.forward);
+        SetViewLimit(TraceView(target,end));
+    }
+
+    // Луч всегда проверяет исходную сетку, включая чанки, скрытые в прошлом кадре.
+    internal int TraceView(Vector3 target,Vector3 end)
+    {
+        int y=BlockedLevel(target/voxelSize,end/voxelSize);
+        int cloth=BodyManager.ClothViewLevel(w,target,end,voxelSize);
+        if (cloth>=0 && (y<0 || cloth<y)) y=cloth;
+        return y<0 ? w.sy : y & ~VoxelWorld.ChunkMask;
+    }
+
+    internal void SetViewLimit(int limit)
+    {
+        // У тел, ткани и частиц нет привязки к чанку. Та же плоскость в мировых единицах.
+        Shader.SetGlobalVector(ViewCut,limit==w.sy ? Vector4.zero : new Vector4(0,-1,0,limit*voxelSize));
+        if (limit==ViewLimit) return;
+        // На старом и новом срезе меняется только открытость верхней грани.
+        void InvalidateTop(int y)
         {
-            if (h==null) return;
-            int x0=Mathf.Max(w.MinX,h.center.x-h.halfX), x1=Mathf.Min(w.MaxX-1,h.center.x+h.halfX);
-            int z0=Mathf.Max(w.MinZ,h.center.z-h.halfZ), z1=Mathf.Min(w.MaxZ-1,h.center.z+h.halfZ);
-            for (int cz=z0>>4;cz<=z1>>4;cz++)
-            for (int cx=x0>>4;cx<=x1>>4;cx++)
-            for (int cy=h.center.y>>4;cy<=(h.center.y+HousePlan.Height-1)>>4;cy++)
-                w.chunkDirty[w.Slot(cx,cy,cz)]=true;
+            if (y<=0 || y>=w.sy) return;
+            int layer=w.ncx*w.ncz;
+            int start=((y-1)>>VoxelWorld.ChunkBits)*layer;
+            System.Array.Fill(w.chunkDirty,true,start,layer);
         }
-        Invalidate(interior);
-        interior=next;
-        cellar=underground;
-        Invalidate(next);
+        InvalidateTop(ViewLimit);
+        InvalidateTop(limit);
+        ViewLimit=limit;
     }
 
     // Пересобрать кэш матриц одного чанка.
@@ -793,7 +828,7 @@ public class VoxelRenderer
             return;
         }
         uint[] rows = mergeShadows ? ChunkShadow.Begin() : null;
-        cache.hasCubes = cache.hasDamage = false;
+        cache.hasCubes = cache.hasSurfaceData = false;
         cache.emitters?.Clear();
         // Маски стыков есть почти во всех поверхностных чанках. Переиспользуем их буферы.
         if (!joinBlocks) cache.wear = null;
@@ -819,6 +854,7 @@ public class VoxelRenderer
         int sx = w.MaxX, sy = w.sy, sz = w.MaxZ;
         float vs = voxelSize;
         float hs = heightShade;
+        var village = buildings?.village;
 
         int cx, cy, cz;
         w.ChunkCoords(chunk, out cx, out cy, out cz);
@@ -847,8 +883,7 @@ public class VoxelRenderer
                     if (m == 0 || m >= n) continue;
 
                     int x = bx + lx, y = by + ly, z = bz + lz;
-                    if (HiddenRoof(x,y,z,m)) continue;
-                    if (rows != null && fullBlock[m]) ChunkShadow.Add(rows,w,fullBlock,x,y,z);
+                    if (rows != null && fullBlock[m]) ChunkShadow.Add(rows,w,fullBlock,x,y,z,ViewLimit);
 
                     bool fluid = kind[m] == MatKind.Liquid;
                     bool topOnly = false;
@@ -860,7 +895,7 @@ public class VoxelRenderer
                         byte floor = g[below];
                         if (floor == m || (floor < n && !OpenCell(below) && kind[floor] != MatKind.Liquid))
                         {
-                            if (y+1 < sy && g[ly < VoxelWorld.ChunkMask ? i+strideY : w.Idx(x,y+1,z)] == m)
+                            if (y+1 < ViewLimit && g[ly < VoxelWorld.ChunkMask ? i+strideY : w.Idx(x,y+1,z)] == m)
                                 continue;
                             topOnly = true;
                         }
@@ -882,9 +917,9 @@ public class VoxelRenderer
                                || OpenSide(x + 1, y, z) || OpenSide(x - 1, y, z)
                                || OpenSide(x, y, z + 1) || OpenSide(x, y, z - 1);
                     }
-                    if (!exposed) continue;
+                    if (!exposed && y+1!=ViewLimit) continue;
                     // Omit interior cells within a homogeneous transparent volume.
-                    if (!topOnly && transmitting[m] && kind[m] != MatKind.Gas && rowInner && lx > 0 && lx < ex-1 &&
+                    if (y+1<ViewLimit && !topOnly && transmitting[m] && kind[m] != MatKind.Gas && rowInner && lx > 0 && lx < ex-1 &&
                         g[i+1] == m && g[i-1] == m && g[i+strideY] == m && g[i-strideY] == m &&
                         g[i+strideZ] == m && g[i-strideZ] == m && !w.IsMixed(i)) continue;
                     if (emission[m].w > 0)
@@ -952,13 +987,20 @@ public class VoxelRenderer
                     else if (cn == arr.Length) { System.Array.Resize(ref arr, cn * 2); cache.a[k] = arr; }
                     bool join = joinBlocks && fullBlock[m];
                     bool damage = particles != null && kind[m] == MatKind.Solid;
-                    if (join || damage)
+                    int finish = buildings!=null && kind[m]==MatKind.Solid ? buildings.FinishAt(x,y,z,m) : 0;
+                    if (village!=null && village.IsGrass(m))
+                    {
+                        finish = village.GrassFinish(x,z);
+                        ShapeGrass(ref mat,x,y,z,m,noise,finish);
+                    }
+                    if (join || damage || finish!=0)
                     {
                         Vector4 wear = damage ? particles.Wear(i,m) : default;
-                        bool damaged = wear.x > 0 || wear.y > 0;
-                        cache.hasDamage |= damaged;
+                        wear.w = finish;
+                        bool detail = wear.x > 0 || wear.y > 0 || finish!=0;
+                        cache.hasSurfaceData |= detail;
                         if (join) wear.z = JoinedFaces(i,x,y,z,rowInner && lx > 0 && lx < ex-1);
-                        if (damaged || wear.z > 0)
+                        if (detail || wear.z > 0)
                         {
                             cache.wear ??= new Vector4[cache.a.Length][];
                             if (cache.wear[k] == null || cache.wear[k].Length < arr.Length)
@@ -1020,6 +1062,31 @@ public class VoxelRenderer
             inverse = Quaternion.Inverse(rotation), radius = half.magnitude + 1.5f * voxelSize });
     }
 
+    // Наклон одинаков у всех звеньев. Сдвиг отсчитывается от корня,
+    // поэтому верхняя грань совпадает с основанием следующего звена.
+    void ShapeGrass(ref Matrix4x4 mat,int x,int y,int z,byte id,float variation,int finish)
+    {
+        int level=0;
+        while (level<y && level<VillagePlan.MaxGrassHeight && w.g[w.Idx(x,y-level-1,z)]==id) level++;
+        bool tip=y+1==w.sy || w.g[w.Idx(x,y+1,z)]!=id;
+        bool dry=finish==-(int)Finish.Straw || finish==-(int)Finish.Hay;
+        float width=Hash(x,137,z);
+        float scale=level==0 ? .54f+.35f*width : (tip ? .12f : .23f)+.21f*width;
+        if (dry) scale*=.76f;
+        mat.m00*=scale;
+        mat.m22*=scale;
+        if (tip) mat.m11*=.43f+.57f*variation;
+        mat.m13=y*voxelSize+.5f*mat.m11;
+
+        float bendX=(Hash(x,139,z)-.5f)*.24f;
+        float bendZ=(Hash(x,149,z)-.5f)*.24f;
+        mat.m01=bendX*mat.m11;
+        mat.m21=bendZ*mat.m11;
+        float rise=level*voxelSize+.5f*mat.m11;
+        mat.m03+=bendX*rise;
+        mat.m23+=bendZ*rise;
+    }
+
     void PartPlants(Matrix4x4[] batch, int start, int length, Bounds bounds, float strength)
     {
         foreach (var contact in contacts)
@@ -1067,12 +1134,14 @@ public class VoxelRenderer
             (!settings.rounded || settings.simpleRoundedShadows);
         if (useMerged && !mergeShadows) w.MarkAllDirty();
         mergeShadows = useMerged;
-        UpdateVisibility();
+        // Slot хранит целые горизонтальные слои подряд и при сдвиге окна.
+        int count=ViewLimit==w.sy ? w.chunkCount : (ViewLimit>>VoxelWorld.ChunkBits)*w.ncx*w.ncz;
+        UpdateVisibility(count);
 
         // Пересобираем только видимые грязные чанки; невидимые остаются грязными до появления в кадре
         long t0 = PerfStats.Now();
         int dn = 0;
-        for (int c = 0; c < w.chunkCount; c++)
+        for (int c = 0; c < count; c++)
             if (visible[c] && (w.chunkDirty[c] || w.mixDirty[c])) dirtyList[dn++] = c;
 
         // Собираем кэш в запасе по X/Z, но не отправляем невидимые кубы на GPU.
@@ -1080,7 +1149,7 @@ public class VoxelRenderer
         if (w.Windowed && viewReserve>0 && extra>0 && cullChunks)
         {
             float width=2f*viewReserve*VoxelWorld.ChunkSize*voxelSize;
-            for (int c=0; c<w.chunkCount && extra>0; c++)
+            for (int c=0; c<count && extra>0; c++)
             {
                 if (visible[c] || !w.chunkLoaded[c] || !w.chunkDirty[c] || w.materials.Flags(c)==0) continue;
                 Bounds bounds=chunkBounds[c];
@@ -1110,7 +1179,7 @@ public class VoxelRenderer
         PerfStats.chunksRebuilt += dn;
         PerfStats.chunksTotal += w.chunkCount;
 
-        for (int c = 0; c < cc.Length; c++)
+        for (int c = 0; c < count; c++)
         {
             if (!visible[c]) continue;
             if (mergeShadows && cc[c].shadow != null && cc[c].shadow.Quads > 0)
@@ -1125,7 +1194,7 @@ public class VoxelRenderer
         // The parallel rebuild has joined. Reuse its scratch space to group the
         // visible chunks by LOD. At most one mesh change per material and shade.
         int nearCount = 0, farStart = cc.Length;
-        for (int c = 0; c < cc.Length; c++)
+        for (int c = 0; c < count; c++)
         {
             if (!visible[c] || !cc[c].hasCubes) continue;
             if (!rounding || chunkBounds[c].SqrDistance(eye) < settings.roundDistance*settings.roundDistance)
@@ -1169,8 +1238,8 @@ public class VoxelRenderer
             {
                 int take = Mathf.Min(batch - cnt[k], cn - off);
                 System.Array.Copy(src, off, buf[k], cnt[k], take);
-                // Дальним кубам без повреждений маска стыков не нужна.
-                var wear = curvedBatch[k] || cache.hasDamage ? cache.wear?[k] : null;
+                // Дальним кубам без отделки и повреждений маска стыков не нужна.
+                var wear = curvedBatch[k] || cache.hasSurfaceData ? cache.wear?[k] : null;
                 if (wear != null && off < wear.Length)
                 {
                     wearBatch[k] ??= new Vector4[BATCH];

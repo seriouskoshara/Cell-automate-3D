@@ -49,18 +49,18 @@ public class Shooter
         proj = new Projectiles(w, reg, fp, ops, library);
     }
 
-    public void Update(float dt, float vs, bool overUI)
+    public void Update(float dt, float vs, bool overUI,int viewLimit)
     {
-        try { InputAndFire(dt,vs,overUI); }
+        try { InputAndFire(dt,vs,overUI,viewLimit); }
         finally { player.PrepareRig(dt,vs); }
     }
 
-    void InputAndFire(float dt, float vs, bool overUI)
+    void InputAndFire(float dt, float vs, bool overUI,int viewLimit)
     {
         // Снаряды живут независимо от режима стрельбы
-        gun.Tick(dt);
-        if (gun.Shield) fp.ReflectIncoming((player.pos + Vector3.up * player.height * .5f) / vs, player.height * .65f / vs);
-        proj.Step(dt);
+        gun.Tick(dt,player.life.surface.Reload);
+        if (dt > 0 && !player.life.Dead && gun.Shield) fp.ReflectIncoming((player.pos + Vector3.up * player.height * .5f) / vs, player.height * .65f / vs);
+        if (dt > 0) proj.Step(dt);
         proj.Render(vs);
 
         bool toggle = false, cyc = false, fire = false, reload = false;
@@ -84,17 +84,20 @@ public class Shooter
         if (cyc) workshop.open = !workshop.open;
         if (toggle && !Editing) active = !active;
         mount.SetVisible(active);
-        if (!active || overUI || Editing || typing || cyc) { player.Aim(Vector3.zero); return; }
+        if (player.life.Dead || dt <= 0 || !active || overUI || Editing || typing || cyc) { player.Aim(Vector3.zero); return; }
 
         // Точка прицеливания: первая клетка вещества под курсором, иначе точка на луче вдаль
         Ray ray = cam.cam.ScreenPointToRay(new Vector3(mpos.x, mpos.y, 0f));
         Vector3 target;
         int hx, hy, hz;
-        if (Raycast(ray, vs, out hx, out hy, out hz))
+        if (Raycast(ray, vs, viewLimit, out hx, out hy, out hz))
             target = new Vector3(hx + 0.5f, hy + 0.5f, hz + 0.5f);
         else
             target = ray.origin / vs + ray.direction.normalized * 150f;
 
+        if (fp.combat != null && fp.combat.Aim(ray,out var enemyPoint) && enemyPoint.y<viewLimit &&
+            (enemyPoint*vs-ray.origin).sqrMagnitude <= (target*vs-ray.origin).sqrMagnitude)
+            target = fp.combat.Enemy.Bounds.center/vs;
         // Колодка в клетках
         Vector3 muzzle = (player.pos + Vector3.up * (player.height * 0.7f)) / vs;
         Vector3 to = target - muzzle;
@@ -150,7 +153,7 @@ public class Shooter
     }
 
     // Шаг по лучу камеры в клетках; первая клетка вещества
-    bool Raycast(Ray ray, float vs, out int hx, out int hy, out int hz)
+    bool Raycast(Ray ray, float vs, int viewLimit, out int hx, out int hy, out int hz)
     {
         hx = hy = hz = 0;
         Vector3 o = ray.origin / vs;
@@ -161,7 +164,7 @@ public class Shooter
         {
             Vector3 p = o + d * t;
             int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y), z = Mathf.FloorToInt(p.z);
-            if (!w.In(x, y, z)) continue;
+            if (y>=viewLimit || !w.In(x, y, z)) continue;
             if (IsSolidCell(x, y, z)) { hx = x; hy = y; hz = z; return true; }
         }
         return false;

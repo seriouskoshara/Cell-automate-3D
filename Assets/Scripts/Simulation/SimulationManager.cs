@@ -68,7 +68,7 @@ public class SimulationManager
     public float liquidRateMin = 5f;
     public float liquidShare = 0.25f;
     public bool liquidSpeedComp = true;
-    public float liquidSpeedMax = 2f;
+    public float liquidSpeedMax = MaxStableFlowScale;
     public float liquidRate;
     public float flowMs;
     float liquidAcc;
@@ -426,7 +426,7 @@ public class SimulationManager
 
         sched.borderRing = borderRing;
         w.materials.Prepare(reg);
-        if ((tick - 1) % 12 == 0) plants.Check(c, events.Particles);
+        if ((tick - 1) % 12 == 0) plants.Check(c);
         activeChunks = sched.Update(tick, fx, fz, fullRadius, reducedPeriod, useLevels && hasFocus, useSleep);
         sleepingChunks = useSleep ? sched.SleepingCount() : 0;
 

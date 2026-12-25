@@ -4,14 +4,64 @@ using UnityEngine;
 
 namespace CellRules
 {
-    public enum RuleTrigger : byte { Contact, Tick }
-    public enum ResultTarget : byte { X, Y, FreeNeighbor, Area }
-    public enum ResultAction : byte { SetMaterial, AddState, Call, SetState }
-    public enum NoSpaceMode : byte { Skip, Displace }
-    public enum MassMode : byte { Keep, Move, Create, Destroy }
-    public enum StateSetMode : byte { Keep, Set, Random, Reset }
-    public enum CmpOp : byte { Any, Eq, Ne, Lt, Le, Gt, Ge }
-    public enum Direction : byte { Any, Up, Down, Left, Right, Forward, Back }
+    public enum RuleTrigger : byte
+    {
+        [InspectorName("Контакт X и Y")] Contact,
+        [InspectorName("Тик клетки X")] Tick
+    }
+    public enum ResultTarget : byte
+    {
+        [InspectorName("Клетка X")] X,
+        [InspectorName("Клетка Y")] Y,
+        [InspectorName("Свободная рядом")] FreeNeighbor,
+        [InspectorName("Область")] Area
+    }
+    public enum ResultAction : byte
+    {
+        [InspectorName("Сменить материал")] SetMaterial,
+        [InspectorName("Прибавить к состоянию")] AddState,
+        [InspectorName("Вызвать функцию")] Call,
+        [InspectorName("Задать состояние")] SetState
+    }
+    public enum NoSpaceMode : byte
+    {
+        [InspectorName("Пропустить")] Skip,
+        [InspectorName("Вытеснить")] Displace
+    }
+    public enum MassMode : byte
+    {
+        [InspectorName("Сохранить")] Keep,
+        [InspectorName("Перенести")] Move,
+        [InspectorName("Создать")] Create,
+        [InspectorName("Обнулить")] Destroy
+    }
+    public enum StateSetMode : byte
+    {
+        [InspectorName("Сохранить")] Keep,
+        [InspectorName("Задать")] Set,
+        [InspectorName("Случайно")] Random,
+        [InspectorName("Сбросить")] Reset
+    }
+    public enum CmpOp : byte
+    {
+        [InspectorName("Любое")] Any,
+        [InspectorName("=")] Eq,
+        [InspectorName("≠")] Ne,
+        [InspectorName("<")] Lt,
+        [InspectorName("≤")] Le,
+        [InspectorName(">")] Gt,
+        [InspectorName("≥")] Ge
+    }
+    public enum Direction : byte
+    {
+        [InspectorName("Любое")] Any,
+        [InspectorName("Вверх")] Up,
+        [InspectorName("Вниз")] Down,
+        [InspectorName("Влево")] Left,
+        [InspectorName("Вправо")] Right,
+        [InspectorName("Вперёд")] Forward,
+        [InspectorName("Назад")] Back
+    }
     public sealed class FunctionNameAttribute : PropertyAttribute { }
 
     [Serializable]
@@ -76,6 +126,7 @@ namespace CellRules
     {
         public string name;
         public bool enabled = true;
+        public bool worldOnly;
         public RuleTrigger trigger;
         public string materialX, materialY;
         public RuleCond condX = new RuleCond(), condY = new RuleCond();

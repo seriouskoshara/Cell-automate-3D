@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
@@ -5,22 +6,52 @@ using UnityEngine.InputSystem;
 
 public partial class BodyManager
 {
-    [Header("Петли")]
-    [Min(2)] public int doorWidth = 5;
-    [Min(2)] public int doorHeight = 10;
+    [Range(2,32)] public int doorWidth = 5;
+    [Range(2,48)] public int doorHeight = 10;
     [Range(1f, 160f)] public float doorOpenAngle = 105f;
     string mechanicsStatus = "";
 
-    // Угол отсчитывается от положения тела при установке петли.
+    [Tooltip("Идентификаторы ключей персонажа на стенде")]
+    public string[] doorKeys = System.Array.Empty<string>();
+
+    // Соосные крепления ограничивают один и тот же поворот. Два сустава PhysX
+    // на одном теле переопределили бы связь и боролись бы друг с другом.
     sealed class WorldHinge
     {
         public HingeJoint joint;
-        public Vector3Int cell;
-        public Vector3 pivot, axis, localReference;
-        public Quaternion closedRotation;
-        public float minAngle, maxAngle, referenceAngle;
-        public int voxel;
-        public bool open;
+        public List<(Vector3Int cell, int voxel)> mounts = new(2);
+        public Vector3 pivot, axis, localReference, across;
+        public Quaternion closedRotation, lastRotation;
+        public Vector3 lastPosition;
+        public float minAngle, maxAngle, referenceAngle, damping = 1.1f, closer, buttonSpeed;
+        public BlockModel.DoorLock lockType;
+        public string keyId;
+        public int lockVoxel = -1;
+        public Vector3Int? strike;
+        public bool locked;
+
+        public float Angle(Quaternion rotation) =>
+            Vector3.SignedAngle(closedRotation * localReference, rotation * localReference, axis);
+
+        public WorldHinge CopyForPiece()
+        {
+            var copy = (WorldHinge)MemberwiseClone();
+            copy.mounts = new(2);
+            return copy;
+        }
+    }
+
+    static int NearestVoxel(Body b, Vector3 world)
+    {
+        Vector3 local = b.go.transform.InverseTransformPoint(world);
+        int nearest = 0;
+        float distance = float.PositiveInfinity;
+        for (int k = 0; k < b.pts.Length; k++)
+        {
+            float d = (b.pts[k] - local).sqrMagnitude;
+            if (d < distance) { distance = d; nearest = k; }
+        }
+        return b.ptsVox[nearest];
     }
 
     // Тело должно принадлежать этому менеджеру. Ось и точка заданы в мировых координатах.
@@ -32,30 +63,13 @@ public partial class BodyManager
             maxAngle - minAngle < 0.01f) return false;
         wc.JoinSimulation();
         if (!AnchorPresent(anchorCell)) return false;
-
-        Body body = null;
-        foreach (var b in bodies)
-            if (b.go == bodyObject) { body = b; break; }
+        var body = bodies.Find(b => b.go == bodyObject);
         if (body == null || body.hinge != null || body.pts.Length == 0) return false;
-
-        Vector3 localPivot = body.go.transform.InverseTransformPoint(pivot);
-        int nearest = 0;
-        float distance = float.PositiveInfinity;
-        for (int k = 0; k < body.pts.Length; k++)
-        {
-            float d = (body.pts[k] - localPivot).sqrMagnitude;
-            if (d < distance) { distance = d; nearest = k; }
-        }
-        axis.Normalize();
-        Vector3 localAxis = Quaternion.Inverse(body.rb.rotation) * axis;
-        Vector3 reference = Vector3.Cross(localAxis,
-            Mathf.Abs(localAxis.y) < .9f ? Vector3.up : Vector3.right).normalized;
         var hinge = new WorldHinge
         {
-            cell = anchorCell, pivot = pivot, axis = axis, voxel = body.ptsVox[nearest],
-            closedRotation = body.rb.rotation, localReference = reference,
-            minAngle = minAngle, maxAngle = maxAngle
+            pivot = pivot, axis = axis.normalized, minAngle = minAngle, maxAngle = maxAngle
         };
+        hinge.mounts.Add((anchorCell, NearestVoxel(body, pivot)));
         InstallHinge(body, hinge, 0f);
         return true;
     }
@@ -67,6 +81,48 @@ public partial class BodyManager
         return w.chunkLoaded[w.ChunkOf(i)] && isSol[w.g[i]];
     }
 
+    void MountDoor(Body body, Vector3Int anchor, Vector3Int direction, BlockModel.DoorDefinition door,
+        Bounds bounds, Vector3 origin, Quaternion rotation, Vector3Int? strikePost=null, float widthScale=1f,
+        float extraSwing=0f)
+    {
+        Vector3 World(Vector3 point)
+        {
+            point.x *= widthScale;
+            return (origin + rotation * point) * body.vs;
+        }
+        var h = new WorldHinge
+        {
+            axis = Vector3.up, pivot = World(door.pivot), across = direction,
+            minAngle = door.MinAngle + Mathf.Min(0,extraSwing), maxAngle = door.MaxAngle + Mathf.Max(0,extraSwing),
+            buttonSpeed = door.buttonSpeed * (1f + Mathf.Abs(extraSwing)/90f),
+            damping = Mathf.Max(0, door.damping), closer = Mathf.Max(0, door.closer),
+            lockType = door.lockType, keyId = door.keyId?.Trim(),
+            locked = door.lockType != BlockModel.DoorLock.None && door.startLocked
+        };
+        int VoxelRow(int voxel) => Mathf.RoundToInt(body.rb.position.y / body.vs - .5f * body.ny) + voxel / (body.nx * body.nz);
+        void Mount(float height)
+        {
+            Vector3 point = World(door.Mount(bounds, height));
+            int voxel = NearestVoxel(body, point);
+            var cell = new Vector3Int(anchor.x, VoxelRow(voxel), anchor.z);
+            if (AnchorPresent(cell) && (h.mounts.Count == 0 || h.mounts[0].voxel != voxel))
+                h.mounts.Add((cell, voxel));
+        }
+        Mount(door.lowerHinge);
+        Mount(door.upperHinge);
+        // На стенде допускается одиночная опора под осью.
+        if (h.mounts.Count == 0) h.mounts.Add((anchor, NearestVoxel(body, h.pivot)));
+        if (h.lockType != BlockModel.DoorLock.None)
+        {
+            var point = World(door.LockPosition(bounds));
+            h.lockVoxel = NearestVoxel(body, point);
+            var strike = strikePost ?? anchor + direction * (1 + (direction.x != 0 ? body.nx : body.nz));
+            strike.y = VoxelRow(h.lockVoxel);
+            if (AnchorPresent(strike)) h.strike = strike;
+        }
+        InstallHinge(body, h, 0);
+    }
+
     void InstallHinge(Body body, WorldHinge hinge, float referenceAngle)
     {
         var joint = body.go.AddComponent<HingeJoint>();
@@ -74,51 +130,125 @@ public partial class BodyManager
         joint.connectedAnchor = hinge.pivot;
         joint.anchor = body.go.transform.InverseTransformPoint(hinge.pivot);
         joint.axis = Quaternion.Inverse(body.rb.rotation) * hinge.axis;
+        if (!hinge.joint)
+        {
+            hinge.closedRotation = body.rb.rotation;
+            hinge.localReference = Vector3.Cross(joint.axis,
+                Mathf.Abs(joint.axis.y) < .9f ? Vector3.up : Vector3.right).normalized;
+        }
+        if (hinge.across != Vector3.zero)
+        {
+            // Зазор у пола и косяков. Подрезаем только ближний край коллайдера,
+            // чтобы угол створки не входил в косяк при повороте в любую сторону.
+            var side = hinge.across;
+            var sizeAxis = new Vector3(Mathf.Abs(side.x), 0, Mathf.Abs(side.z));
+            foreach (var box in body.go.GetComponents<BoxCollider>())
+            {
+                float edge = Vector3.Dot(box.center - joint.anchor, side) - Vector3.Dot(box.size, sizeAxis) * .5f;
+                float trim = Mathf.Clamp(.5f * body.vs - edge, 0, .5f * body.vs);
+                box.center += side * (.5f * trim);
+                box.size -= Vector3.one * (.16f * body.vs) + sizeAxis * trim;
+            }
+        }
+        hinge.lastPosition = body.rb.position;
+        hinge.lastRotation = body.rb.rotation;
         hinge.joint = joint;
         body.hinge = hinge;
         body.rb.solverIterations = Mathf.Max(body.rb.solverIterations, 12);
-        SetHingeReference(body,referenceAngle);
+        SetHingeReference(body, referenceAngle);
     }
 
     void SetHingeReference(Body body, float referenceAngle)
     {
-        var hinge=body.hinge;
-        var joint=hinge.joint;
+        var h = body.hinge;
+        var joint = h.joint;
+        h.referenceAngle = referenceAngle;
+        // При повторной загрузке от текущей позы до дальнего упора может быть больше 180°.
+        joint.extendedLimits = true;
         var limits = joint.limits;
-        limits.min = Mathf.Max(-180f, hinge.minAngle - referenceAngle);
-        limits.max = Mathf.Min(180f, hinge.maxAngle - referenceAngle);
-        limits.bounciness = 0f;
+        limits.min = (h.locked ? 0 : h.minAngle) - referenceAngle;
+        limits.max = (h.locked ? 0 : h.maxAngle) - referenceAngle;
+        limits.bounciness = 0;
+        limits.contactDistance = 0;
         joint.limits = limits;
         joint.useLimits = true;
-        hinge.referenceAngle = referenceAngle;
-        SetHingeTarget(body);
-    }
-
-    void SetHingeTarget(Body body)
-    {
-        var h = body.hinge;
-        float openAngle = Mathf.Abs(h.maxAngle) >= Mathf.Abs(h.minAngle) ? h.maxAngle : h.minAngle;
-        float inertia = Mathf.Max(1f, body.rb.mass * body.radius * body.radius);
-        float strength = Mathf.Max(50f, inertia * 30f);
-        var spring = h.joint.spring;
-        spring.spring = strength;
-        spring.damper = 1.8f * Mathf.Sqrt(strength * inertia);
-        spring.targetPosition = (h.open ? openAngle : 0f) - h.referenceAngle;
-        h.joint.spring = spring;
-        h.joint.useSpring = true;
+        // Без доводчика нет целевого угла. Вязкое трение гасит только скорость.
+        float inertia = HingeInertia(body);
+        joint.spring = new JointSpring
+        {
+            spring = inertia * h.closer * h.closer,
+            damper = inertia * (h.damping + 2 * h.closer),
+            targetPosition = -referenceAngle
+        };
+        joint.useSpring = !h.locked && (h.closer > 0 || h.damping > 0);
         body.rb.WakeUp();
     }
 
-    public bool ToggleHinge(GameObject bodyObject)
+    // Момент инерции относительно петли, включая смещение от центра масс.
+    static float HingeInertia(Body body)
     {
-        foreach (var b in bodies)
+        var rb = body.rb;
+        var joint = body.hinge.joint;
+        Vector3 axis = Quaternion.Inverse(rb.inertiaTensorRotation) * joint.axis;
+        return Vector3.Dot(Vector3.Scale(rb.inertiaTensor, axis), axis)
+            + rb.mass * Vector3.Cross(rb.centerOfMass - joint.anchor, joint.axis).sqrMagnitude;
+    }
+
+    // Игрок ходит по сетке без коллайдера PhysX. Если створка повернулась на него,
+    // остановить её до записи штампа, иначе Unstuck поднимет игрока на крышу.
+    void StopDoorAtPlayer(Body b)
+    {
+        var h = b.hinge;
+        var player = wc.Player;
+        var t = b.go.transform;
+        if (player == null || h.across == Vector3.zero) return;
+        Vector3 center = player.pos + Vector3.up * (.5f * player.height);
+        Vector3 extent = new Vector3(player.radius, .5f * player.height, player.radius);
+        if ((center - t.position).magnitude < b.radius + extent.magnitude + b.vs)
         {
-            if (b.go != bodyObject || b.hinge == null || b.hinge.joint == null) continue;
-            b.hinge.open = !b.hinge.open;
-            SetHingeTarget(b);
-            return true;
+            var lo = Vector3Int.FloorToInt((center - extent) / b.vs + Vector3.up * .001f);
+            var hi = Vector3Int.FloorToInt((center + extent - Vector3.one * .0001f) / b.vs);
+            bool Overlaps(Vector3 position, Quaternion rotation)
+            {
+                foreach (var point in b.pts)
+                {
+                    var p = Vector3Int.FloorToInt((position + rotation * point) / b.vs);
+                    if (p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z)
+                        return true;
+                }
+                return false;
+            }
+            if (Overlaps(t.position, t.rotation) && !Overlaps(h.lastPosition, h.lastRotation))
+            {
+                b.rb.position = h.lastPosition;
+                b.rb.rotation = h.lastRotation;
+                b.rb.linearVelocity = b.rb.angularVelocity = Vector3.zero;
+                t.SetPositionAndRotation(h.lastPosition, h.lastRotation);
+                return;
+            }
         }
-        return false;
+        h.lastPosition = t.position;
+        h.lastRotation = t.rotation;
+    }
+
+    public bool TrySetDoorLocked(GameObject door, bool locked, string keyId = null)
+    {
+        var b = bodies.Find(item => item.go == door);
+        var h = b?.hinge;
+        if (h == null || !h.joint || h.lockType == BlockModel.DoorLock.None ||
+            h.lockType == BlockModel.DoorLock.Key && h.keyId != keyId) return false;
+        if (h.locked == locked) return true;
+        if (locked && !BlockModel.DoorDefinition.CanLock(h.Angle(b.rb.rotation), h.joint.velocity)) return false;
+        h.locked = locked;
+        SetHingeReference(b, h.referenceAngle);
+        return true;
+    }
+
+    bool SupportLost(Vector3Int p)
+    {
+        if (!w.In(p.x, p.y, p.z)) return false;
+        int i = w.Idx(p.x, p.y, p.z);
+        return w.chunkLoaded[w.ChunkOf(i)] && !isSol[w.g[i]];
     }
 
     void CheckHinges()
@@ -128,30 +258,51 @@ public partial class BodyManager
             var h = b.hinge;
             if (h == null || b.go == null) continue;
             if (h.joint == null) { b.hinge = null; continue; }
-            var p = h.cell;
-            // Выгруженная клетка сохраняет связь до следующей загрузки.
-            if (w.In(p.x, p.y, p.z))
+            for (int i = h.mounts.Count - 1; i >= 0; i--)
+                if (SupportLost(h.mounts[i].cell)) h.mounts.RemoveAt(i);
+            if (h.mounts.Count == 0)
             {
-                int i = w.Idx(p.x, p.y, p.z);
-                if (!w.chunkLoaded[w.ChunkOf(i)] || isSol[w.g[i]]) continue;
+                Destroy(h.joint);
+                b.hinge = null;
+                b.rb.WakeUp();
             }
-            if (h.joint != null) Destroy(h.joint);
-            b.hinge = null;
-            b.rb.WakeUp();
+            else if (h.strike is Vector3Int strike && SupportLost(strike))
+            {
+                h.strike = null;
+                h.lockType = BlockModel.DoorLock.None;
+                h.locked = false;
+                SetHingeReference(b, h.referenceAngle);
+            }
         }
     }
 
-    // При расколе петлю получает только фрагмент, содержащий её воксель.
-    void TransferHinge(Body oldBody, Body piece, int newVoxel)
+    // У каждого фрагмента остаются только его собственные петли и замок.
+    void TransferHinge(Body oldBody, Body piece, Vector3Int offset)
     {
-        var h = oldBody.hinge;
-        if (h == null) return;
-        Vector3 closedRef = h.closedRotation * h.localReference;
-        Vector3 currentRef = piece.rb.rotation * h.localReference;
-        float angle = Vector3.SignedAngle(closedRef, currentRef, h.axis);
-        h.voxel = newVoxel;
-        oldBody.hinge = null;
-        InstallHinge(piece, h, angle);
+        int Remap(int index)
+        {
+            if (index < 0) return -1;
+            int t = index / oldBody.nx;
+            int x = index % oldBody.nx - offset.x, y = t / oldBody.nz - offset.y, z = t % oldBody.nz - offset.z;
+            if (x < 0 || y < 0 || z < 0 || x >= piece.nx || y >= piece.ny || z >= piece.nz) return -1;
+            int mapped = (y * piece.nz + z) * piece.nx + x;
+            return piece.vox[mapped] != 0 ? mapped : -1;
+        }
+        var h = oldBody.hinge.CopyForPiece();
+        foreach (var mount in oldBody.hinge.mounts)
+        {
+            int voxel = Remap(mount.voxel);
+            if (voxel >= 0) h.mounts.Add((mount.cell, voxel));
+        }
+        if (h.mounts.Count == 0) return;
+        h.lockVoxel = Remap(h.lockVoxel);
+        if (h.lockVoxel < 0)
+        {
+            h.lockType = BlockModel.DoorLock.None;
+            h.locked = false;
+            h.strike = null;
+        }
+        InstallHinge(piece, h, h.Angle(piece.rb.rotation));
     }
 
     // Стендовая дверь. Клетка под курсором служит косяком или нижней опорой.
@@ -182,10 +333,14 @@ public partial class BodyManager
             (Vector3)direction * ((width - 1) * .5f) + Vector3.up * ((height - 1) * .5f)) * vs;
         var body = CreateBody(vox, new float[vox.Length], nx, height, nz, center,
             Quaternion.identity, Vector3.zero, Vector3.zero);
-        Vector3 pivot = ((Vector3)anchor + Vector3.one * .5f + (Vector3)direction * .5f) * vs;
-        if (body != null && TryAttachHinge(body.go, anchor, pivot, Vector3.up, 0f, doorOpenAngle)) return true;
-        if (body != null) { Destroy(body.go); bodies.Remove(body); }
-        return false;
+        if (body == null) return false;
+        var bounds = new Bounds(Vector3.zero, new Vector3(nx, height, nz));
+        var door = new BlockModel.DoorDefinition
+        {
+            pivot = (Vector3)direction * (-width * .5f), openAngle = doorOpenAngle
+        };
+        MountDoor(body, anchor, direction, door, bounds, center / vs, Quaternion.identity);
+        return true;
     }
 
     static Vector3Int HorizontalDirection(Vector3 v)
@@ -195,19 +350,89 @@ public partial class BodyManager
             : new Vector3Int(0, 0, v.z >= 0f ? 1 : -1);
     }
 
-    bool ToggleHingeAt(Ray ray)
+    Body NearestDoor(bool lockOnly)
     {
-        float closest = 30f;
-        if (RayGrid(ray, out Vector3 wall, true)) closest = Mathf.Min(closest, Vector3.Distance(ray.origin, wall) + wc.voxelSize * .5f);
+        var player = wc.Player;
+        if (player == null) return null;
+        Vector3 hand = player.CameraTarget();
+        float reach = player.radius + 6 * wc.voxelSize;
         Body target = null;
         foreach (var b in bodies)
         {
-            if (b.hinge == null || b.go == null) continue;
-            foreach (var col in b.go.GetComponents<Collider>())
-                if (col.Raycast(ray, out RaycastHit hit, closest) && hit.distance < closest)
-                { closest = hit.distance; target = b; }
+            var h = b.hinge;
+            if (h == null || !h.joint || !b.go || h.across == Vector3.zero ||
+                (b.rb.position - hand).magnitude > b.radius + reach) continue;
+            if (lockOnly && h.lockType == BlockModel.DoorLock.None) continue;
+            int voxel = lockOnly ? h.lockVoxel : NearestVoxel(b, hand);
+            int k = System.Array.IndexOf(b.ptsVox, voxel);
+            if (k < 0) continue;
+            Vector3 delta = b.go.transform.TransformPoint(b.pts[k]) - hand;
+            float distance = delta.magnitude;
+            if (distance > reach) continue;
+            bool blocked = false;
+            for (float t = 0; t < distance; t += wc.voxelSize * .5f)
+            {
+                var cell = Vector3Int.FloorToInt((hand + delta * (t / distance)) / wc.voxelSize);
+                if (AnchorPresent(cell)) { blocked = true; break; }
+            }
+            if (blocked) continue;
+            reach = distance;
+            target = b;
         }
-        return target != null && ToggleHinge(target.go);
+        return target;
+    }
+
+    internal bool TryOpenNearestDoor()
+    {
+        var target = NearestDoor(false);
+        if (target == null) { mechanicsStatus = "Подойдите к двери"; return false; }
+        return PushDoorOpen(target, wc.Player.CameraTarget());
+    }
+
+    bool PushDoorOpen(Body body, Vector3 hand)
+    {
+        var h = body.hinge;
+        if (h.locked) { mechanicsStatus = "Заперто. K у замка"; return false; }
+        if (h.buttonSpeed <= 0) { mechanicsStatus = "Эту дверь можно толкнуть при ходьбе"; return false; }
+
+        float angle = h.Angle(body.rb.rotation);
+        // Приоткрытую створку распахиваем дальше. Для закрытой выбираем ход
+        // от игрока, если нет одностороннего упора.
+        float sign;
+        if (h.minAngle >= 0) sign = 1;
+        else if (h.maxAngle <= 0) sign = -1;
+        else if (Mathf.Abs(angle) > 3f) sign = Mathf.Sign(angle);
+        else sign = Mathf.Sign(Vector3.Dot(h.pivot - hand, Vector3.Cross(h.axis, h.closedRotation * h.across)));
+
+        float limit = sign > 0 ? h.maxAngle : h.minAngle;
+        if ((limit - angle) * sign <= .25f) { mechanicsStatus = "Дверь уже открыта"; return false; }
+        // Разовый импульс. Повторные нажатия не разгоняют полотно сверх заданной скорости.
+        float speed = sign * Vector3.Dot(body.rb.angularVelocity, h.axis);
+        float delta = h.buttonSpeed * Mathf.Deg2Rad - speed;
+        if (delta <= 0) return false;
+        body.rb.AddTorque(h.axis * (sign * delta * HingeInertia(body)), ForceMode.Impulse);
+        mechanicsStatus = "Толчок двери";
+        return true;
+    }
+
+    internal bool TryUseNearestLock()
+    {
+        var target = NearestDoor(true);
+        if (target == null) { mechanicsStatus = "Подойдите к замку"; return false; }
+        var hinge = target.hinge;
+        if (hinge.lockType == BlockModel.DoorLock.Key &&
+            (doorKeys == null || !System.Array.Exists(doorKeys, key => key?.Trim() == hinge.keyId)))
+        {
+            mechanicsStatus = "Нужен ключ «" + hinge.keyId + "»";
+            return false;
+        }
+        if (!TrySetDoorLocked(target.go, !hinge.locked, hinge.keyId))
+        {
+            mechanicsStatus = "Сначала прикройте дверь";
+            return false;
+        }
+        mechanicsStatus = hinge.locked ? "Заперто" : "Отперто";
+        return true;
     }
 
     internal void HangSelectedCloth(Ray ray, MatDef fabric)
@@ -219,35 +444,39 @@ public partial class BodyManager
     void HangCurtain(Vector3Int cell, Vector3Int outward, MatDef fabric)
     {
         if (!clothModel) clothModel = Resources.Load<BlockModel>("Штора");
-        bool placed = clothModel ? TryHangClothModel(clothModel, cell, outward, fabric) : TryHangCloth(cell, outward);
+        bool placed = fabric!=null && fabric.clothHole>0
+            ? TryHangCloth(cell,outward,fabric)
+            : clothModel ? TryHangClothModel(clothModel, cell, outward, fabric) : TryHangCloth(cell, outward);
         mechanicsStatus = placed ? "Ткань закреплена" : "Проверьте модель и открытую грань стены";
     }
 
     void HandleMechanicsInput()
     {
-        if (GUIUtility.keyboardControl != 0 || wc.EditingRules) return;
-        bool door, toggle, cloth;
+        if (wc.Player?.life.Dead == true || GUIUtility.keyboardControl != 0 || wc.EditingRules || wc.SettingsOpen) return;
+        bool door, openDoor, useLock, cloth;
         Vector2 mouse;
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current; var ms = Mouse.current;
-        if (kb == null || ms == null) return;
+        if (kb == null) return;
         door = kb.hKey.wasPressedThisFrame;
-        toggle = kb.uKey.wasPressedThisFrame;
+        openDoor = kb.uKey.wasPressedThisFrame;
+        useLock = kb.kKey.wasPressedThisFrame;
         cloth = kb.jKey.wasPressedThisFrame;
-        mouse = ms.position.ReadValue();
+        mouse = ms == null ? Vector2.zero : ms.position.ReadValue();
 #else
         door = Input.GetKeyDown(KeyCode.H);
-        toggle = Input.GetKeyDown(KeyCode.U);
+        openDoor = Input.GetKeyDown(KeyCode.U);
+        useLock = Input.GetKeyDown(KeyCode.K);
         cloth = Input.GetKeyDown(KeyCode.J);
         mouse = Input.mousePosition;
 #endif
-        if (!door && !toggle && !cloth) return;
+        if (useLock) TryUseNearestLock();
+        if (openDoor) TryOpenNearestDoor();
+        if (!door && !cloth) return;
         Camera cam = Camera.main;
         if (cam == null && Camera.allCamerasCount > 0) cam = Camera.allCameras[0];
         if (cam == null) return;
         Ray ray = cam.ScreenPointToRay(mouse);
-        if (toggle) mechanicsStatus = ToggleHingeAt(ray) ? "Петля переключена" : "Наведите курсор на дверь";
-        if (!(door || cloth)) return;
         if (!RayGrid(ray, out Vector3 hit)) { mechanicsStatus = "Клетка под курсором не найдена"; return; }
         Vector3Int cell = Vector3Int.FloorToInt(hit / wc.voxelSize);
         if (door)

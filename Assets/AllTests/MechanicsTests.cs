@@ -29,6 +29,7 @@ public partial class BodyManager
             var e = fix.Make(32, 32, 32);
             probe.w = e.w; probe.ops = e.ops; probe.reg = fix.reg;
             probe.RefreshCollidable();
+            probe.TestCables(fix,scene,report);
             probe.TestBodyCurrent(fix,scene,physics,report);
             var anchor = new Vector3Int(8, 8, 8);
             int cell = e.w.Idx(anchor.x, anchor.y, anchor.z);
@@ -42,15 +43,38 @@ public partial class BodyManager
             body.rb.useGravity = false;
             bool attached = probe.TryAttachHinge(body.go, anchor, pivot, Vector3.up, 0f, 80f);
             if (!attached) throw new InvalidOperationException("Не создана петля");
-            probe.ToggleHinge(body.go);
+            void Push(float velocity)
+            {
+                Vector3 edge = body.rb.rotation * Vector3.right;
+                body.rb.AddForceAtPosition(Vector3.Cross(Vector3.up, edge) * (body.rb.mass * velocity),
+                    body.rb.worldCenterOfMass + edge * .45f, ForceMode.Impulse);
+            }
+            Push(.16f);
+            for (int i = 0; i < 10; i++) physics.Simulate(.02f);
+            float initial = body.hinge.Angle(body.rb.rotation);
+            for (int i = 0; i < 240; i++) physics.Simulate(.02f);
+            float free = body.hinge.Angle(body.rb.rotation);
+            report.AppendLine($"Петля: свободный ход после толчка {initial:F1}° → {free:F1}° => " +
+                (initial > 0 && free > initial + 2 && free < 50 ? "PASS" : "FAIL"));
+            Push(1.5f);
             for (int i = 0; i < 250; i++) physics.Simulate(.02f);
             float opened = Quaternion.Angle(Quaternion.identity, body.rb.rotation);
             float drift = Vector3.Distance(body.rb.position + body.rb.rotation * body.hinge.joint.anchor, pivot);
-            probe.ToggleHinge(body.go);
+            Push(-1.5f);
             for (int i = 0; i < 250; i++) physics.Simulate(.02f);
             float closed = Quaternion.Angle(Quaternion.identity, body.rb.rotation);
             report.AppendLine($"Петля PhysX: открытие {opened:F1}°, закрытие {closed:F1}°, смещение {drift:F4} м => " +
                 (opened > 70f && opened < 90f && closed < 5f && drift < .02f ? "PASS" : "FAIL"));
+
+            body.hinge.closer = 2f;
+            probe.SetHingeReference(body, 0);
+            Push(.9f);
+            for (int i = 0; i < 20; i++) physics.Simulate(.02f);
+            float peak = body.hinge.Angle(body.rb.rotation);
+            for (int i = 0; i < 250; i++) physics.Simulate(.02f);
+            float rest = body.hinge.Angle(body.rb.rotation);
+            report.AppendLine($"Петля: доводчик {peak:F1}° → {rest:F1}° => " +
+                (peak > 5 && Mathf.Abs(rest) < 3 ? "PASS" : "FAIL"));
 
             var savedInstance = Instance;
             try
@@ -90,17 +114,214 @@ public partial class BodyManager
 
             e.ops.Create(cell, fix.idStone);
             Vector3 p = ((Vector3)anchor + Vector3.one * .5f) * .25f;
-            Vector3 projected = probe.CollideCloth(p, p);
+            Vector3 projected = probe.CollideCloth(p, p, .02f, 0);
             var q = Vector3Int.FloorToInt(projected / .25f);
             report.AppendLine("Ткань: выход из твёрдой клетки => " +
                 (!probe.ClothSolid(null, q.x, q.y, q.z) ? "PASS" : "FAIL"));
             Vector3 center = (Vector3)anchor + Vector3.one * .5f;
-            Vector3 swept = probe.ProjectClothGrid(center + 2 * Vector3.right, center - 2 * Vector3.right, null);
+            Vector3 swept = probe.ProjectClothGrid(center + 2 * Vector3.right, center - 2 * Vector3.right, null, .02f);
             report.AppendLine("Ткань: быстрый узел задержан перед стеной => " +
                 (swept.x < anchor.x && swept.x > anchor.x - .1f ? "PASS" : "FAIL"));
             probe.TestFurnitureModels(fix, scene, report);
         }
         finally { SceneManager.UnloadSceneAsync(scene); }
+    }
+
+    void TestFenceCloth(TestFixture fix,Scene scene,StringBuilder report)
+    {
+        var a=new Vector3Int(3,3,16);
+        var b=new Vector3Int(17,3,16);
+        for (int y=4;y<=a.y+ChainLink.Height+1;y++)
+        {
+            ops.Create(w.Idx(a.x,y,16),fix.idStone);
+            ops.Create(w.Idx(b.x,y,16),fix.idStone);
+        }
+        bool manual=TryHangCloth(a+Vector3Int.up*9,Vector3Int.right,wc.library.materials[ChainLink.Id]);
+        if (manual)
+        {
+            var cloth=clothSheets[0];
+            SceneManager.MoveGameObjectToScene(cloth.go,scene);
+            var axisY=(cloth.simulation.Rotation(0)*Vector3.right).y;
+            manual=Mathf.Abs(axisY*axisY-.5f)<.001f;
+            ClearCloth();
+        }
+        report.AppendLine("Рабица, поворот ячеек при установке вручную => "+(manual ? "PASS" : "FAIL"));
+        bool released=false;
+        if (!InstallNet(wc,a,b,()=>released=true)) throw new InvalidOperationException("Нет рабицы");
+        void Move(int x) { w.SetWindow(x,0); WindowChanged(wc); }
+        Move(3);
+        if (!released || clothSheets.Count!=0 || distantCloth.Count!=0)
+            throw new InvalidOperationException("Выгрузка целого полотна");
+        Move(0);
+        released=false;
+        if (!InstallNet(wc,a,b,()=>released=true)) throw new InvalidOperationException("Возврат рабицы");
+        var sheet=clothSheets[0];
+        SceneManager.MoveGameObjectToScene(sheet.go,scene);
+        var sim=sheet.simulation;
+        StepCloth(.02f);
+        // В последнем полуряду ромбов может не быть крайнего узла.
+        // Проверяем все крепления каждой стойки по их координатам.
+        bool Pins(Vector3Int post,bool expected)
+        {
+            int found=0;
+            foreach (int i in sheet.pinnedEdge)
+            {
+                if (sheet.anchors[i].x!=post.x) continue;
+                if (sim.IsPinned(i)!=expected) return false;
+                found++;
+            }
+            return found>0;
+        }
+        var start=sim.Position(0)/wc.voxelSize;
+        float step=sim.Size(0)/wc.voxelSize/Mathf.Sqrt(2);
+        void Shoot(int x,int y) => TraceCloth(start+new Vector3(x,-y,0)*step-Vector3.forward,Vector3.forward*2,50);
+        var pattern=new BlockModel.ClothDefinition { width=b.x-a.x-1, height=ChainLink.Height };
+        var original=ChainLink.Generate(pattern,sim.Material(0),out _);
+        double volume=0;
+        int fullLength=0;
+        for (int i=0;i<sim.Count;i++)
+        {
+            volume+=sim.Volume(i);
+            sim.Segment(i,out _,out _,out var size);
+            if (Mathf.Abs(Mathf.Max(size.x,size.y)-wc.voxelSize)<1e-5f) fullLength++;
+        }
+        float expected=original.Count*Mathf.Pow(original[0].Size*wc.voxelSize,3);
+        bool packed=sim.Count*2<original.Count && fullLength>0 && Math.Abs(volume-expected)<expected*1e-4;
+        report.AppendLine($"Рабица, сохранение объёма, {original.Count} кубов → {sim.Count} сегментов => "+
+            (packed ? "PASS" : "FAIL"));
+
+        // Центр ромба и середина его наклонной стороны.
+        Shoot(24,18);
+        bool open=sheet.sleeping && sim.Holes==0 &&
+            NetBlocks(w,new Bounds(sheet.origin+new Vector3(1,-1,0),Vector3.one));
+        var axis=sim.Rotation(0)*Vector3.right;
+        bool diagonal=Mathf.Abs(Mathf.Abs(axis.y)-1/Mathf.Sqrt(2))<.001f;
+        Shoot(27,21);
+        for (int t=0;t<25;t++) StepCloth(.02f);
+        report.AppendLine("Рабица, выстрел сквозь ромб и попадание в наклонную перемычку => "+
+            (open && diagonal && sim.Holes==1 && sim.BrokenLinks==0 ? "PASS" : "FAIL"));
+        Move(3);
+        bool parked=clothSheets.Count==0 && distantCloth.Count==1 && !released;
+        Move(0);
+        report.AppendLine("Рабица, выгрузка и возврат повреждённого полотна => "+
+            (parked && clothSheets.Count==1 && clothSheets[0]==sheet && sim.Holes==1 ? "PASS" : "FAIL"));
+        for (int x=0;x<26;x++)
+        for (int z=11;z<22;z++) ops.Create(w.Idx(x,2,z),fix.idStone);
+        for (int y=4;y<=a.y+ChainLink.Height+1;y++) ops.Clear(w.Idx(a.x,y,16));
+        for (int t=0;t<15;t++) StepCloth(.02f);
+        report.AppendLine("Рабица, потеря одной из стоек => "+
+            (Pins(a,false) && Pins(b,true) && sim.Position(0).y<sheet.origin.y-.1f ? "PASS" : "FAIL"));
+        for (int t=0;t<200 && !sheet.sleeping;t++) StepCloth(.02f);
+        bool settled=sheet.sleeping && clothSheets.Count==1 && Pins(b,true) && sim.BrokenLinks==0;
+        for (int y=4;y<=a.y+ChainLink.Height+1;y++) ops.Clear(w.Idx(b.x,y,16));
+        float delay=detachedClothLifetime;
+        detachedClothLifetime=.05f;
+        StepCloth(.02f);
+        report.AppendLine("Рабица, сон на одной стойке и пробуждение при падении второй => "+
+            (settled && !sheet.sleeping ? "PASS" : "FAIL"));
+        bool falling=clothSheets.Count==1 && Pins(b,false);
+        sheet.sleeping=true;
+        StepCloth(.02f);
+        falling &= clothSheets.Count==1;
+        StepCloth(.02f);
+        detachedClothLifetime=delay;
+        report.AppendLine("Рабица, удаление после потери последней стойки даже во сне => "+
+            (falling && clothSheets.Count==0 && !released ? "PASS" : "FAIL"));
+        for (int x=0;x<26;x++)
+        for (int z=11;z<22;z++) ops.Clear(w.Idx(x,2,z));
+        ClearCloth();
+    }
+
+    void TestCables(TestFixture fix,Scene scene,StringBuilder report)
+    {
+        var saved=Instance;
+        wc.library=MaterialRegistry.Prepare(null);
+        var a=new Vector3Int(3,24,16);
+        var b=new Vector3Int(28,24,16);
+        try
+        {
+            var thin=wc.library.materials[25].Copy();
+            thin.size=.2f;
+            var straight=ClothSimulation.Cable(Vector3.zero,Vector3.right*12,0,1,thin);
+            var mesh=new Mesh();
+            new ClothSurface().Build(mesh,straight,Vector3.zero);
+            float volume=0;
+            for (int i=0;i<straight.Count;i++) volume+=straight.Volume(i);
+            bool compact=straight.SegmentCount==12 && straight.Count==13 && mesh.vertexCount==12*24 &&
+                (mesh.bounds.size-new Vector3(12,.2f,.2f)).sqrMagnitude<1e-8f && Mathf.Abs(volume-.48f)<1e-5f;
+            for (int i=0;i<straight.SegmentCount;i++)
+            {
+                straight.Segment(i,out var center,out _,out var size);
+                compact &= (size-new Vector3(1,.2f,.2f)).sqrMagnitude<1e-8f &&
+                    Mathf.Abs(center.x-i-.5f)<1e-5f;
+            }
+            Destroy(mesh);
+            report.AppendLine("Провод 12 блоков, 12 сегментов сечением 0,2 × 0,2 => "+(compact ? "PASS" : "FAIL"));
+
+            var start=new Vector3(1010,14,1000);
+            var end=start+new Vector3(36,0,9);
+            var line=ClothSimulation.Cable(start,end,1.15f,.25f,wc.library.materials[25]);
+            int mid=line.Count/2;
+            for (int tick=0;tick<150;tick++) line.Step(.02f,Physics.gravity,6);
+            bool stable=line.SegmentCount==149 && line.BrokenLinks==0 && line.Position(0)==start &&
+                line.Position(line.Count-1)==end && Mathf.Abs(line.Position(mid).y-12.85f)<.05f;
+            line.Tear(mid);
+            for (int tick=0;tick<100;tick++)
+                line.Step(.02f,Physics.gravity,6,(p,old)=>new Vector3(p.x,Mathf.Max(8.25f,p.y),p.z));
+            report.AppendLine("Провод 37 м, провис и падение двух концов => " +
+                (stable && line.BrokenLinks==0 && line.Position(mid-1).y<=8.3f && line.Position(mid+1).y<=8.3f ? "PASS" : "FAIL"));
+
+            void Move(int x) { w.SetWindow(x,0); WindowChanged(wc); }
+            Move(0);
+            ops.Create(w.Idx(a.x,a.y,a.z),fix.idStone);
+            ops.Create(w.Idx(b.x,b.y,b.z),fix.idStone);
+            TestFenceCloth(fix,scene,report);
+            wc.library.materials[25].name="СИП";
+            var copy=wc.library.materials[25].Copy();
+            copy.id=wc.library.materials.Count;
+            copy.name="Кабель";
+            copy.size=.5f;
+            wc.library.materials.Add(copy);
+            if (!InstallCable(wc,a,b,2,copy.id)) throw new InvalidOperationException("Не создан провод из копии");
+            var custom=clothSheets[0].simulation;
+            report.AppendLine("Провод из клонированного материала и фильтр типов => " +
+                (custom.Material(0)==copy && custom.Size(0)==.125f && !InstallCable(wc,a,b,2,fix.idStone) ? "PASS" : "FAIL"));
+            ClearCloth();
+            if (!InstallCable(wc,a,b,2,25)) throw new InvalidOperationException("Не создан провод");
+            var sheet=clothSheets[0];
+            SceneManager.MoveGameObjectToScene(sheet.go,scene);
+            var sim=sheet.simulation;
+            int k=sim.Count/2;
+            StepCloth(.02f);
+            bool intact=sheet.sleeping && sim.IsPinned(0) && sim.IsPinned(sim.Count-1);
+            Move(1);
+            StepCloth(.02f);
+            bool partial=sheet.go.activeSelf && sim.Hidden>0 && sim.IsPinned(0) &&
+                sheet.mesh.vertexCount==(sim.Count-sim.Hidden)*24;
+            Move(0);
+            var point=Vector3.Lerp(sim.Position(k),sim.Position(k+1),.2f)/wc.voxelSize;
+            TraceCloth(point-Vector3.forward,Vector3.forward*2,50);
+            for (int tick=0;tick<60;tick++) StepCloth(.02f);
+            bool cut=!sim.Visible(k) && sim.BrokenLinks==1 && sim.Position(k).y<point.y*wc.voxelSize &&
+                sheet.mesh.vertexCount==(sim.SegmentCount-1)*24;
+            Move(3);
+            bool parked=!sheet.go.activeSelf && clothSheets.Count==0;
+            Move(0);
+            report.AppendLine("Провод, граница окна и сохранение прострела => " +
+                (intact && partial && cut && parked && sim.Hidden==0 && !sim.Visible(k) && clothSheets.Count==1 ? "PASS" : "FAIL"));
+            ops.Clear(w.Idx(a.x,a.y,a.z));
+            BlastCloth(sim.Position(5)/wc.voxelSize,1,50);
+            StepCloth(.02f);
+            report.AppendLine("Провод, потеря опоры и взрыв => " +
+                (!sim.IsPinned(0) && sim.IsPinned(sim.Count-1) && !sim.Visible(5) ? "PASS" : "FAIL"));
+        }
+        finally
+        {
+            Instance=saved;
+            ClearCloth();
+            ops.Clear(w.Idx(b.x,b.y,b.z));
+            Destroy(wc.library);
+        }
     }
 
     void TestBodyCurrent(TestFixture fix, Scene scene, PhysicsScene physics, StringBuilder report)
@@ -136,16 +357,82 @@ public partial class BodyManager
             model.furnitureKind = BlockModel.FurnitureKind.Door;
             model.door.pivot = new Vector3(0, 2, .5f);
             model.door.openAngle = 75f;
+            model.door.lockType = BlockModel.DoorLock.Key;
+            model.door.keyId = "A";
+            model.door.startLocked = true;
             for (int y = 0; y < 4; y++)
                 for (int x = 0; x < 3; x++)
                     model.blocks.Add(new BlockModel.Block { min = new Vector3(x,y,0), divisions = 1, materialId = fix.idStone });
             var anchor = new Vector3Int(16, 4, 16);
             CreateSolidCell(anchor);
+            CreateSolidCell(anchor + Vector3Int.up);
+            CreateSolidCell(anchor + Vector3Int.up * 3);
             int before = bodies.Count;
             bool placed = TryPlaceDoor(model, anchor, Vector3Int.right);
             bool doorOk = placed && bodies.Count == before + 1 && bodies[bodies.Count - 1].hinge != null;
             if (placed) SceneManager.MoveGameObjectToScene(bodies[bodies.Count - 1].go, scene);
             report.AppendLine("Модель двери: штамп и петля => " + (doorOk ? "PASS" : "FAIL"));
+
+            if (doorOk)
+            {
+                var door = bodies[bodies.Count - 1];
+                var physics = scene.GetPhysicsScene();
+                var h = door.hinge;
+                void PushDoor()
+                {
+                    door.rb.AddForceAtPosition(Vector3.forward * door.rb.mass, door.rb.worldCenterOfMass, ForceMode.Impulse);
+                    for (int i = 0; i < 100; i++) physics.Simulate(.02f);
+                }
+                PushDoor();
+                bool held = h.locked && Mathf.Abs(h.Angle(door.rb.rotation)) < 1 &&
+                    !TrySetDoorLocked(door.go, false, "B") && TrySetDoorLocked(door.go, false, "A");
+                report.AppendLine("Замок: удержание, чужой и свой ключ => " + (held ? "PASS" : "FAIL"));
+                PushDoor();
+                float angle = h.Angle(door.rb.rotation);
+                report.AppendLine($"Дверь: толчок с обратной стороны {angle:F1}°, запрет запирания на ходу => " +
+                    (angle < -10 && angle >= -77 && !TrySetDoorLocked(door.go, true, "A") ? "PASS" : "FAIL"));
+                bool both = h.mounts.Count == 2;
+                ops.Clear(w.Idx(anchor.x, anchor.y + 3, anchor.z));
+                CheckHinges();
+                bool retained = both && door.hinge != null && h.mounts.Count == 1;
+                door.vox[h.lockVoxel] = 0;
+                Reshape(door);
+                var piece = bodies[bodies.Count - 1];
+                SceneManager.MoveGameObjectToScene(piece.go, scene);
+                bool broken = piece.hinge != null && piece.hinge.lockType == BlockModel.DoorLock.None;
+                ops.Clear(w.Idx(anchor.x, anchor.y, anchor.z));
+                CheckHinges();
+                report.AppendLine("Дверь: потеря одной петли, блока замка и второй петли => " +
+                    (retained && broken && piece.hinge == null ? "PASS" : "FAIL"));
+            }
+
+            // Сторона игрока определяет направление только для двусторонней двери.
+            model.door.startLocked = false;
+            model.door.lockType = BlockModel.DoorLock.None;
+            bool ButtonTest(int z, bool bothWays, float side, float expected, float speed = 140f)
+            {
+                var cell = new Vector3Int(22, 8, z);
+                CreateSolidCell(cell);
+                model.door.bothWays = bothWays;
+                model.door.buttonSpeed = speed;
+                if (!TryPlaceDoor(model, cell, Vector3Int.right)) return false;
+                var leaf = bodies[bodies.Count - 1];
+                SceneManager.MoveGameObjectToScene(leaf.go, scene);
+                bool pushed = PushDoorOpen(leaf, leaf.rb.position + Vector3.forward * side);
+                var physics = scene.GetPhysicsScene();
+                for (int i = 0; i < 80; i++) physics.Simulate(.02f);
+                float actual = leaf.hinge.Angle(leaf.rb.rotation);
+                bodies.Remove(leaf);
+                Destroy(leaf.go);
+                ops.Clear(w.Idx(cell.x, cell.y, cell.z));
+                return expected == 0 ? !pushed && Mathf.Abs(actual) < 1 :
+                    pushed && Mathf.Abs(actual - expected) < 3;
+            }
+            bool button = ButtonTest(5, true, 1, 75) && ButtonTest(11, true, -1, -75)
+                && ButtonTest(17, false, -1, 75) && ButtonTest(23, true, 1, 0, 0)
+                && ButtonTest(28, true, 1, 22, 30);
+            report.AppendLine("Дверь: U с двух сторон, односторонний упор и отключение кнопки => " +
+                (button ? "PASS" : "FAIL"));
 
             model.furnitureKind = BlockModel.FurnitureKind.Cloth;
             model.cloth.materialId = 20;
@@ -180,9 +467,35 @@ public partial class BodyManager
             report.AppendLine("Ткань: слои, отверстие, разные материалы и ручное крепление => " + (layers ? "PASS" : "FAIL"));
             var hanging = ClothSimulation.Create(new BlockModel.ClothDefinition { width=6, height=6,
                 pins=BlockModel.ClothPins.Corners, materialId=20 },null,library,null,.25f,Quaternion.identity,Vector3.zero);
+            float fabricVolume=0;
+            for (int i=0;i<hanging.Count;i++) fabricVolume+=hanging.Volume(i);
+            mesh=new Mesh();
+            surface.Build(mesh,hanging,Vector3.zero);
+            bool packed=hanging.Count==144 && mesh.vertexCount==144*24 &&
+                (mesh.bounds.size-new Vector3(1.5f,1.5f,.0625f)).sqrMagnitude<1e-8f &&
+                Mathf.Abs(fabricVolume-1.5f*1.5f*.0625f)<1e-5f;
+            Destroy(mesh);
+            report.AppendLine("Хлопок, сохранение размеров и объёма при объединении => "+(packed ? "PASS" : "FAIL"));
             for (int tick=0; tick<120; tick++) hanging.Step(.02f,Vector3.down*9.81f,6,wind:new Vector3(.3f,0,.15f));
-            report.AppendLine("Штора 24 × 24 на двух углах под ветром => " +
-                (hanging.Count==576 && hanging.BrokenLinks==0 && hanging.Position(575).y > -2 ? "PASS" : "FAIL"));
+            report.AppendLine("Штора 24 × 6 на двух углах под ветром => " +
+                (hanging.Count==144 && hanging.BrokenLinks==0 && hanging.Position(143).y > -2 ? "PASS" : "FAIL"));
+            var rail=new Vector3Int(9,14,9);
+            for (int dx=-5;dx<=5;dx++) CreateSolidCell(rail+Vector3Int.right*dx);
+            bool unload=false;
+            if (!InstallCurtain(wc,rail,Vector3Int.forward,HousePlan.Room.Kitchen,777,()=>unload=true))
+                throw new InvalidOperationException("Не установлена кухонная штора");
+            var drape=clothSheets[0];
+            SceneManager.MoveGameObjectToScene(drape.go,scene);
+            bool folds=false;
+            for (int i=1;i<drape.simulation.Count;i++)
+                folds |= drape.simulation.Position(i).z>drape.simulation.Position(0).z+wc.voxelSize*.2f;
+            bool cottonPanel=folds && drape.sleeping && !drape.fence && drape.simulation.Material(0)==cotton &&
+                drape.simulation.IsPinned(0) && drape.pinnedEdge.Length==44;
+            for (int dx=-5;dx<=5;dx++) ops.Clear(w.Idx(rail.x+dx,rail.y,rail.z));
+            StepCloth(.02f);
+            report.AppendLine("Штора, хлопок, отрыв при разрушении карниза => " +
+                (cottonPanel && !drape.simulation.IsPinned(0) && !drape.sleeping && !unload ? "PASS" : "FAIL"));
+            ClearCloth();
             for (int x = 7; x <= 9; x++) CreateSolidCell(new Vector3Int(x, 10, 8));
             bool hung = TryHangClothModel(model, new Vector3Int(8,10,8), Vector3Int.forward);
             bool clothOk = hung && clothSheets.Count > 0;
@@ -269,7 +582,9 @@ public partial class BodyManager
                 var drop = clothSheets[0];
                 SceneManager.MoveGameObjectToScene(drop.go,scene);
                 for (int x=17; x<=23; x++) ops.Clear(w.Idx(x,20,20));
+                removeDetachedCloth = false;
                 for (int tick=0; tick<110; tick++) StepCloth(.02f);
+                removeDetachedCloth = true;
                 var sim = drop.simulation;
                 float min = float.PositiveInfinity, max = float.NegativeInfinity;
                 for (int i=0; i<sim.Count; i++)
@@ -278,10 +593,24 @@ public partial class BodyManager
                     min = Mathf.Min(min,y);
                     max = Mathf.Max(max,y);
                 }
-                landed = sim.Count==576 && sim.BrokenLinks==0 && sim.Holes==0 &&
+                landed = clothSheets.Count==1 && sim.Count==144 && sim.BrokenLinks==0 && sim.Holes==0 &&
                     min>=3.12f && min<3.2f && max<8f;
+                var cell = Vector3Int.FloorToInt(sim.Position(0)/wc.voxelSize);
+                drop.water[0] = LiquidMix.Pure(fix.idWater,.005f);
+                CreateSolidCell(cell);
+                for (int d=0; d<6; d++) CreateSolidCell(cell + new Vector3Int(DX[d],DY[d],DZ[d]));
+                detachedClothLifetime = 0;
+                StepCloth(.02f);
+                bool waiting = sim.Holes==sim.Count && !drop.renderer.enabled && drop.water[0].Total==.005f;
+                report.AppendLine("Штора, немедленная уборка и сохранение воды без места для слива => " +
+                    (waiting ? "PASS" : "FAIL"));
+                int drain = w.Idx(cell.x,cell.y,cell.z);
+                ops.Clear(drain);
+                StepCloth(.02f);
+                report.AppendLine("Штора, возврат впитанной воды в освободившуюся клетку => " +
+                    (clothSheets.Count==0 && w.g[drain]==fix.idWater && Mathf.Abs(w.mass[drain]-.005f)<1e-6f ? "PASS" : "FAIL"));
             }
-            report.AppendLine("Штора 24 × 24: падение на пол без разрыва и проваливания => " + (landed ? "PASS" : "FAIL"));
+            report.AppendLine("Штора 24 × 6: падение на пол без разрыва и проваливания => " + (landed ? "PASS" : "FAIL"));
 
             void CreateSolidCell(Vector3Int p) => ops.Create(w.Idx(p.x, p.y, p.z), fix.idStone);
         }
@@ -423,6 +752,13 @@ public partial class BodyManager
         dry.Impulse(4, Vector3.forward * 2);
         dry.Step(.02f, Vector3.zero, 2);
         report.AppendLine("Ткань: разрыв при растяжении => " + (dry.BrokenLinks > 0 && dry.Holes == 0 ? "PASS" : "FAIL"));
+        var strips = Grid(3,5,1,Vector3.zero);
+        for (int i=9; i<12; i++) strips.Tear(i);
+        bool separate = !strips.RemoveDetached(.02f,.03f);
+        for (int i=3; i<6; i++) strips.Tear(i);
+        separate &= strips.RemoveDetached(.02f,.03f) && strips.Torn(12) && !strips.Torn(6);
+        separate &= strips.RemoveDetached(.02f,.03f) && strips.Torn(6) && strips.Holes==12;
+        report.AppendLine("Ткань, независимые сроки удаления оторванных полос => " + (separate ? "PASS" : "FAIL"));
         Vector3 pin = cloth.Position(0);
         Vector3 Floor(Vector3 p, Vector3 old) { p.y = Mathf.Max(1.1f, p.y); return p; }
         for (int i = 0; i < 120; i++) cloth.Step(.02f, new Vector3(2f, -9.81f, 0f), 8, Floor);

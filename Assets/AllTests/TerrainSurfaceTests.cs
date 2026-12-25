@@ -3,6 +3,49 @@ using UnityEngine;
 
 public static class TerrainSurfaceTests
 {
+    public static void CheckViewLimit(MaterialLibrary library,MaterialRegistry reg)
+    {
+        var w=new VoxelWorld(32,64,32);
+        w.SetWindow(31,31);
+        var vr=new VoxelRenderer(w,reg) { cullChunks=false, shadows=false };
+        try
+        {
+            vr.Refresh(library);
+            byte stone=(byte)library.materials.FindIndex(m=>m.name=="Stone");
+            var ops=new CellOperations(w);
+            ops.SetKinds(reg.kind);
+            int Cell(int y) => w.Idx(512,y,512);
+            int Trace() => vr.TraceView(new Vector3(512.5f,18.5f,512.5f)*vr.voxelSize,
+                new Vector3(512.5f,80,512.5f)*vr.voxelSize);
+            // Участок породы вдали от луча. После среза открывается вся
+            // плоскость, включая ранее закрытую клетку в центре.
+            for (int x=500;x<503;x++)
+            for (int z=500;z<503;z++)
+            for (int y=30;y<=32;y++) ops.Create(w.Idx(x,y,z),stone);
+            ops.Create(Cell(58),stone);
+            ops.Create(Cell(37),stone);
+            void View(int limit,int cubes)
+            {
+                if (Trace()!=limit) throw new System.Exception("Неверная граница среза "+limit);
+                vr.SetViewLimit(limit);
+                vr.Render();
+                if (vr.drawn!=cubes || Trace()!=limit)
+                    throw new System.Exception($"Срез {limit}, видно {vr.drawn} вместо {cubes}");
+            }
+            View(32,18);
+            ops.Clear(Cell(37));
+            View(48,26);
+            ops.Clear(Cell(58));
+            View(64,26);
+            ops.Create(Cell(20),stone);
+            View(16,0);
+            ops.Clear(Cell(20));
+            View(64,26);
+        }
+        finally { vr.Dispose(); }
+        Debug.Log("PASS Срез мира, две преграды, верх грунта, восстановление обзора");
+    }
+
     // В открытом мире под сплошным грунтом нет меша дна, который скрыл бы щели.
     public static void CheckShot(MaterialLibrary library, MaterialRegistry reg, Camera cam)
     {

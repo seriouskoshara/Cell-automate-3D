@@ -6,7 +6,7 @@ internal sealed class PlantSupport
     readonly HashSet<int> seen = new HashSet<int>();
     readonly List<int> group = new List<int>();
 
-    internal void Check(SimContext c, FreeParticles particles)
+    internal void Check(SimContext c)
     {
         var w = c.w;
         var reg = c.reg;
@@ -30,14 +30,16 @@ internal sealed class PlantSupport
                     int below = w.Idx(x,y-1,z);
                     if (!w.chunkLoaded[w.ChunkOf(below)]) continue;
                     if (w.g[below] >= reg.n) continue;
-                    if (!reg.Walkable(w.g[below])) c.ops.Clear(i);
+                    // Обход снизу вверх: нижняя часть того же стебля уже
+                    // проверена. Боковые соседи срезанную верхушку не держат.
+                    if (w.g[below] != m && !reg.Walkable(w.g[below])) c.ops.Clear(i);
                 }
-                else if (seen.Add(i)) CheckCrown(c, i, particles);
+                else if (seen.Add(i)) CheckCrown(c, i);
             }
         }
     }
 
-    void CheckCrown(SimContext c, int start, FreeParticles particles)
+    void CheckCrown(SimContext c, int start)
     {
         var w = c.w;
         var reg = c.reg;
@@ -65,11 +67,6 @@ internal sealed class PlantSupport
             }
         }
         if (supported) return;
-        foreach (int i in group)
-        {
-            w.Coords(i, out int x, out int y, out int z);
-            particles?.ShedLeaves(new UnityEngine.Vector3(x+.5f,y+.5f,z+.5f), w.g[i]);
-            c.ops.Clear(i);
-        }
+        foreach (int i in group) c.ops.Clear(i);
     }
 }

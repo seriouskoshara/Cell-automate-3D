@@ -38,7 +38,7 @@ public class AllTests : MonoBehaviour
 
     void OnGUI()
     {
-        if (WorldController.MapOpen) return;
+        if (WorldController.MapOpen || WorldController.HudHidden) return;
         if (GUI.Button(new Rect(Screen.width - 190, Screen.height - 165, 180, 35), "ALL TESTS (F9)")) RunAll();
     }
 
@@ -92,6 +92,8 @@ public class AllTests : MonoBehaviour
         sb.Append(captured.ToString());
         sb.AppendLine();
         sb.AppendLine("=== Состояние и карточки реакций ===");
+        try { ActorTests.Run(sb); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { ShotgunTests.Run(); sb.AppendLine("PASS ТОЗ-БМ, очередь, блоки и перки"); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { BlockModelTests.Run(sb); }

@@ -5,24 +5,27 @@ using UnityEngine;
 public class GenSettings
 {
     [Tooltip("Высота (в клетках), в пределах которой создаются земля, вода и деревья. Выше - пустое небо.")]
-    public int genHeight = 32;
+    [Min(10)] public int genHeight = 128;
     [Tooltip("Минимальная высота рельефа, клетки")]
     public float baseHeight = 5f;
     [Tooltip("Размах холмов, клетки")]
     public float amplitude = 14f;
     [Tooltip("Амплитуда мелких неровностей, клетки")]
     public float detail = 2f;
-    [Tooltip("Размер холмов: чем больше, тем чаще холмы")]
+    [Tooltip("Чем больше значение, тем чаще холмы. Минимальная частота 0,001.")]
     public float scale = 0.05f;
     [Tooltip("Уровень воды, клетки. Вода занимает места, где рельеф ниже этого уровня")]
-    public int waterLevel = 9;
+    [Min(0)] public int waterLevel = 9;
     [Range(0, 1)] public float grassDensity = .65f;
-    [Range(0, 5)] public int crownRadius = 2;
-    [Range(0, 4)] public int branchCount = 3;
-    [Range(1, 4)] public int branchLength = 2;
-    public int treeCount = 40;
-    public int treeMinHeight = 4;
-    public int treeMaxHeight = 6;
+    [Tooltip("Радиус пучков листвы в клетках. Ноль оставляет голые стволы.")]
+    [Range(0, 9)] public int crownRadius = 6;
+    [Range(0, 14)] public int branchCount = 8;
+    [Range(1, 16)] public int branchLength = 11;
+    [Tooltip("Число мест посадки на 256 × 256 клеток открытого рельефа или весь стенд")]
+    [Min(0)] public int treeCount = 40;
+    [Tooltip("Высота от земли до макушки в клетках. Рост персонажа — 12 клеток.")]
+    [Min(1)] public int treeMinHeight = 48;
+    [Min(1)] public int treeMaxHeight = 76;
 }
 
 public static class WorldGenerator
@@ -76,67 +79,9 @@ public static class WorldGenerator
             }
 
         byte leaves = Gid(lib, "Leaves", 0), grass = Gid(lib, "Grass", 0);
-        if (wood != 0 && s.treeCount > 0 && sx > 4 && sz > 4)
-        {
-            int tmin = Mathf.Max(1, s.treeMinHeight);
-            int tmax = Mathf.Max(tmin, s.treeMaxHeight);
-            for (int t = 0; t < s.treeCount; t++)
-            {
-                int x = 2 + rnd.Ri(sx - 4), z = 2 + rnd.Ri(sz - 4);
-                int hh = hs[x, z];
-                // На высоком плато оставляем место под крону, вместо отбраковки всех деревьев.
-                int headroom = genTop - hh - 1;
-                if (w.g[w.Idx(x, hh, z)] != dirt || headroom < tmin) continue;
-                int reserve = leaves == 0 ? 0 : Mathf.Clamp(s.crownRadius, 0, 5);
-                int limit = Mathf.Min(tmax, Mathf.Max(tmin, headroom - reserve));
-                int th = tmin + rnd.Ri(limit - tmin + 1);
-                for (int k = 1; k <= th; k++) ops.Create(w.Idx(x, hh + k, z), wood);
-                int r = Mathf.Clamp(s.crownRadius, 0, 5);
-                if (r == 0) continue;
-                int start = (int)(VoxelRenderer.Hash(x, seed, z) * 4) % 4;
-                for (int b = 0; b < Mathf.Clamp(s.branchCount, 0, 4) && th >= 3; b++)
-                {
-                    int dir = (start + b) % 4;
-                    int bx = x, by = hh + Mathf.Max(2, th - 1 - b % 2), bz = z;
-                    int length = Mathf.Clamp(s.branchLength, 1, 4);
-                    for (int step = 0; step < length; step++)
-                    {
-                        int xx = bx + Dirs.DX[dir], zz = bz + Dirs.DZ[dir];
-                        if (!w.In(xx, by, zz) || by <= hs[xx, zz] + 1) break;
-                        int index = w.Idx(xx, by, zz);
-                        if (w.g[index] != 0 && w.g[index] != leaves) break;
-                        ops.Create(index, wood);
-                        bx = xx; bz = zz;
-                        // Вертикальная ступень, чтобы ветка держалась за предыдущую клетку гранью.
-                        if (step == 0 && length > 1 && by + 1 < genTop && b % 2 == 0)
-                        {
-                            int up = w.Idx(bx, by + 1, bz);
-                            if (w.g[up] != 0 && w.g[up] != leaves) break;
-                            ops.Create(up, wood);
-                            by++;
-                        }
-                    }
-                    if (bx != x || bz != z) Crown(bx, by, bz, Mathf.Max(1, r-1));
-                }
-                Crown(x, hh + th, z, r);
+        var trees = new TreeGenerator(seed, wood, leaves, grass, w, ops);
+        trees.Terrain(s, genTop, waterLevel, (x,z) => hs[x,z]);
 
-                void Crown(int tx, int ty, int tz, int radius)
-                {
-                    if (leaves == 0) return;
-                    for (int dz = -radius; dz <= radius; dz++)
-                        for (int dy = 1 - radius; dy <= radius; dy++)
-                            for (int dx = -radius; dx <= radius; dx++)
-                            {
-                                int xx = tx + dx, yy = ty + dy, zz = tz + dz;
-                                if (!w.In(xx,yy,zz) || yy >= genTop || yy <= hh + 1) continue;
-                                float d = dx*dx + dz*dz + (dy-.25f)*(dy-.25f)*1.25f;
-                                if (d > radius*radius + .8f + VoxelRenderer.Hash(xx, yy + seed, zz)) continue;
-                                int i = w.Idx(xx,yy,zz);
-                                if (w.g[i] == 0) ops.Create(i, leaves);
-                            }
-                }
-            }
-        }
         if (grass == 0 || dirt == 0 || s.grassDensity <= 0) return;
         for (int z = 0; z < sz; z++)
             for (int x = 0; x < sx; x++)

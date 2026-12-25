@@ -223,6 +223,7 @@ namespace CellRules
                 var area = new Neighborhood(w, center, reach, Direction.Any, 0);
                 w.Coords(center, out int cx, out int cy, out int cz);
                 Particles?.RecordImpact(cx,cy,cz,reach);
+                Particles?.combat?.QueueBlast(cx,cy,cz,e.Arg(0),e.Arg(1));
                 Blast(req, center, cx, cy, cz);
                 while (area.Next(out int t)) Blast(req, t, cx, cy, cz);
                 return;

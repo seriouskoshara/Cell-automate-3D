@@ -47,7 +47,8 @@ public static class HouseCheck
             int start=Time.frameCount;
             HingeJoint door=null;
             VillageRoute route=null;
-            float openedAt=0;
+            float openedAt=0, pushedAt=-1;
+            int frame=-1;
             EditorApplication.update+=Tick;
             void Tick()
             {
@@ -62,6 +63,14 @@ public static class HouseCheck
                         EditorApplication.Exit(0);
                         return;
                     }
+                    if (pushedAt>=0)
+                    {
+                        if (Time.time-pushedAt<2) return;
+                        HouseTests.CheckStop(controller,door);
+                        EditorApplication.update-=Tick;
+                        EditorApplication.Exit(0);
+                        return;
+                    }
                     if (door==null)
                     {
                         var doors=Object.FindObjectsByType<HingeJoint>();
@@ -70,12 +79,25 @@ public static class HouseCheck
                         if (count==0 || controller.settlement==SettlementMode.House && count!=1)
                             throw new InvalidOperationException("Проверьте установку дверей");
                         door=HouseTests.Entrance(controller,doors);
+                        if (!BodyManager.Instance.TrySetDoorLocked(door.gameObject,true)) throw new InvalidOperationException("Засов");
                         HouseTests.Walk(controller,false);
-                        if (!BodyManager.Instance.ToggleHinge(door.gameObject)) throw new InvalidOperationException("Петля");
+                        HouseTests.StartWalk(controller);
                         openedAt=Time.time;
                         return;
                     }
-                    if (Time.time-openedAt<3) return;
+                    if (frame==Time.frameCount) return;
+                    frame=Time.frameCount;
+                    // В доме проверяем один импульс U без помощи ходьбы, в деревне — только ходьбу.
+                    if (controller.settlement==SettlementMode.House && Mathf.Abs(door.angle)<80)
+                    {
+                        if (Time.time-openedAt>4) throw new InvalidOperationException($"U не открыла дверь, угол {door.angle}°");
+                        return;
+                    }
+                    if (!HouseTests.PushThrough(controller))
+                    {
+                        if (Time.time-openedAt>8) throw new InvalidOperationException($"Нет прохода, угол {door.angle}°");
+                        return;
+                    }
                     Debug.Log($"Угол двери в проёме {door.angle}°");
                     if (!(Mathf.Abs(door.angle)>=80)) throw new InvalidOperationException("Створка застряла");
                     HouseTests.Walk(controller,true);
@@ -84,8 +106,8 @@ public static class HouseCheck
                         route=new VillageRoute(controller,door);
                         return;
                     }
-                    EditorApplication.update-=Tick;
-                    EditorApplication.Exit(0);
+                    HouseTests.StandInDoorway(controller,door);
+                    pushedAt=Time.time;
                 }
                 catch (Exception e)
                 {

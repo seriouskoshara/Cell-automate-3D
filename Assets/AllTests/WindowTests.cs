@@ -11,8 +11,60 @@ internal static class WindowTests
         if (!ok) throw new Exception(message);
     }
 
+    static void Trees(TestFixture fix)
+    {
+        const byte wood=8,leaves=18,grass=17;
+        var root=new Vector3Int(32,2,32);
+        var col=new WorldColumn(6);
+        foreach (var kind in new[]{TreeGenerator.Kind.Orchard,TreeGenerator.Kind.Broadleaf,TreeGenerator.Kind.Spruce})
+        {
+            var e=fix.Make(64,96,64);
+            var w=e.w;
+            bool garden=kind==TreeGenerator.Kind.Orchard;
+            int height=garden ? 32 : 68;
+            void Grow(TreeGenerator generator) =>
+                generator.Grow(root,kind,height,garden ? 4 : 6,garden ? 6 : 8,garden ? 7 : 11);
+            Grow(new TreeGenerator(fix.seed,wood,leaves,grass,w,e.ops));
+            int top=0,spread=0;
+            // Корень на пересечении четырёх колонок. Сравниваем с цельным деревом.
+            for (int cz=3;cz>=0;cz--)
+            for (int cx=3;cx>=0;cx--)
+            {
+                col.Reset(cx,cz);
+                Array.Clear(col.ids,0,col.ids.Length);
+                Grow(new TreeGenerator(fix.seed,wood,leaves,grass,col));
+                for (int i=0;i<col.ids.Length;i++)
+                {
+                    int x=cx*16+(i&15),z=cz*16+((i>>4)&15),y=i>>8;
+                    byte id=col.ids[i];
+                    Check(id==w.g[w.Idx(x,y,z)],"Разрыв дерева на шве");
+                    if (id==leaves) top=Math.Max(top,y-root.y);
+                    if (id==wood) spread=Math.Max(spread,Math.Max(Math.Abs(x-root.x),Math.Abs(z-root.z)));
+                }
+            }
+            Check(top==height && spread>=5 && w.g[w.Idx(root.x+1,root.y+2,root.z)]==wood,"Высота, ветви и толщина ствола");
+            int count=fix.CountId(e,leaves);
+            e.sim.Step();
+            Check(fix.CountId(e,leaves)==count,"Крона потеряла листья сразу после генерации");
+
+            var cells=new System.Collections.Generic.Queue<Vector3Int>();
+            cells.Enqueue(root+Vector3Int.up);
+            while (cells.Count!=0)
+            {
+                var p=cells.Dequeue();
+                int index=w.Idx(p.x,p.y,p.z);
+                if (w.g[index]!=wood) continue;
+                e.ops.Clear(index);
+                for (int d=0;d<6;d++) cells.Enqueue(p+new Vector3Int(Dirs.NX[d],Dirs.NY[d],Dirs.NZ[d]));
+            }
+            Check(fix.CountId(e,wood)==0,"Ветка оторвана от ствола");
+        }
+    }
+
     internal static void Run(StringBuilder log,TestFixture fix,MaterialLibrary library)
     {
+        Trees(fix);
+        log.AppendLine("PASS Масштаб деревьев, связность веток и крон, совпадение на стыках колонок");
         Check(VoxelWorld.FitsMassArray(384,VoxelWorld.MapHeight,384),"Рабочее окно 384 × 384");
         Check(!VoxelWorld.FitsMassArray(2560,VoxelWorld.MapHeight,2560),"Слишком большое окно 2560 × 2560");
         Check(!VoxelWorld.FitsMassArray(2047,256,1024),"Дополнение до чанка даёт массив 2 ГиБ");
@@ -63,6 +115,31 @@ internal static class WindowTests
             var current=WorldController.TerrainFolder(dir,fix.seed,settings,library);
             Directory.CreateDirectory(old);
             Check(current!=old && WorldController.TerrainFolder(dir,fix.seed,settings,library)==old,"Архив до добавления асфальта");
+            profile.Append('|').Append(library.materials[21].name).Append('/').Append((int)library.materials[21].kind);
+            var asphalt=Path.Combine(dir,"Terrain",ColumnGenerator.Version+"_"+fix.seed+"_"+Hash128.Compute(profile.ToString()));
+            Directory.CreateDirectory(asphalt);
+            Check(WorldController.TerrainFolder(dir,fix.seed,settings,library)==asphalt,"Архив до добавления щебня");
+            for (int id=22;id<24;id++)
+                profile.Append('|').Append(library.materials[id].name).Append('/').Append((int)library.materials[id].kind);
+            var roads=Path.Combine(dir,"Terrain",ColumnGenerator.Version+"_"+fix.seed+"_"+Hash128.Compute(profile.ToString()));
+            Directory.CreateDirectory(roads);
+            Check(current!=roads && WorldController.TerrainFolder(dir,fix.seed,settings,library)==roads,"Архив до добавления рабицы");
+            profile.Append('|').Append(library.materials[24].name).Append('/').Append((int)library.materials[24].kind);
+            var mesh=Path.Combine(dir,"Terrain",ColumnGenerator.Version+"_"+fix.seed+"_"+Hash128.Compute(profile.ToString()));
+            Directory.CreateDirectory(mesh);
+            Check(current!=mesh && WorldController.TerrainFolder(dir,fix.seed,settings,library)==mesh,"Архив до добавления провода");
+            var solidProfile=profile.ToString().Substring(0,profile.Length-1)+(int)MatKind.Solid;
+            var oldMesh=Path.Combine(dir,"Terrain",ColumnGenerator.Version+"_"+fix.seed+"_"+Hash128.Compute(solidProfile));
+            Directory.CreateDirectory(oldMesh);
+            Check(WorldController.TerrainFolder(dir,fix.seed,settings,library)==oldMesh,"Архив с твёрдой рабицей");
+            profile.Append('|').Append(library.materials[25].name).Append('/').Append((int)library.materials[25].kind);
+            var cables=Path.Combine(dir,"Terrain",ColumnGenerator.Version+"_"+fix.seed+"_"+Hash128.Compute(profile.ToString()));
+            Directory.CreateDirectory(cables);
+            Check(current!=cables && WorldController.TerrainFolder(dir,fix.seed,settings,library)==cables,"Архив до добавления глины");
+            profile.Append('|').Append(library.materials[26].name).Append('/').Append((int)library.materials[26].kind);
+            var clay=Path.Combine(dir,"Terrain",ColumnGenerator.Version+"_"+fix.seed+"_"+Hash128.Compute(profile.ToString()));
+            Directory.CreateDirectory(clay);
+            Check(current!=clay && WorldController.TerrainFolder(dir,fix.seed,settings,library)==clay,"Архив до добавления стекла");
             Directory.CreateDirectory(current);
             Check(WorldController.TerrainFolder(dir,fix.seed,settings,library)==current,"Приоритет текущего архива");
             log.AppendLine("PASS OM6 Выбор старого архива после добавления асфальта");

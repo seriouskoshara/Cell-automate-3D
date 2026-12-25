@@ -98,13 +98,9 @@ public partial class BodyManager
                 owner = piece;
                 break;
             }
-            if (owner == null)
-                GetFp()?.ShedLeaves(old.go.transform.TransformPoint(LeafCenter(old, leaf.cell)) / old.vs, leaf.material);
-            else
-            {
-                owner.crown ??= new List<AttachedLeaf>();
-                owner.crown.Add(leaf);
-            }
+            if (owner == null) continue;
+            owner.crown ??= new List<AttachedLeaf>();
+            owner.crown.Add(leaf);
         }
     }
 
@@ -120,7 +116,6 @@ public partial class BodyManager
             bool ground = p.y < 0 || (w.In(p.x,p.y,p.z) && isSol[w.g[w.Idx(p.x,p.y,p.z)]]);
             if (ground)
             {
-                GetFp()?.ShedLeaves(world + Vector3.up, leaf.material);
                 b.crown[i] = b.crown[b.crown.Count-1];
                 b.crown.RemoveAt(b.crown.Count-1);
             }

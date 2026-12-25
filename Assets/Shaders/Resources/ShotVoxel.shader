@@ -1,5 +1,6 @@
 Shader "Hidden/ShotVoxel"
 {
+    Properties { [HideInInspector] _KeepInView("Camera target", Float) = 0 }
     SubShader
     {
         Tags { "RenderType"="Opaque" "Queue"="Geometry" "RenderPipeline"="UniversalPipeline" }
@@ -15,6 +16,8 @@ Shader "Hidden/ShotVoxel"
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #include "../CellLight.hlsl"
+            #include "../PlayerView.hlsl"
+            float _KeepInView;
             #pragma multi_compile_instancing
             UNITY_INSTANCING_BUFFER_START(Shot)
                 UNITY_DEFINE_INSTANCED_PROP(float4, _Tint)
@@ -39,6 +42,7 @@ Shader "Hidden/ShotVoxel"
             }
             half4 frag(OutputVertex i) : SV_Target
             {
+                if (_KeepInView == 0) PlayerViewClip(i.world.y);
                 return CellLight(i.position, i.world, i.normal, i.tint.rgb, i.tint.a);
             }
             ENDHLSL

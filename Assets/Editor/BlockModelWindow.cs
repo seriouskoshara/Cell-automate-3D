@@ -175,7 +175,7 @@ public partial class BlockModelWindow : EditorWindow
         DrawCameraBar();
         float sidebar = Mathf.Clamp(position.width * .30f, 294, 360);
         GUILayout.BeginArea(new Rect(8, 106, sidebar - 16, position.height - 114));
-        EditorGUILayout.HelpBox(studio == 6 ? "Все блоки модели образуют одну створку. Жёлтая линия показывает ось петли." : studio == 7 ? "Ткань состоит из кубов. Связи образуются между соседями с общей гранью." : studio == 5 ? "IK сгибает цепочку суставов к цели. Настройте конечности и проверьте шаг, хват и прицел." : studio == 4 ? "Назначьте персонажа или добавьте отдельный объект. Сохраните сцену перед запуском. Изменения можно отменить через Ctrl+Z." : studio == 3 ? "Внутренние грани удалены внутри каждой детали. Сечение показывает исходные блоки. Экспорт создаёт отдельную копию." : studio == 2 ? "Выберите время, настройте суставы и запишите ключ. Смена времени загружает позу из клипа." : ToolHint(), MessageType.None);
+        EditorGUILayout.HelpBox(studio == 6 ? "Жёлтым отмечены ось и петли. Голубая точка — открытый замок, красная — запертый." : studio == 7 ? "Ткань состоит из кубов. Связи образуются между соседями с общей гранью." : studio == 5 ? "IK сгибает цепочку суставов к цели. Настройте конечности и проверьте шаг, хват и прицел." : studio == 4 ? "Назначьте персонажа или добавьте отдельный объект. Сохраните сцену перед запуском. Изменения можно отменить через Ctrl+Z." : studio == 3 ? "Внутренние грани удалены внутри каждой детали. Сечение показывает исходные блоки. Экспорт создаёт отдельную копию." : studio == 2 ? "Выберите время, настройте суставы и запишите ключ. Смена времени загружает позу из клипа." : ToolHint(), MessageType.None);
         if (previous != tool || oldPage != studio || oldModel != model)
         {
             anchor = null;
@@ -484,7 +484,7 @@ public partial class BlockModelWindow : EditorWindow
         if (clothPreview) DrawFurnitureCloth();
         preview.Render();
         GUI.DrawTexture(rect, preview.EndPreview());
-        if (tool == 5 && ActiveMechanism && !furniturePreview) DrawFurnitureGuides(rect, cam, unit);
+        if (tool == 5 && ActiveMechanism && (!furniturePreview || studio == 6)) DrawFurnitureGuides(rect, cam, unit);
         if (tool == 0)
         {
             string label = $"{PlaneNames[planeAxis]}    {AxisName} = {layer:0.####}";

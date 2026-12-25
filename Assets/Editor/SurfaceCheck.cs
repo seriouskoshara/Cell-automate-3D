@@ -255,6 +255,7 @@ public static class SurfaceCheck
         player.Dispose();
         renderer.Dispose();
         WaterSurfaceTests.CheckRendering(lib,registry);
+        TerrainSurfaceTests.CheckViewLimit(lib,registry);
         Debug.Log("SURFACE PASS");
     }
 }

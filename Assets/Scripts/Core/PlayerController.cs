@@ -16,6 +16,10 @@ public class PlayerController
     float terrainScale, aimPitch;
     bool aiming;
 
+    public readonly ActorLife life;
+    public Bounds Bounds => new Bounds(pos + Vector3.up * (.5f*height),new Vector3(radius*2,height,radius*2));
+    internal bool Fits(Vector3 point,float vs) => !Blocked(point,vs);
+    Material capsuleMaterial;
     public Vector3 pos;
     float vy;
     bool grounded;
@@ -35,8 +39,9 @@ public class PlayerController
     const float Eps = 0.001f;
 
     public PlayerController(VoxelWorld world, MaterialRegistry registry, BlockModel source = null,
-        float cellSize = .25f, float diameter = 5)
+        float cellSize = .25f, float diameter = 5, VitalSettings vitals = null,bool cameraTarget=false)
     {
+        life = new ActorLife(vitals);
         w = world;
         reg = registry;
         if (source && source.blocks.Count != 0)
@@ -47,6 +52,7 @@ public class PlayerController
             actor = body.AddComponent<BlockModelActor>();
             actor.model = source;
             actor.fitPlayer = true;
+            actor.cameraTarget = cameraTarget;
             actor.cellSize = cellSize;
             actor.startClip = source.idleClip;
             actor.Rebuild();
@@ -61,7 +67,7 @@ public class PlayerController
         Shader sh = Shader.Find("Universal Render Pipeline/Lit");
         if (sh == null) sh = Shader.Find("Standard");
         if (sh == null) sh = Shader.Find("Unlit/Color");
-        var mat = new Material(sh);
+        var mat = capsuleMaterial = new Material(sh);
         Color c = new Color(0.95f, 0.45f, 0.1f);
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
         if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
@@ -71,6 +77,7 @@ public class PlayerController
     public void Dispose()
     {
         if (body != null) Object.Destroy(body);
+        if (capsuleMaterial) Object.Destroy(capsuleMaterial);
     }
 
     bool SolidCell(int x, int y, int z)
@@ -103,10 +110,10 @@ public class PlayerController
             for (int z = z0; z <= z1; z++)
                 for (int x = x0; x <= x1; x++)
                     if (SolidCell(x, y, z)) return true;
-        return false;
+        return BodyManager.NetBlocks(w,new Bounds(p+Vector3.up*(height*.5f),new Vector3(2*radius,height,2*radius)));
     }
 
-    // Первая клетка тела в объёме персонажа в точке p
+    // Контакт у центра персонажа, независимо от порядка обхода клеток и стороны петель.
     bool FindBodyCell(Vector3 p, float vs, out int bx, out int by, out int bz)
     {
         bx = by = bz = 0;
@@ -116,17 +123,27 @@ public class PlayerController
         int y1 = Mathf.FloorToInt((p.y + height - 0.0001f) / vs);
         int z0 = Mathf.FloorToInt((p.z - radius) / vs);
         int z1 = Mathf.FloorToInt((p.z + radius - 0.0001f) / vs);
+        float best = float.PositiveInfinity;
+        Vector3 center = (p + Vector3.up * (height * .5f)) / vs;
         for (int y = y0; y <= y1; y++)
             for (int z = z0; z <= z1; z++)
                 for (int x = x0; x <= x1; x++)
-                    if (BodyManager.IsBodyCell(x, y, z)) { bx = x; by = y; bz = z; return true; }
-        return false;
+                {
+                    if (!BodyManager.IsBodyCell(x, y, z)) continue;
+                    float distance = (new Vector3(x + .5f, y + .5f, z + .5f) - center).sqrMagnitude;
+                    if (distance >= best) continue;
+                    best = distance;
+                    bx = x; by = y; bz = z;
+                }
+        return best < float.PositiveInfinity;
     }
 
     internal Vector3Int? houseSpawn;
 
     public void Respawn(float vs)
     {
+        life.Reset();
+        inWater = false;
         int cx = w.MinX + w.sx / 2, cz = w.MinZ + w.sz / 2;
         int top = 0;
         if (houseSpawn is Vector3Int p && w.ContainsXZ(p.x-4,p.z-4) && w.ContainsXZ(p.x+4,p.z+4))
@@ -225,7 +242,7 @@ public class PlayerController
         return float.NaN;
     }
 
-    public void Tick(float dt, float yaw, float vs)
+    public void Tick(float dt, float yaw, float vs, System.Action reset = null)
     {
         float mx = 0f, mz = 0f;
         bool jump = false, respawn = false;
@@ -252,13 +269,20 @@ public class PlayerController
             respawn = Input.GetKeyDown(KeyCode.T);
         }
 #endif
-        if (respawn) { travelled = Vector3.zero; Respawn(vs); return; }
+        if (respawn)
+        {
+            travelled = Vector3.zero;
+            if (reset != null) reset(); else Respawn(vs);
+            return;
+        }
+        if (dt <= 0) return;
         Step(dt, yaw, vs, mx, mz, jump);
     }
 
     // Один шаг движения (используется и тестами без ввода с клавиатуры)
     public void Step(float dt, float yaw, float vs, float mx, float mz, bool jump)
     {
+        if (life.Dead) return;
         dt = Mathf.Min(dt, 0.05f);
         pushFound = false;
 
@@ -280,8 +304,11 @@ public class PlayerController
         Vector3 wish = fwd * mz + right * mx;
         if (wish.sqrMagnitude > 1f) wish.Normalize();
 
-        float speed = walkSpeed * (inWater ? 0.5f : 1f);
-        Vector3 d = (wish * speed + current) * dt;
+        float speed = walkSpeed * life.surface.Walk * (inWater ? 0.5f : 1f);
+        Vector3 d = (wish * speed + current + life.impulse) * dt;
+        vy += life.impulse.y;
+        life.impulse.y = 0;
+        life.impulse *= Mathf.Exp(-6*dt);
         d.y = 0;
         int n = Mathf.Max(1, Mathf.CeilToInt(d.magnitude / (vs * 0.5f)));
         Vector3 dx = new Vector3(d.x, 0f, 0f) / n;
@@ -292,22 +319,25 @@ public class PlayerController
             MoveHoriz(dz, vs);
         }
 
-        if (pushFound) BodyManager.PushFromPlayer(pushX, pushY, pushZ, pushDir);
+        if (pushFound) BodyManager.PushFromPlayer(pushX, pushY, pushZ, pushDir, dt);
 
         if (inWater)
         {
             vy -= gravity * 0.2f * dt;
-            if (jump) vy = Mathf.Min(vy + 30f * dt, 3f);
+            if (jump) vy = Mathf.Min(vy + 30f * dt * life.surface.Jump, 3f);
             vy += (current.y - vy) * 2f * dt;
         }
         else
         {
             vy -= gravity * dt;
-            if (jump && grounded && vy <= 0.01f) vy = jumpSpeed;
+            if (jump && grounded && vy <= 0.01f) vy = jumpSpeed * life.surface.Jump;
         }
         vy = Mathf.Max(vy, -40f);
 
+        float landing = -vy;
         MoveY(vy * dt, vs);
+        if (!inWater && landing > 12 && vy == 0)
+            life.Hit(new ActorHit((landing-12)*4,DamageType.Physical,"Падение",pos));
 
         Vector3 probe = pos;
         probe.y -= 0.02f;
@@ -320,7 +350,7 @@ public class PlayerController
             if (!actor.Running) shooting = false;
             var source = actor.model;
             bool moving = travelled.sqrMagnitude > .00000001f;
-            if (moving && !aiming) body.transform.forward = wish;
+            if (moving && !aiming && wish.sqrMagnitude > .0001f) body.transform.forward = wish;
             string clip = !grounded && !inWater ? source.jumpClip : moving ? source.walkClip : source.idleClip;
             if (!source.motions.Exists(m => m.name == clip)) clip = source.idleClip;
             actor.SetLocomotion(clip);

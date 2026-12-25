@@ -11,6 +11,7 @@ public class BlockModelActor : MonoBehaviour
     [Min(.00001f)] public float cellSize = .25f;
     public string startClip;
     public bool fitPlayer;
+    internal bool cameraTarget;
     public event Action<string> Marker;
     public string CurrentClip => motion?.name;
     public bool Running { get; private set; }
@@ -92,6 +93,7 @@ public class BlockModelActor : MonoBehaviour
         Shader shader = Resources.Load<Shader>("BlockSurface");
         if (!shader) { Debug.LogError("Не найден BlockSurface", this); return; }
         material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+        if (cameraTarget) material.SetFloat("_KeepInView",1);
         geometry = Child(transform, "Block geometry");
         var bounds = ModelBounds(model);
         float scale = cellSize;

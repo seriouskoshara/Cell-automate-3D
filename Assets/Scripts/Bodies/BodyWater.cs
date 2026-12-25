@@ -5,7 +5,6 @@ using UnityEngine;
 // Часть класса BodyManager.
 public partial class BodyManager
 {
-    [Header("Вода и плавучесть")]
     [Tooltip("Множитель выталкивающей силы")]
     public float buoyancyScale = 1f;
     [Tooltip("Гашение скорости в воде, 1/с (умножается на погружённую долю)")]

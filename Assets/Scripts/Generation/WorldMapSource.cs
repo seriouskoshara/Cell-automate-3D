@@ -36,30 +36,43 @@ internal sealed partial class VillagePlan
         }
         var site=new Site(this,x,z);
         if (site.asphalt) return MapColors.Asphalt;
+        if (OnBridge(x,z)) return MapColors.Rock;
         if (Pier(x,z)) return MapColors.Timber;
         if (site.DirtRoad) return MapColors.Road;
-        if (site.plot!=null && site.street>=Front)
+        int front=site.plot?.lane.front ?? 0;
+        if (site.plot!=null && site.street<front && site.plot.Opening(site.plot.lane.S(x,z)))
+            return site.plot.lane==lanes[0] ? MapColors.Rock : MapColors.Soil;
+        if (site.plot!=null && site.street>=front)
         {
             var h=site.plot.house;
             if (h.condition!=HousePlan.Condition.Vacant && h.Contains(x,z))
                 return MapColors.House(h.condition);
             int s=site.plot.lane.S(x,z),u=s-site.plot.start;
-            if (u<3 || site.street==Front || site.street>=Front+site.plot.Back(s)-2) return MapColors.Timber;
-            int v=site.street-Front;
-            if (u>=4 && u<=26 && v>=113 && v<=144 && h.condition!=HousePlan.Condition.Vacant)
+            int v=site.street-site.plot.lane.front;
+            if (u<3 || site.street==front || v>=site.plot.Back(s)-2) return MapColors.Timber;
+            var local=site.plot.Local(x,z);
+            if (h.condition!=HousePlan.Condition.Vacant && (site.plot.shed.Contains(local) || site.plot.bath.Contains(local)))
                 return MapColors.Ruin;
+            if (h.condition!=HousePlan.Condition.Vacant)
+            {
+                if (Math.Abs(local.x-site.plot.well.x)<=8 && Math.Abs(local.y-site.plot.well.y)<=8 ||
+                    site.plot.pile.Contains(local) || h.Porch(x,z,out _)) return MapColors.Timber;
+                if (site.plot.Opening(s) && local.y<site.plot.shed.yMin ||
+                    local.y<site.plot.houseRear && site.plot.Walk(s,v) || site.plot.WellWalk(s,v))
+                    return MapColors.Soil;
+            }
             if (site.plot.Garden(s,v))
             {
-                float patch=VoxelRenderer.Hash(x/12,seed+17,z/12);
-                return patch<=.46f ? new Color32(77,119,76,255) : new Color32(128,151,87,255);
+                return GardenTree(x/GardenStep,z/GardenStep) ? new Color32(77,119,76,255) : new Color32(128,151,87,255);
             }
             if (h.condition>=HousePlan.Condition.Abandoned) return MapColors.Meadow;
-            if (v>125 && u>38 && u<site.plot.end-site.plot.start-12 && h.condition==HousePlan.Condition.InUse)
+            if (v>=188 && u>57 && u<site.plot.end-site.plot.start-18 && h.condition==HousePlan.Condition.InUse)
                 return MapColors.Tint(MapColors.Field,u%12<6 ? -25 : -10);
             return MapColors.Tint(MapColors.Yard,(h.seed%24)-12);
         }
         int yardX=x-FarmX,yardZ=z-FarmZ;
-        if (yardX>=80 && yardX<=170 && yardZ>=65 && yardZ<=343 && (yardZ-65)%100<=78)
+        if (StopAt(yardX,yardZ)) return MapColors.Rock;
+        if (BarnAt(yardX,yardZ))
             return MapColors.Ruin;
         int height=Elevation(x,z,site,out int surface);
         if (surface>0) return MapColors.Tint(MapColors.Water,(height-surface+4)*4);
@@ -105,6 +118,7 @@ internal sealed class WorldMapSource
             {
                 "Water"=>MapColors.Water, "Wood"=>MapColors.Timber, "Stone"=>MapColors.Rock,
                 "Grass"=>MapColors.Meadow, "Leaves"=>MapColors.Forest, "Bedrock"=>MapColors.Wall,
+                "Mud"=>new Color32(93,65,41,255), "Gravel"=>new Color32(168,155,134,255),
                 "Asphalt"=>MapColors.Asphalt, "Sand"=>MapColors.Sand, "Dirt"=>MapColors.Soil, _=>(Color32)m.color
             };
         }
@@ -125,17 +139,21 @@ internal sealed class WorldMapSource
             {
                 int i=(cz*16+dz-w.MinZ)*w.sx+cx*16+dx-w.MinX;
                 if (snapshot[i].a!=0) continue;
-                snapshot[i]=Surface(cells,dx+dz*16,cy*16);
+                snapshot[i]=Surface(cells,dx+dz*16,cy*16,cx*16+dx,cz*16+dz);
             }
         }
     }
 
-    Color32 Surface(ReadOnlySpan<byte> ids,int offset,int y0)
+    Color32 Surface(ReadOnlySpan<byte> ids,int offset,int y0,int x,int z)
     {
         for (int i=ids.Length-256+offset;i>=0;i-=256)
         {
             byte id=ids[i];
-            if (id!=0) return MapColors.Tint(palette[id],Math.Min(24,(i>>8)+y0-12));
+            if (id==0) continue;
+            int y=(i>>8)+y0;
+            int code=Village?.FinishAt(x,y,z,id) ?? 0;
+            if (code<0) return VillagePalette.Color((Finish)(-code));
+            return MapColors.Tint(palette[id],Math.Min(24,y-12));
         }
         return default;
     }
@@ -181,7 +199,7 @@ internal sealed class WorldMapSource
             for (int dx=0;dx<16 && x+dx<area.xMax;dx++)
             {
                 var c=live ? snapshot[(z+dz-loaded.y)*loaded.width+x+dx-loaded.x]
-                    : Surface(column.ids,dz*16+dx,0);
+                    : Surface(column.ids,dz*16+dx,0,x+dx,z+dz);
                 pixels[(z+dz-area.y)*stride+x+dx-area.x]=c;
             }
         }

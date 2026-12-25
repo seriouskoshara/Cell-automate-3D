@@ -4,13 +4,12 @@ using UnityEngine.Rendering;
 public partial class FreeParticles
 {
     // Симуляция создаёт только метку. Библиотека и графика используются на главном потоке.
-    struct FragmentVisual { public uint seed; public bool scattered; }
+    struct FragmentVisual { public uint seed; public bool scattered, touchedActor; }
     struct Detail
     {
         public Vector3 position, velocity, size;
         public Color tint;
         public float age, lifetime, gravity, spin;
-        public bool leaf;
         public byte material;
     }
 
@@ -82,6 +81,7 @@ public partial class FreeParticles
         if (!animateFragments || detailCount >= Budget || library == null ||
             material == 0 || material >= library.materials.Count) return;
         var d = library.materials[material];
+        if (d.anchor == PlantAnchor.Wood) return;
         var style = Style(d);
         uint seed = unchecked(++impactSeed * 2654435761u);
         int extras = Mathf.Clamp(d.fragmentExtras, 0, 5);
@@ -126,7 +126,7 @@ public partial class FreeParticles
     {
         if (!animateFragments || detailCount >= Budget) return;
         var d = Definition(k);
-        if (d == null || d.fragmentExtras <= 0) return;
+        if (d == null || d.anchor == PlantAnchor.Wood || d.fragmentExtras <= 0) return;
         var style = Style(d);
         bool liquid = style == FragmentStyle.Drop;
         uint seed = visuals[k].seed ^ (landing ? 0x91831u : 0x2712u);
@@ -151,27 +151,6 @@ public partial class FreeParticles
         }
     }
 
-    readonly Color[] leafColors = new Color[256];
-
-    // Может вызываться из серийной части фонового тика. Только готовые данные, без Unity-объектов.
-    internal void ShedLeaves(Vector3 center, byte id)
-    {
-        if (!animateFragments || detailCount >= Budget) return;
-        uint seed = unchecked(++impactSeed * 2654435761u);
-        for (int j = 0; j < 4 && detailCount < Budget; j++)
-        {
-            var color = leafColors[id] * (.85f + Sample(ref seed) * .35f);
-            color.a = .1f;
-            details[detailCount++] = new Detail {
-                material = (byte)id, leaf = true, position = center + new Vector3(Sample(ref seed)-.5f, Sample(ref seed)-.5f, Sample(ref seed)-.5f),
-                velocity = new Vector3(Sample(ref seed)-.5f, 0, Sample(ref seed)-.5f),
-                age = -Sample(ref seed) * .8f, lifetime = 2.8f + Sample(ref seed) * 1.5f,
-                spin = 100 + 190 * Sample(ref seed), tint = color, gravity = 5,
-                size = Vector3.one * .25f * (.8f + .4f * Sample(ref seed))
-            };
-        }
-    }
-
     void StepDetails(float dt)
     {
         detailCount = animateFragments ? Mathf.Min(detailCount, Budget) : 0;
@@ -184,39 +163,8 @@ public partial class FreeParticles
                 d = details[--detailCount];
                 continue;
             }
-            if (d.age < 0) continue;
             d.velocity.y -= dt * d.gravity;
             d.velocity = Drift(d.position, d.velocity, d.material, dt);
-            if (d.leaf)
-            {
-                if (d.gravity == 0)
-                {
-                    if (!w.current.Settings.enabled || !w.current.Settings.particles) continue;
-                    var under = Vector3Int.FloorToInt(d.position - Vector3.up * .05f);
-                    if (w.In(under.x,under.y,under.z))
-                    {
-                        Vector3 flow = w.current.Velocity(w.Idx(under.x,under.y,under.z), reg);
-                        flow.y = 0;
-                        Vector3 next = d.position + flow * (reg.CurrentResponse(d.material) * dt);
-                        var to = Vector3Int.FloorToInt(next);
-                        if (w.In(to.x,to.y,to.z) && w.g[w.Idx(to.x,to.y,to.z)] == 0) d.position = next;
-                    }
-                    continue;
-                }
-                d.velocity.y = Mathf.Max(d.velocity.y, -3.4f);
-                float phase = d.age * 4 + d.spin;
-                d.position += new Vector3(1.3f * Mathf.Sin(phase), 0, .9f * Mathf.Cos(phase)) * dt;
-                var cell = Vector3Int.FloorToInt(d.position + dt * d.velocity);
-                if (cell.y < 0 || (w.In(cell.x, cell.y, cell.z) && w.g[w.Idx(cell.x,cell.y,cell.z)] != 0 &&
-                    reg.kind[w.g[w.Idx(cell.x,cell.y,cell.z)]] != MatKind.Plant))
-                {
-                    d.gravity = 0;
-                    d.velocity = Vector3.zero;
-                    d.position.y = cell.y + 1.03f;
-                    d.lifetime = Mathf.Min(d.lifetime, d.age + .7f);
-                    continue;
-                }
-            }
             d.position += dt * d.velocity;
         }
     }
@@ -287,14 +235,9 @@ public partial class FreeParticles
         for (int i = 0; i < detailCount; i++)
         {
             ref Detail d = ref details[i];
-            float shrink = d.leaf ? Mathf.Clamp01((d.lifetime - d.age) * 2) : 1 - d.age / d.lifetime;
+            float shrink = 1 - d.age / d.lifetime;
             var rotation = d.velocity.sqrMagnitude > .001f ? Quaternion.FromToRotation(Vector3.forward, d.velocity) : Quaternion.identity;
-            if (d.leaf)
-            {
-                float tilt = d.gravity == 0 ? 0 : 35 * Mathf.Sin(d.spin + Mathf.Max(0,d.age)*5);
-                rotation = Quaternion.Euler(tilt, d.spin * (1 + Mathf.Max(0,d.age)), tilt * .6f);
-            }
-            else if (d.spin != 0) rotation *= Quaternion.Euler(d.age * d.spin, 0, d.age * d.spin * .55f);
+            if (d.spin != 0) rotation *= Quaternion.Euler(d.age * d.spin, 0, d.age * d.spin * .55f);
             colors[n] = d.tint;
             buf[n++] = Matrix4x4.TRS(d.position * vs, rotation, d.size * (vs * shrink));
             if (n == buf.Length) { Flush(n); n = 0; }

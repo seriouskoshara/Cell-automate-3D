@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-// Группируем целые кубы по материалу. При движении меняются только позиции и базисы граней.
+// Группируем целые сегменты по материалу. При движении меняются только позиции и базисы граней.
 public sealed class ClothSurface
 {
     static readonly Vector3[] normals = { Vector3.right,Vector3.left,Vector3.up,Vector3.down,Vector3.forward,Vector3.back };
@@ -25,16 +25,18 @@ public sealed class ClothSurface
         {
             if (owner != sim || target != mesh) materials.Clear();
             owner = sim; target = mesh; holes = sim.Holes; materialVersion = sim.MaterialVersion;
-            int n = (sim.Count - holes)*24;
+            int n = 0;
+            for (int i=0; i<sim.SegmentCount; i++)
+                if (sim.Visible(i)) n += 24;
             positions = new Vector3[n]; directions = new Vector3[n]; tangents = new Vector4[n];
             uv = new Vector2[n];
             groups = new List<List<int>>();
             foreach (var m in materials) groups.Add(new List<int>());
         }
         int vertex = 0;
-        for (int i=0; i<sim.Count; i++)
+        for (int i=0; i<sim.SegmentCount; i++)
         {
-            if (sim.Torn(i)) continue;
+            if (!sim.Visible(i)) continue;
             List<int> indices = null;
             if (rebuild)
             {
@@ -43,14 +45,18 @@ public sealed class ClothSurface
                 if (slot < 0) { slot = materials.Count; materials.Add(m); groups.Add(new List<int>()); }
                 indices = groups[slot];
             }
-            Vector3 center = sim.Position(i) - origin;
-            Quaternion rotation = sim.Rotation(i);
-            float half = sim.Size(i)*.5f;
+            sim.Segment(i, out var center, out var rotation, out var size);
+            center -= origin;
+            Vector3 half = size*.5f;
             foreach (var axis in normals)
             {
                 Vector3 normal = rotation * axis;
-                Vector3 up = rotation * (axis.y == 0 ? Vector3.up : Vector3.forward);
-                Vector3 right = Vector3.Cross(up,normal);
+                Vector3 localUp = axis.y == 0 ? Vector3.up : Vector3.forward;
+                Vector3 localRight = Vector3.Cross(localUp,axis);
+                Vector3 right = rotation * localRight;
+                Vector3 face = center + normal * Mathf.Abs(Vector3.Dot(axis,half));
+                Vector3 dx = right * Mathf.Abs(Vector3.Dot(localRight,half));
+                Vector3 dy = rotation * localUp * Vector3.Dot(localUp,half);
                 if (rebuild)
                 {
                     indices.Add(vertex); indices.Add(vertex+1); indices.Add(vertex+2);
@@ -58,10 +64,10 @@ public sealed class ClothSurface
                 }
                 foreach (var corner in corners)
                 {
-                    positions[vertex] = center + half * (normal + right*(2*corner.x-1) + up*(2*corner.y-1));
+                    positions[vertex] = face + dx*(2*corner.x-1) + dy*(2*corner.y-1);
                     directions[vertex] = normal;
                     tangents[vertex] = new Vector4(right.x,right.y,right.z,1);
-                    // Целые смещения UV кодируют адрес состояния куба, сохраняя локальную развёртку.
+                    // Целые смещения UV кодируют адрес состояния сегмента, сохраняя локальную развёртку.
                     if (rebuild) uv[vertex] = corner + new Vector2(i%StateWidth*2,i/StateWidth*2);
                     vertex++;
                 }

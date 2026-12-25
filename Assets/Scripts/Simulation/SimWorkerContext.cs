@@ -17,8 +17,6 @@ public static class SimWorkerContext
     public static void CopySettings(SimContext source, SimContext worker)
     {
         worker.minMass = source.minMass;
-        worker.maxCompress = source.maxCompress;
-        worker.minFlow = source.minFlow;
         worker.flowDamping = source.flowDamping;
         worker.flowScale = source.flowScale;
         worker.stepMul = 1;

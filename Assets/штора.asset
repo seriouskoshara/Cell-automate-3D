@@ -274,6 +274,8 @@ MonoBehaviour:
   savedPoses: []
   lastPartId: 0
   attachments: []
+  houseRole: 0
+  houseVariant: 0
   doorConfigured: 0
   clothConfigured: 1
   furnitureKind: 2
@@ -281,6 +283,17 @@ MonoBehaviour:
     pivot: {x: 0, y: 0, z: 0}
     axis: 2
     openAngle: 105
+    bothWays: 1
+    buttonSpeed: 140
+    damping: 1.1
+    closer: 0
+    lowerHinge: 0.18
+    upperHinge: 0.82
+    lockType: 1
+    startLocked: 0
+    keyId: "\u0414\u043E\u043C"
+    customLock: 0
+    lockPoint: {x: 0, y: 0, z: 0}
   cloth:
     corner: {x: -2, y: 3, z: 0}
     widthAxis: 0
@@ -290,4 +303,4 @@ MonoBehaviour:
     pins: 0
     iterations: 5
     windScale: 6
-    materialId: 20
+    materialId: 24

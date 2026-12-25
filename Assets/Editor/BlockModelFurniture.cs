@@ -5,7 +5,6 @@ using UnityEngine;
 public partial class BlockModelWindow
 {
     bool furniturePicking, furniturePreview, furniturePlaying;
-    float furnitureDoorFraction;
     double furnitureTime, furnitureAccumulator;
     Vector2 furnitureScroll;
     ClothSimulation furnitureSim;
@@ -94,6 +93,9 @@ public partial class BlockModelWindow
     }
 
     Vector2 doorScroll;
+    bool pickingLock, previewLocked;
+    float doorPreviewAngle, doorPreviewSpeed;
+
     void DoorControls()
     {
         const BlockModel.FurnitureKind kind = BlockModel.FurnitureKind.Door;
@@ -103,26 +105,116 @@ public partial class BlockModelWindow
         EditorGUI.BeginChangeCheck();
         Vector3 pivotPoint = EditorGUILayout.Vector3Field("Точка оси", old.pivot);
         var axis = DirectionField("Ось", old.axis);
-        float angle = EditorGUILayout.Slider("Угол открытия", old.openAngle, -160f, 160f);
+        float lower = EditorGUILayout.Slider("Нижняя петля", old.lowerHinge, 0, 1);
+        float upper = EditorGUILayout.Slider("Верхняя петля", old.upperHinge, lower, 1);
+        GUILayout.Label("Высоты вдоль оси от 0 до 1. Совместите точки для одной петли.", EditorStyles.wordWrappedMiniLabel);
+        bool both = EditorGUILayout.ToggleLeft("Открывается в обе стороны", old.bothWays);
+        float angle = EditorGUILayout.Slider("Упор, °", old.openAngle, -160, 160);
+        float buttonSpeed = EditorGUILayout.Slider("Толчок U, °/с", old.buttonSpeed, 0, 300);
+        GUILayout.Label("0 отключает открывание по U. Толчок при ходьбе остаётся.", EditorStyles.wordWrappedMiniLabel);
+        float damping = EditorGUILayout.Slider("Трение", old.damping, 0, 5);
+        float closer = EditorGUILayout.Slider("Доводчик", old.closer, 0, 4);
+        GUILayout.Label(both ? "Упоры симметричны. Доводчик 0 оставляет свободный ход."
+            : "Знак угла выбирает сторону. Доводчик 0 оставляет свободный ход.", EditorStyles.wordWrappedMiniLabel);
+        var type = (BlockModel.DoorLock)EditorGUILayout.EnumPopup("Замок", old.lockType);
+        bool startLocked = old.startLocked, custom = old.customLock;
+        string key = old.keyId;
+        Vector3 point = old.lockPoint;
+        if (type != BlockModel.DoorLock.None)
+        {
+            startLocked = EditorGUILayout.ToggleLeft("Заперта при установке", startLocked);
+            if (type == BlockModel.DoorLock.Key)
+            {
+                key = EditorGUILayout.TextField("Ключ", key);
+                GUILayout.Label("Ключи персонажа задаются в BodyManager → Door Keys.", EditorStyles.wordWrappedMiniLabel);
+            }
+            custom = EditorGUILayout.ToggleLeft("Задать положение замка", custom);
+            if (custom)
+            {
+                if (!old.customLock) point = old.LockPosition(FurnitureBounds());
+                point = EditorGUILayout.Vector3Field("Блок замка", point);
+            }
+        }
         if (EditorGUI.EndChangeCheck())
         {
-            Undo.RecordObject(model, "Параметры петли");
-            model.door = new BlockModel.DoorDefinition { pivot = pivotPoint, axis = axis, openAngle = angle };
+            Undo.RecordObject(model, "Параметры двери");
+            model.door = new BlockModel.DoorDefinition
+            {
+                pivot = pivotPoint, axis = axis, lowerHinge = lower, upperHinge = upper,
+                openAngle = angle, bothWays = both, buttonSpeed = buttonSpeed, damping = damping, closer = closer,
+                lockType = type, startLocked = startLocked, customLock = custom, keyId = key, lockPoint = point
+            };
             EditorUtility.SetDirty(model);
+            furniturePicking = false;
+            ResetFurniturePreview();
         }
-        if (GUILayout.Button("По габаритам"))
+        if (GUILayout.Button("Ось по габаритам"))
         {
             Undo.RecordObject(model, "Точка петли");
-            FitFurnitureBounds(kind); EditorUtility.SetDirty(model);
+            FitFurnitureBounds(kind);
+            EditorUtility.SetDirty(model);
+            ResetFurniturePreview();
         }
-        FurniturePickButton();
+        if (GUILayout.Button(furniturePicking && !pickingLock ? "Отмена выбора оси" : "Указать ось на блоке"))
+            BeginDoorPick(false);
+        if (type != BlockModel.DoorLock.None &&
+            GUILayout.Button(furniturePicking && pickingLock ? "Отмена выбора замка" : "Указать замок на блоке"))
+            BeginDoorPick(true);
         if (Mathf.Abs(angle) < 1f) EditorGUILayout.HelpBox("Задайте ненулевой угол открытия.", MessageType.Warning);
+        if (type == BlockModel.DoorLock.Key && string.IsNullOrWhiteSpace(key))
+            EditorGUILayout.HelpBox("Укажите идентификатор ключа.", MessageType.Warning);
         if (model.blocks.Count == 0) EditorGUILayout.HelpBox("Добавьте блоки створки на вкладке «Модель».", MessageType.Info);
-        furniturePreview = GUILayout.Toggle(furniturePreview, "Проверить поворот", "Button");
-        if (furniturePreview) furniturePicking = false;
-        if (furniturePreview)
-            furnitureDoorFraction = EditorGUILayout.Slider("Открытие", furnitureDoorFraction, 0f, 1f);
+        else if (model.door != null && model.door.Valid) DoorPreview(model.door);
         GUILayout.EndScrollView();
+    }
+
+    void BeginDoorPick(bool forLock)
+    {
+        furniturePicking = !furniturePicking || pickingLock != forLock;
+        pickingLock = forLock;
+        ResetFurniturePreview();
+    }
+
+    void DoorPreview(BlockModel.DoorDefinition d)
+    {
+        if (GUILayout.Toggle(furniturePreview, "Проверить ход", "Button") != furniturePreview)
+        {
+            bool enable = !furniturePreview;
+            ResetFurniturePreview();
+            furniturePreview = enable;
+            furniturePicking = false;
+            previewLocked = d.lockType != BlockModel.DoorLock.None && d.startLocked;
+        }
+        if (!furniturePreview) return;
+        GUILayout.Label($"Угол {doorPreviewAngle:F1}°   ·   {d.MinAngle:F0}° … {d.MaxAngle:F0}°", EditorStyles.boldLabel);
+        using (new EditorGUI.DisabledScope(previewLocked))
+        {
+            EditorGUI.BeginChangeCheck();
+            doorPreviewAngle = EditorGUILayout.Slider("Положение", doorPreviewAngle, d.MinAngle, d.MaxAngle);
+            if (EditorGUI.EndChangeCheck()) { doorPreviewSpeed = 0; furniturePlaying = false; }
+            GUILayout.BeginHorizontal();
+            float impulse = d.buttonSpeed > 0 ? d.buttonSpeed : 100;
+            if (GUILayout.Button("Толчок −")) { doorPreviewSpeed = -impulse; furniturePlaying = true; }
+            if (GUILayout.Button("Толчок +")) { doorPreviewSpeed = impulse; furniturePlaying = true; }
+            GUILayout.EndHorizontal();
+        }
+        GUILayout.BeginHorizontal();
+        if (d.lockType != BlockModel.DoorLock.None)
+            using (new EditorGUI.DisabledScope(!BlockModel.DoorDefinition.CanLock(doorPreviewAngle, doorPreviewSpeed)))
+                if (GUILayout.Button(previewLocked ? "Отпереть" : "Запереть"))
+                {
+                    previewLocked = !previewLocked;
+                    doorPreviewAngle = doorPreviewSpeed = 0;
+                    furniturePlaying = false;
+                }
+        if (GUILayout.Button("Сброс"))
+        {
+            doorPreviewAngle = doorPreviewSpeed = 0;
+            furniturePlaying = false;
+            previewLocked = d.lockType != BlockModel.DoorLock.None && d.startLocked;
+        }
+        GUILayout.EndHorizontal();
+        GUILayout.Label("Проба без препятствий. В игре идите в створку или нажмите U рядом. K управляет замком.", EditorStyles.wordWrappedMiniLabel);
     }
 
     void ClothControls()
@@ -251,10 +343,10 @@ public partial class BlockModelWindow
     {
         if (model.furnitureKind == BlockModel.FurnitureKind.None) return;
         bool door = model.furnitureKind == BlockModel.FurnitureKind.Door;
-        GUILayout.Label(door ? "Створка на петле · H / U" : "Ткань на стене · J", EditorStyles.boldLabel);
-        bool valid = door ? model.blocks.Count > 0 && model.door != null && Mathf.Abs(model.door.openAngle) >= 1
+        GUILayout.Label(door ? "Дверь · H поставить · U открыть · K замок" : "Ткань на стене · J", EditorStyles.boldLabel);
+        bool valid = door ? model.blocks.Count > 0 && model.door != null && model.door.Valid
                           : ClothError() == null;
-        if (!valid) EditorGUILayout.HelpBox(door ? "Проверьте блоки и угол петли." : ClothError(), MessageType.Warning);
+        if (!valid) EditorGUILayout.HelpBox(door ? "Проверьте блоки, угол петли и ключ." : ClothError(), MessageType.Warning);
         using (new EditorGUI.DisabledScope(!valid || Application.isPlaying || !sceneWorld))
             if (GUILayout.Button("Назначить на стенд")) AssignFurniture();
     }
@@ -267,18 +359,22 @@ public partial class BlockModelWindow
 
     void FurniturePickButton()
     {
-        bool cloth = model.furnitureKind == BlockModel.FurnitureKind.Cloth;
         furniturePicking = GUILayout.Toggle(furniturePicking,
-            furniturePicking ? "Отмена выбора" : cloth ? "Изменить крепление куба" : "Указать точку на блоке", "Button");
+            furniturePicking ? "Отмена выбора" : "Изменить крепление куба", "Button");
         if (furniturePicking) { furniturePreview = false; furniturePlaying = false; }
-        GUILayout.Label(cloth ? "Щелчок по кубу ставит или снимает крепление." : "Выберите точку щелчком по видимому блоку.", EditorStyles.wordWrappedMiniLabel);
+        GUILayout.Label("Щелчок по кубу ставит или снимает крепление.", EditorStyles.wordWrappedMiniLabel);
     }
 
     void PickFurniturePoint(BlockModel.Block block, Vector3 contact)
     {
         Undo.RecordObject(model, "Точка крепления");
         var b = block.Box;
-        if (model.furnitureKind == BlockModel.FurnitureKind.Door)
+        if (model.furnitureKind == BlockModel.FurnitureKind.Door && pickingLock)
+        {
+            model.door.customLock = true;
+            model.door.lockPoint = b.center;
+        }
+        else if (model.furnitureKind == BlockModel.FurnitureKind.Door)
         {
             if (model.door == null) model.door = new BlockModel.DoorDefinition();
             Vector3 axis = BlockModel.Axis(model.door.axis), p = b.center;
@@ -335,14 +431,14 @@ public partial class BlockModelWindow
         if (!furniturePreview || model.furnitureKind != BlockModel.FurnitureKind.Door || model.door == null)
             return Matrix4x4.identity;
         var d = model.door;
-        return Matrix4x4.TRS(d.pivot, Quaternion.AngleAxis(d.openAngle * furnitureDoorFraction, BlockModel.Axis(d.axis)),
+        return Matrix4x4.TRS(d.pivot, Quaternion.AngleAxis(doorPreviewAngle, BlockModel.Axis(d.axis)),
             Vector3.one) * Matrix4x4.Translate(-d.pivot);
     }
 
     void ResetFurniturePreview()
     {
         furniturePreview = furniturePlaying = false;
-        furnitureDoorFraction = 0f;
+        doorPreviewAngle = doorPreviewSpeed = 0f;
         ReleaseFurniturePreview();
     }
 
@@ -372,12 +468,30 @@ public partial class BlockModelWindow
 
     void FurnitureUpdate()
     {
-        if (studio != 7 || !furniturePreview || !furniturePlaying || !model ||
-            model.furnitureKind != BlockModel.FurnitureKind.Cloth) { furnitureTime = 0; return; }
+        if (!ActiveMechanism || !furniturePreview || !furniturePlaying) { furnitureTime = 0; return; }
         double now = EditorApplication.timeSinceStartup;
         if (furnitureTime == 0) furnitureTime = now;
         furnitureAccumulator += System.Math.Min(.067, now - furnitureTime);
         furnitureTime = now;
+        if (studio == 6)
+        {
+            var d = model.door;
+            const float dt = 1f / 120;
+            while (furnitureAccumulator >= dt)
+            {
+                doorPreviewSpeed -= dt * (d.closer * d.closer * doorPreviewAngle + (d.damping + 2 * d.closer) * doorPreviewSpeed);
+                doorPreviewAngle = Mathf.Clamp(doorPreviewAngle + dt * doorPreviewSpeed, d.MinAngle, d.MaxAngle);
+                if (doorPreviewAngle <= d.MinAngle || doorPreviewAngle >= d.MaxAngle) doorPreviewSpeed = 0;
+                furnitureAccumulator -= dt;
+            }
+            if (Mathf.Abs(doorPreviewSpeed) < .05f && (d.closer == 0 || Mathf.Abs(doorPreviewAngle) < .1f))
+            {
+                furniturePlaying = false;
+                doorPreviewSpeed = 0;
+            }
+            Repaint();
+            return;
+        }
         EnsureFurnitureCloth();
         if (furnitureSim == null) return;
         while (furnitureAccumulator >= 1.0 / 60.0)
@@ -415,9 +529,17 @@ public partial class BlockModelWindow
         if (model.furnitureKind == BlockModel.FurnitureKind.Door && model.door != null)
         {
             var d = model.door;
-            Vector3 axis = BlockModel.Axis(d.axis) * Mathf.Max(1f, FurnitureBounds().extents.magnitude);
+            var bounds = FurnitureBounds();
+            Vector3 axis = BlockModel.Axis(d.axis) * Mathf.Max(1f, bounds.extents.magnitude);
             Handles.color = Color.yellow;
-            Handles.DrawAAPolyLine(3f, Project(d.pivot-axis), Project(d.pivot+axis));
+            Handles.DrawAAPolyLine(2f, Project(d.pivot-axis), Project(d.pivot+axis));
+            Handles.DrawSolidDisc(Project(d.Mount(bounds, d.lowerHinge)), Vector3.forward, 5);
+            Handles.DrawSolidDisc(Project(d.Mount(bounds, d.upperHinge)), Vector3.forward, 5);
+            if (d.lockType != BlockModel.DoorLock.None)
+            {
+                Handles.color = (furniturePreview ? previewLocked : d.startLocked) ? Color.red : Color.cyan;
+                Handles.DrawSolidDisc(Project(FurniturePose().MultiplyPoint3x4(d.LockPosition(bounds))), Vector3.forward, 6);
+            }
         }
         else if (model.furnitureKind == BlockModel.FurnitureKind.Cloth && model.cloth != null && model.cloth.ValidAxes)
         {

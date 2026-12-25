@@ -6,7 +6,7 @@ public class ParallelSwitch : MonoBehaviour
     public bool parallel = false;
 
     [Tooltip("Число потоков. 0 = автоматически (не более 8)")]
-    public int threads = 0;
+    [Min(0)] public int threads = 0;
 
     void Awake() { Apply(); }
     void OnValidate() { Apply(); }

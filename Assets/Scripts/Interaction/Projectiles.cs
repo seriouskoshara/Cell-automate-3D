@@ -133,6 +133,7 @@ public class Projectiles
                 Finish(p,GunCard.Contact);
                 return;
             }
+            if (HitActor(p)) return;
         }
         if (!ReactInFlight(ref p)) a[count++] = p;
     }
@@ -197,15 +198,23 @@ public class Projectiles
         }
     }
 
-    void Finish(P p, GunCard cause)
+    bool HitActor(P p)
+    {
+        if (fp?.combat == null || !fp.combat.Projectile(p.pos,p.vel,p.round,p.body,p.effect)) return false;
+        Finish(p,GunCard.Contact,true);
+        return true;
+    }
+
+    void Finish(P p, GunCard cause, bool actor = false)
     {
         GunRound r = p.round;
         bool payload = r.trigger == cause;
         var c = Vector3Int.FloorToInt(p.pos);
         if (!w.In(c.x,c.y,c.z)) return;
         bool blast = payload && r.payload == GunCard.Blast;
-        bool reacted = false;
-        if (cause == GunCard.Contact)
+        if (blast) fp.combat?.Blast(p.pos,4,r.BlastDamage);
+        bool reacted = actor;
+        if (!actor && cause == GunCard.Contact)
         {
             int i = w.Idx(c.x,c.y,c.z);
             byte target = w.g[i], state = w.state[i];
@@ -252,7 +261,7 @@ public class Projectiles
                 Finish(p,GunCard.Contact);
                 return true;
             }
-            if (ReactInFlight(ref p)) return true;
+            if (HitActor(p) || ReactInFlight(ref p)) return true;
             if (p.trail != 0 && p.distance >= p.nextTrail)
             {
                 Vector3 pos = p.pos - p.vel.normalized * 2;
@@ -274,6 +283,7 @@ public class Projectiles
         if (props == null) InitGraphics();
         // У деталей оружия альфа — непрозрачность, у снарядов — свечение.
         if (!projectile) for (int i = 0; i < n; i++) colors[i].w = 0;
+        props.SetFloat("_KeepInView",projectile ? 0 : 1);
         props.SetVectorArray("_Tint", colors);
         Graphics.DrawMeshInstanced(mesh, 0, mat, buf, n, props, ShadowCastingMode.Off, false);
     }

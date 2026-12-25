@@ -18,7 +18,7 @@ public class VoxelBrush
     }
 
     // mat == 0: стереть; иначе поставить материал в свободную клетку у поверхности
-    public void Paint(Camera cam, Vector2 mpos, byte mat, int radius, float voxelSize)
+    public void Paint(Camera cam, Vector2 mpos, byte mat, int radius, float voxelSize,int viewLimit=int.MaxValue)
     {
         if (mat < reg.n && reg.kind[mat] == MatKind.Cloth) return;
         Ray r = cam.ScreenPointToRay(mpos);
@@ -29,20 +29,20 @@ public class VoxelBrush
         {
             Vector3 p = (r.origin + r.direction * t) / voxelSize;
             int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y), z = Mathf.FloorToInt(p.z);
-            if (!w.In(x, y, z)) { px = -1; continue; }
+            if (y>=viewLimit || !w.In(x, y, z)) { px = -1; continue; }
             byte id = w.g[w.Idx(x, y, z)];
             if (id != 0 && id < reg.n && (Heavy(id) || (mat == 0 && reg.kind[id] == MatKind.Plant)))
             {
                 int cx = x, cy = y, cz = z;
                 if (mat != 0) { if (px < 0) return; cx = px; cy = py; cz = pz; }
-                Apply(cx, cy, cz, mat, radius);
+                Apply(cx, cy, cz, mat, radius,viewLimit);
                 return;
             }
             px = x; py = y; pz = z;
         }
     }
 
-    void Apply(int cx, int cy, int cz, byte mat, int r)
+    void Apply(int cx, int cy, int cz, byte mat, int r,int viewLimit)
     {
         for (int y = -r; y <= r; y++)
             for (int z = -r; z <= r; z++)
@@ -50,7 +50,7 @@ public class VoxelBrush
                 {
                     if (x * x + y * y + z * z > r * r) continue;
                     int nx = cx + x, ny = cy + y, nz = cz + z;
-                    if (!w.In(nx, ny, nz)) continue;
+                    if (ny>=viewLimit || !w.In(nx, ny, nz)) continue;
                     int i = w.Idx(nx, ny, nz);
                     if (mat == 0)
                     {

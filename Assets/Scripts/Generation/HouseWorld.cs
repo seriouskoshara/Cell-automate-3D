@@ -7,10 +7,19 @@ internal sealed class HouseWorld : IDisposable
 {
     readonly HouseCatalog catalog;
     readonly HousePlan[] houses;
+    readonly BlockModel wicket;
     readonly HashSet<Vector3Int> placed = new();
+    readonly HashSet<Vector3Int> placedCurtains = new();
+    readonly HashSet<int> placedCables = new();
+    readonly HashSet<int> placedNets = new();
     internal readonly VillagePlan village;
     internal HousePlan Home => village?.home ?? houses[0];
     internal readonly Vector3Int spawn;
+
+    internal static string StandError(int x, int y, int z) =>
+        x < 128 || z < 128 || y < 4 + HousePlan.Height
+            ? $"Для стенда дома нужен размер сетки от 128 × {4 + HousePlan.Height} × 128."
+            : null;
 
     internal HouseWorld(WorldController owner, VoxelWorld w, int seed, SettlementMode mode)
     {
@@ -19,16 +28,22 @@ internal sealed class HouseWorld : IDisposable
         {
             if (mode==SettlementMode.House)
             {
-                if (w.sx<80 || w.sz<80 || w.sy<4+HousePlan.Height)
-                    throw new ArgumentException("Для стенда дома нужен размер сетки от 80 × 38 × 80");
-                var house=new HousePlan(catalog,seed,new Vector3Int(w.sx/2,4,w.sz/2),owner.houseTurns);
+                string error = StandError(w.sx, w.sy, w.sz);
+                if (error != null) throw new ArgumentException(error);
+                // В коротком окне оставляем перед дверью место для старта и взмаха створки.
+                bool alongZ=(owner.houseTurns&1)==0;
+                int space=((alongZ ? w.sz : w.sx)-1)/2;
+                int shift=Math.Max(0,HouseLayout.Extents(seed).y+HousePlan.EntryDistance+3-space);
+                var center=new Vector3Int(w.sx/2,4,w.sz/2)+HousePlan.Rotate(Vector3Int.forward*shift,owner.houseTurns);
+                var house=new HousePlan(catalog,seed,center,owner.houseTurns);
                 houses=new[]{house};
                 spawn=house.entry;
             }
             else
             {
-                village=new VillagePlan(catalog,owner.library,seed,mode==SettlementMode.Impact,owner.occupiedPercent);
+                village=new VillagePlan(catalog,owner.library,seed,mode==SettlementMode.Impact,owner.occupiedPercent,owner.playerDiameterCells,owner.powerLines);
                 houses=village.houses;
+                wicket=catalog.CreateWicket(owner.library);
                 spawn=village.spawn;
             }
         }
@@ -45,7 +60,22 @@ internal sealed class HouseWorld : IDisposable
             bool inside=house.Contains(x,z);
             for (int y=0;y<house.center.y;y++)
                 ops.Create(w.Idx(x,y,z),y==0 ? catalog.stone : catalog.dirt);
-            if (!inside) { ops.Create(w.Idx(x,house.center.y,z),catalog.dirt); continue; }
+            if (!inside)
+            {
+                bool porch=house.Porch(x,z,out int roof);
+                ops.Create(w.Idx(x,house.center.y,z),porch ? catalog.wood : catalog.dirt);
+                if (house.WindowLedge(x,z,out int crown))
+                {
+                    ops.Create(w.Idx(x,house.center.y+8,z),catalog.wood);
+                    for (int y=22;y<=crown;y++) ops.Create(w.Idx(x,house.center.y+y,z),catalog.wood);
+                }
+                if (roof>0)
+                {
+                    ops.Create(w.Idx(x,house.center.y+roof-1,z),catalog.wood);
+                    ops.Create(w.Idx(x,house.center.y+roof,z),catalog.stone);
+                }
+                continue;
+            }
             var p=house.Local(new Vector3Int(x,house.center.y,z));
             for (int y=0;y<HousePlan.Height;y++)
             {
@@ -55,25 +85,62 @@ internal sealed class HouseWorld : IDisposable
         }
     }
 
-    internal void InstallDoors(WorldController owner, VoxelWorld w, BodyManager manager)
+    internal void InstallFixtures(WorldController owner, VoxelWorld w, BodyManager manager)
     {
         if (!manager) return;
         void Install(BlockModel door,Vector3Int p,Vector3Int across)
         {
             if (!door || placed.Contains(p)) return;
-            if (!w.ContainsXZ(p.x-12,p.z-12) || !w.ContainsXZ(p.x+12,p.z+12)) return;
+            if (!w.ContainsXZ(p.x-18,p.z-18) || !w.ContainsXZ(p.x+18,p.z+18)) return;
             if (manager.InstallHouseDoor(owner,door,p,across)) placed.Add(p);
         }
-        foreach (var h in houses) Install(h.door,h.anchor,h.across);
-        if (village!=null)
-            foreach (var gate in village.gates) Install(Home.door,gate,Vector3Int.forward);
+        foreach (var h in houses)
+        {
+            Install(h.door,h.anchor,h.across);
+            foreach (var (anchor,inward,room) in h.curtains)
+            {
+                if (!w.ContainsXZ(anchor.x-6,anchor.z-6) || !w.ContainsXZ(anchor.x+6,anchor.z+6) ||
+                    placedCurtains.Contains(anchor)) continue;
+                var span=new Vector3Int(inward.z,0,-inward.x)*5;
+                if (village!=null && village.CrossesWall(anchor-span,anchor+span)) continue;
+                if (manager.InstallCurtain(owner,anchor,inward,room,h.seed,()=>placedCurtains.Remove(anchor)))
+                    placedCurtains.Add(anchor);
+            }
+        }
+        if (village==null) return;
+        foreach (var gate in village.gates) Install(catalog.Gate(Home.door),gate,Vector3Int.forward);
+        foreach (var gate in village.wickets)
+        {
+            var a=gate.anchor;
+            if (placed.Contains(a) || !w.ContainsXZ(a.x-19,a.z-19) || !w.ContainsXZ(a.x+19,a.z+19) ||
+                !w.ContainsXZ(gate.strike.x,gate.strike.z)) continue;
+            if (manager.InstallWicket(owner,wicket,gate,catalog.wood)) placed.Add(a);
+        }
+        for (int i=0;i<village.nets.Count;i++)
+        {
+            var (a,b)=village.nets[i];
+            if (!w.ContainsXZ(a.x,a.z) || !w.ContainsXZ(b.x,b.z) || placedNets.Contains(i)) continue;
+            int index=i;
+            if (manager.InstallNet(owner,a,b,()=>placedNets.Remove(index))) placedNets.Add(i);
+        }
+        // У длинного пролёта обе опоры могут лежать вне окна.
+        for (int i=0;i<village.cables.Count;i++)
+        {
+            if (placedCables.Contains(i)) continue;
+            var (a,b,sag)=village.cables[i];
+            if (Math.Max(a.x,b.x)<w.MinX || Math.Min(a.x,b.x)>=w.MaxX ||
+                Math.Max(a.z,b.z)<w.MinZ || Math.Min(a.z,b.z)>=w.MaxZ) continue;
+            if (manager.InstallCable(owner,a,b,sag,village.WireId)) placedCables.Add(i);
+        }
     }
 
-    internal HousePlan Interior(Vector3Int p)
+    internal int FinishAt(int x,int y,int z,byte id)
     {
-        foreach (var h in houses)
-            if (h.HasRoof && h.Contains(p.x,p.z) && p.y<h.center.y+HousePlan.Ceiling) return h;
-        return null;
+        if (village!=null) return village.FinishAt(x,y,z,id);
+        var h=houses[0];
+        if (!h.Contains(x,z)) return h.DetailFinish(x,y-h.center.y,z,id,catalog.wood,catalog.stone);
+        var p=h.Local(new Vector3Int(x,y,z));
+        return h.Coating(p.x,p.y,p.z,id);
     }
 
     public void Dispose() => catalog.Dispose();

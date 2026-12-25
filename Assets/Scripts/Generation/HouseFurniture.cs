@@ -6,8 +6,42 @@ using Role = BlockModel.HouseRole;
 // Первые варианты можно сохранить как обычные BlockModel и доработать в редакторе.
 public static class HouseFurniture
 {
+    internal const int WicketWidth=13, WicketHeight=13, GateWidth=9, GateHeight=13;
+
+    // Доски с просветами, две поперечины, раскос от нижней петли и засов.
+    // Дробные блоки помещаются в один ряд клеток физического полотна.
+    internal static BlockModel Wicket(MaterialLibrary library,int wood,int stone)
+    {
+        var model=ScriptableObject.CreateInstance<BlockModel>();
+        model.name="Калитка";
+        model.library=library;
+        model.furnitureKind=BlockModel.FurnitureKind.Door;
+        model.doorConfigured=true;
+        var door=model.door;
+        door.pivot=new Vector3(0,WicketHeight*.5f,.5f);
+        door.openAngle=90;
+        door.customLock=true;
+        door.lockPoint=new Vector3(WicketWidth-2.5f,7.5f,.5f);
+        const int n=3, width=WicketWidth*n, height=WicketHeight*n;
+        void Add(int x,int y,int z,int id) => model.blocks.Add(new BlockModel.Block {
+            min=new Vector3(x,y,z)/n, divisions=n, materialId=id });
+        for (int x=0;x<width;x++)
+        {
+            if (x%3!=2 || x==width-1)
+                for (int y=0;y<height;y++) Add(x,y,1,wood);
+            for (int y=4;y<=height-5;y++)
+            {
+                bool rail=y<=5 || y>=height-6;
+                if (rail || Math.Abs(y-5-x*(height-11)/(width-1))<=1) Add(x,y,0,wood);
+                if (x<5 && rail || x>=width-8 && y==22) Add(x,y,2,stone);
+            }
+        }
+        return model;
+    }
+
     internal static Vector3Int Limit(Role role) => role switch
     {
+        Role.Bed => new Vector3Int(13,12,8),
         Role.Door => new Vector3Int(9,14,1),
         Role.Stove or Role.Fridge => new Vector3Int(5,12,8),
         Role.TV => new Vector3Int(5,5,3),
@@ -53,6 +87,8 @@ public static class HouseFurniture
                 model.doorConfigured = true;
                 model.door.pivot = new Vector3(0,7,.5f);
                 model.door.openAngle = 95;
+                model.door.customLock = true;
+                model.door.lockPoint = new Vector3(7.5f,6.5f,.5f);
                 for (int y=0;y<14;y++)
                 for (int x=0;x<9;x++)
                     Box(x,y,0,1,1,1, x==7 && y==6 || (x==0 && (y==2 || y==11)) ? stone :
@@ -61,14 +97,14 @@ public static class HouseFurniture
             case Role.Table:
             case Role.Stool:
                 int w = role==Role.Stool ? 3 : 7+v, d = role==Role.Stool ? 3 : 5;
-                int h = role==Role.Stool ? 2 : 3;
+                int h = role==Role.Stool ? 2 : 4;
                 for (int i=0;i<4;i++) Box((i%2)*(w-1),0,(i/2)*(d-1),1,h,1,wood);
                 Box(0,h,0,w,1,d,v==0 ? wood : dirt);
                 break;
             case Role.Bed:
             case Role.Sofa:
                 bool bed = role==Role.Bed;
-                int width = bed ? 10 : 9+v, depth = bed ? 7+v : 4+v;
+                int width = bed ? 13 : 9+v, depth = bed ? 6+v : 4+v;
                 Box(0,0,0,width,2,depth,wood);
                 Box(0,2,0,width,1,depth,dirt);
                 Box(0,3,0,1,bed ? 3 : 1,depth,wood);
@@ -115,7 +151,8 @@ internal sealed class HouseCatalog : IDisposable
 {
     readonly Dictionary<Role,List<BlockModel>> choices = new();
     readonly List<BlockModel> generated = new();
-    internal readonly byte wood, stone, dirt;
+    readonly Dictionary<BlockModel,BlockModel> gateModels = new();
+    internal readonly byte wood, stone, dirt, glass;
 
     internal HouseCatalog(MaterialLibrary library, BlockModel[] models)
     {
@@ -125,7 +162,7 @@ internal sealed class HouseCatalog : IDisposable
             if (id<=0 || id>=255) throw new ArgumentException("Для деревни нужен материал " + name);
             return (byte)id;
         }
-        wood=Solid("Wood"); stone=Solid("Stone"); dirt=Solid("Dirt");
+        wood=Solid("Wood"); stone=Solid("Stone"); dirt=Solid("Dirt"); glass=Solid("Glass");
         foreach (Role role in Enum.GetValues(typeof(Role)))
             if (role!=Role.None) choices.Add(role,new List<BlockModel>());
         if (models!=null)
@@ -148,7 +185,59 @@ internal sealed class HouseCatalog : IDisposable
                 list.Add(m);
             }
             list.Sort((a,b)=>a.houseVariant.CompareTo(b.houseVariant));
+            for (int i=0;i<list.Count;i++)
+            {
+                var source=list[i];
+                var enlarged=ScaleModel(source);
+                generated.Add(enlarged);
+                list[i]=enlarged;
+                if (pair.Key==Role.Door)
+                {
+                    var gate=ScaleModel(source,HouseFurniture.GateWidth,HouseFurniture.GateHeight);
+                    generated.Add(gate);
+                    gateModels.Add(enlarged,gate);
+                }
+            }
         }
+    }
+
+    internal BlockModel Gate(BlockModel door) => gateModels[door];
+
+    // Модели редактора остаются в исходном размере. Масштабируем границы
+    // кубов один раз на каталог, чтобы соседние детали не расходились на швах.
+    static BlockModel ScaleModel(BlockModel source,int width=HouseLayout.DoorWidth,int height=HouseLayout.DoorHeight)
+    {
+        var result=UnityEngine.Object.Instantiate(source);
+        result.blocks.Clear();
+        bool door=source.houseRole==Role.Door;
+        Vector3Int origin=Vector3Int.RoundToInt(source.blocks[0].min);
+        foreach (var b in source.blocks) origin=Vector3Int.Min(origin,Vector3Int.RoundToInt(b.min));
+        var original=HouseFurniture.Limit(Role.Door);
+        Vector3Int Corner(Vector3Int p) => door
+            ? new Vector3Int((p.x*width+original.x/2)/original.x,
+                (p.y*height+original.y/2)/original.y,p.z)
+            : new Vector3Int(HouseLayout.Size(p.x),HouseLayout.Size(p.y),HouseLayout.Size(p.z));
+        foreach (var block in source.blocks)
+        {
+            var p=Vector3Int.RoundToInt(block.min)-origin;
+            var a=Corner(p);
+            var b=Corner(p+Vector3Int.one);
+            var copy=block;
+            for (int z=a.z;z<b.z;z++)
+            for (int y=a.y;y<b.y;y++)
+            for (int x=a.x;x<b.x;x++)
+            {
+                copy.min=new Vector3(x,y,z);
+                result.blocks.Add(copy);
+            }
+        }
+        if (door)
+        {
+            var scale=new Vector3((float)width/original.x,(float)height/original.y,1);
+            result.door.pivot=Vector3.Scale(source.door.pivot,scale);
+            result.door.lockPoint=Vector3.Scale(source.door.lockPoint,scale);
+        }
+        return result;
     }
 
     static bool Valid(BlockModel model, MaterialLibrary library)
@@ -173,8 +262,15 @@ internal sealed class HouseCatalog : IDisposable
         if (model.houseRole==Role.Heater && (span.x<4 || span.z<4)) return false;
         if (!door) return true;
         var d=model.door;
-        return min==Vector3Int.zero && occupied.Count==size.x*size.y && d!=null &&
+        return min==Vector3Int.zero && occupied.Count==size.x*size.y && d!=null && d.Valid &&
             d.axis==BlockModel.Direction.PositiveY && d.pivot.x==0 && d.pivot.z==.5f && Mathf.Abs(d.openAngle)>=85;
+    }
+
+    internal BlockModel CreateWicket(MaterialLibrary library)
+    {
+        var model=HouseFurniture.Wicket(library,wood,stone);
+        generated.Add(model);
+        return model;
     }
 
     internal BlockModel Pick(Role role, int seed, int slot)

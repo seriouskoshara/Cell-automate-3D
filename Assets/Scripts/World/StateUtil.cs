@@ -1,6 +1,21 @@
-public enum StateKind : byte { None = 0, Timer = 1, Charge = 2, Direction = 3 }
+using UnityEngine;
 
-public enum StateMerge : byte { WeightedAvg = 0, Max = 1, Min = 2, Own = 3, Other = 4 }
+public enum StateKind : byte
+{
+    [InspectorName("Нет")] None = 0,
+    [InspectorName("Таймер")] Timer = 1,
+    [InspectorName("Заряд")] Charge = 2,
+    [InspectorName("Направление")] Direction = 3
+}
+
+public enum StateMerge : byte
+{
+    [InspectorName("Среднее по массе")] WeightedAvg = 0,
+    [InspectorName("Максимум")] Max = 1,
+    [InspectorName("Минимум")] Min = 2,
+    [InspectorName("Своё")] Own = 3,
+    [InspectorName("Чужое")] Other = 4
+}
 
 public static class StateUtil
 {

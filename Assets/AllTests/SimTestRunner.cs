@@ -12,11 +12,9 @@ using UnityEngine.InputSystem;
 // Работает в отдельных мирах, живую сцену не меняет.
 public class SimTestRunner : MonoBehaviour
 {
-    [Header("Библиотека (та же, что в WorldController)")]
     public MaterialLibrary library;
     public float stepsPerSecond = 30f;
 
-    [Header("ID материалов (порядок стандартной библиотеки)")]
     public byte idStone = 1;
     public byte idSand = 3;
     public byte idWetSand = 4;
@@ -27,7 +25,6 @@ public class SimTestRunner : MonoBehaviour
     public byte idSmoke = 11;
     public byte idSteam = 12;
 
-    [Header("Параметры")]
     public int testSeed = 777;
     public int ticksT01 = 300;
     public int ticksT05 = 300;
@@ -61,7 +58,7 @@ public class SimTestRunner : MonoBehaviour
 
     void OnGUI()
     {
-        if (WorldController.MapOpen) return;
+        if (WorldController.MapOpen || WorldController.HudHidden) return;
         if (GUI.Button(new Rect(Screen.width - 190, Screen.height - 45, 180, 35), "Run tests (F5)")) RunAll();
     }
 

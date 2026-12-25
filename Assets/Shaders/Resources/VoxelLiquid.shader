@@ -5,6 +5,7 @@ Shader "CellAutomate/VoxelLiquid"
         [HideInInspector] _Corners("Corner heights", Vector) = (1,1,1,1)
         [Normal] _BumpMap("Normal", 2D) = "bump" {}
         _Transmission("Transmission", Range(0,1)) = 0
+        [HideInInspector] _ThinPane("Thin glass", Float) = 0
         _Bevel("Bevel", Range(0,.2)) = 0
         _WriteDepth("Depth", Float) = 1
         _CustomMap("Use custom texture", Float) = 0
@@ -15,7 +16,7 @@ Shader "CellAutomate/VoxelLiquid"
         [HideInInspector] _Fabric("Voxel state and variation", Vector) = (0,0,0,0)
         _Pattern("Pattern, strength, scale, glow", Vector) = (0,0,1,0)
         _LiquidOptics("Transmission, smoothness, ripples, metallic", Vector) = (0,0,0,0)
-        [HideInInspector] _Wear("Fracture, char and joined faces", Vector) = (0,0,0,0)
+        [HideInInspector] _Wear("Fracture, char, joined faces and finish", Vector) = (0,0,0,0)
         [HideInInspector] _JoinRadius("Rounded block radius", Float) = 0
         _LiquidTint("Liquid RGB and glow", Vector) = (1,1,1,0)
         [HideInInspector] _BaseMap("Base Map", 2D) = "white" {}
@@ -29,6 +30,7 @@ Shader "CellAutomate/VoxelLiquid"
         Tags { "RenderType" = "Opaque" "RenderPipeline" = "UniversalPipeline" }
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+        #include "../PlayerView.hlsl"
         UNITY_INSTANCING_BUFFER_START(Liquid)
             UNITY_DEFINE_INSTANCED_PROP(float4, _LiquidTint)
             UNITY_DEFINE_INSTANCED_PROP(float4, _LiquidOptics)
@@ -86,7 +88,7 @@ Shader "CellAutomate/VoxelLiquid"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
-            float _Transmission, _Bevel;
+            float _Transmission, _Bevel, _ThinPane;
             float _CustomMap;
             float4 _Fabric, _SurfaceCondition_TexelSize;
             TEXTURE2D(_SurfaceCondition);
@@ -119,6 +121,54 @@ Shader "CellAutomate/VoxelLiquid"
             }
             float4 _Pattern;
             float _CellVariant;
+            float4 _VillagePalette[64];
+
+            // Four 6-bit side indices in world order +Z, +X, -Z, -X.
+            // Horizontal cuts expose the substrate. Trim and roof use one tint.
+            float3 FinishColor(float code, float3 n, float3 world, float3 baseColor)
+            {
+                if (code == 0) return baseColor;
+                uint index;
+                if (code < 0) index = (uint)(-code);
+                else
+                {
+                    if (abs(n.y) > max(abs(n.x),abs(n.z))) return baseColor;
+                    uint face = abs(n.z) >= abs(n.x) ? (n.z > 0 ? 0u : 2u) : (n.x > 0 ? 1u : 3u);
+                    index = ((uint)code >> (face*6u)) & 63u;
+                    if (index == 0u) return baseColor;
+                }
+                float4 paint = _VillagePalette[index];
+                float3 color = paint.rgb * (.91 + _CellVariant*.024);
+                // Масштаб шва привязан к сетке. Ряды продолжаются через стыки чанков.
+                if (paint.w > 1 && abs(n.y) < .5 && _VoxelQuality.z < .5)
+                {
+                    float unit = length(TransformObjectToWorldDir(float3(1,0,0),false));
+                    float2 p = float2(abs(n.z) > abs(n.x) ? world.x : world.z,world.y) / unit;
+                    float pixel = max(fwidth(p.x),fwidth(p.y));
+                    float detail = 1 - smoothstep(.10,.35,pixel);
+                    if (paint.w == 4)
+                    {
+                        // Тычки соседних рядов смещены на полкирпича.
+                        float row = floor(p.y*2);
+                        float2 edge = abs(frac(float2(p.x*.5+row*.5,p.y*2))-.5);
+                        float seam = min((.5-edge.x)*2,(.5-edge.y)*.5);
+                        float mortar = 1-smoothstep(.012,.036+pixel*.35,seam);
+                        color = lerp(color,float3(.79,.70,.57),mortar*detail*.72);
+                    }
+                    else
+                    {
+                        bool timber = paint.w == 3;
+                        float t = frac(p.y*(timber ? .5 : 1));
+                        float joint = 1-smoothstep(.01,.055+pixel*.4,min(t,1-t));
+                        float curve = timber ? .035-.18*(2*t-1)*(2*t-1) : 0;
+                        color *= 1 + detail*(curve-.21*joint);
+                    }
+                }
+                #ifndef UNITY_COLORSPACE_GAMMA
+                    color = SRGBToLinear(color);
+                #endif
+                return color;
+            }
 
             void InitializeVoxelSurface(float2 uv, float3 world, float3 normalWS, out SurfaceData surface)
             {
@@ -130,7 +180,8 @@ Shader "CellAutomate/VoxelLiquid"
                     tint.rgb = SRGBToLinear(tint.rgb);
                 #endif
                 #else
-                float4 tint = float4(_BaseColor.rgb, _Pattern.w);
+                float4 condition = UNITY_ACCESS_INSTANCED_PROP(Liquid, _Wear);
+                float4 tint = float4(FinishColor(condition.w, normalWS, world, _BaseColor.rgb), _Pattern.w);
                 #endif
                 surface = (SurfaceData)0;
                 surface.albedo = tint.rgb;
@@ -148,8 +199,13 @@ Shader "CellAutomate/VoxelLiquid"
                 if (_CustomMap > .5)
                     surface.albedo *= SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv / _Pattern.z).rgb;
                 else
-                    if (_VoxelQuality.z < .5) ApplyCellPattern(uv, world, _Pattern.xyz, _CellVariant, surface);
-                float2 wear = UNITY_ACCESS_INSTANCED_PROP(Liquid, _Wear).xy;
+                    if (_VoxelQuality.z < .5)
+                    {
+                        float3 pattern = _Pattern.xyz;
+                        if (condition.w != 0) pattern.y *= .32;
+                        ApplyCellPattern(uv, world, pattern, _CellVariant, surface);
+                    }
+                float2 wear = condition.xy;
                 if (_Fabric.x > 0)
                 {
                     surface.albedo *= 1 + (CellGrain(voxel) - .5) * _Fabric.y;
@@ -210,6 +266,7 @@ Shader "CellAutomate/VoxelLiquid"
             {
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                PlayerViewClip(input.positionWS.y);
                 float3 p = TransformWorldToObject(input.positionWS);
                 float3 view = GetWorldSpaceNormalizeViewDir(input.positionWS);
                 #if defined(_CELL_GAS)
@@ -279,6 +336,8 @@ Shader "CellAutomate/VoxelLiquid"
                         if (_VoxelQuality.w > .5) offset = uv;
                         else if (EyeDepth(offset) <= front) offset = uv;
                         float fresnel = pow(1-saturate(dot(view,n)),5);
+                        // Air behind a window adds no optical depth to the pane.
+                        if (_ThinPane > .5) { offset = uv; depth = 0; }
                         float passThrough = transmission*(1-fresnel)*exp(-depth*.65);
                         lit.rgb = lerp(lit.rgb,SampleSceneColor(offset),passThrough);
                     #endif
@@ -303,15 +362,22 @@ Shader "CellAutomate/VoxelLiquid"
             #pragma target 3.5
             #pragma multi_compile_instancing
             #pragma vertex CellVertex
-            #pragma fragment ShadowPassFragment
+            #pragma fragment CellShadow
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             #include "Packages/com.unity.render-pipelines.universal/Shaders/ShadowCasterPass.hlsl"
 
-            Varyings CellVertex(Attributes v)
+            Varyings CellVertex(Attributes v, out float height : TEXCOORD1)
             {
                 UNITY_SETUP_INSTANCE_ID(v);
                 ShapeCell(v.positionOS, v.normalOS);
+                height = TransformObjectToWorld(v.positionOS.xyz).y;
                 return ShadowPassVertex(v);
+            }
+
+            half4 CellShadow(Varyings input, float height : TEXCOORD1) : SV_Target
+            {
+                PlayerViewClip(height);
+                return ShadowPassFragment(input);
             }
             ENDHLSL
         }
@@ -324,9 +390,15 @@ Shader "CellAutomate/VoxelLiquid"
             #pragma target 3.5
             #pragma multi_compile_instancing
             #pragma vertex CellVertex
-            #pragma fragment DepthOnlyFragment
+            #pragma fragment CellDepth
 
             #include "Packages/com.unity.render-pipelines.universal/Shaders/DepthOnlyPass.hlsl"
+
+            half CellDepth(Varyings input) : SV_Target
+            {
+                PlayerViewDepth(input.positionCS);
+                return DepthOnlyFragment(input);
+            }
 
             Varyings CellVertex(Attributes v)
             {
@@ -346,9 +418,15 @@ Shader "CellAutomate/VoxelLiquid"
             #pragma target 3.5
             #pragma multi_compile_instancing
             #pragma vertex CellVertex
-            #pragma fragment DepthNormalsFragment
+            #pragma fragment CellNormals
             #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitDepthNormalsPass.hlsl"
+
+            void CellNormals(Varyings input, out half4 normal : SV_Target0)
+            {
+                PlayerViewDepth(input.positionCS);
+                DepthNormalsFragment(input,normal);
+            }
 
             Varyings CellVertex(Attributes v)
             {

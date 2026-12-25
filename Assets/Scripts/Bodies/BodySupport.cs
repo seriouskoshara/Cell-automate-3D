@@ -8,7 +8,6 @@ using UnityEngine;
 // Локальные индексы очереди должны быть разобраны до переиспользования слотов.
 public partial class BodyManager
 {
-    [Header("Опоры")]
     public bool supportEnabled = true;
     [Tooltip("Имена материалов-якорей (кроме слоя y = 0 и неразрушаемых)")]
     public string[] anchorMaterials = new string[0];

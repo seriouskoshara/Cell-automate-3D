@@ -33,6 +33,8 @@ public struct GunRound
     public BarrelBlock trail;
     public float speed, gravity, size, power, radius, damage, range, spread;
     public bool glow, sine, guided;
+    public float ImpactDamage => 30 * damage;
+    public float BlastDamage => payload == GunCard.Blast ? 40 * damage : 0;
 }
 
 public sealed class Shotgun
@@ -71,10 +73,10 @@ public sealed class Shotgun
         if (Next >= capacity) Reload();
     }
 
-    public void Tick(float dt)
+    public void Tick(float dt, float reloadRate = 1)
     {
         cooldown = Math.Max(0, cooldown - dt);
-        Remaining = Math.Max(0, Remaining - dt);
+        Remaining = Math.Max(0, Remaining - dt * reloadRate);
     }
 
     public void Reload()

@@ -7,6 +7,8 @@ using Room = HousePlan.Room;
 
 public static class HouseTests
 {
+    static readonly Room[] Destinations={Room.Store,Room.Bedroom,Room.Kitchen,Room.Living};
+
     static void Check(bool ok,string message)
     {
         if (!ok) throw new InvalidOperationException(message);
@@ -24,6 +26,69 @@ public static class HouseTests
         throw new InvalidOperationException("Входная дверь не установлена");
     }
 
+    public static void StartWalk(WorldController owner)
+    {
+        owner.Player.pos=((Vector3)owner.TestHouse.entry+new Vector3(.5f,0,.5f))*owner.voxelSize;
+    }
+
+    public static bool PushThrough(WorldController owner)
+    {
+        owner.JoinSimulation();
+        var home=owner.TestHouse;
+        var player=owner.Player;
+        float vs=owner.voxelSize;
+        player.Step(Time.deltaTime,90*home.turns,vs,0,1,false);
+        Check(Mathf.Abs(player.pos.y/vs-home.entry.y)<.5f,"Створка вытолкнула персонажа вверх");
+        return home.Local(Vector3Int.FloorToInt(player.pos/vs)).z>=-home.Z+18;
+    }
+
+    public static void StandInDoorway(WorldController owner,HingeJoint door)
+    {
+        var home=owner.TestHouse;
+        var center=home.World(home.Local(home.entry).x,1,-home.Z);
+        owner.Player.pos=((Vector3)center+new Vector3(.5f,0,.5f))*owner.voxelSize;
+        PushBack(door);
+    }
+
+    public static void PushBack(HingeJoint door)
+    {
+        var rb=door.GetComponent<Rigidbody>();
+        var tangent=Vector3.Cross(Vector3.up,rb.worldCenterOfMass-door.connectedAnchor).normalized;
+        rb.AddForce(tangent*rb.mass,ForceMode.Impulse);
+    }
+
+    public static void CheckStop(WorldController owner,HingeJoint door)
+    {
+        Check(Mathf.Abs(owner.Player.pos.y/owner.voxelSize-owner.TestHouse.entry.y)<.5f,"Выталкивание вверх при обратном ходе");
+        float angle=Mathf.Abs(door.angle);
+        Check(angle>65 && angle<94,$"Створка не упёрлась в персонажа, угол {angle}°");
+        Debug.Log($"PASS Обратный ход остановлен персонажем в проёме при {angle:F1}°");
+    }
+
+    static void CheckView(WorldController owner)
+    {
+        var h=owner.TestHouse;
+        var plan=h.layout;
+        var vr=owner.Voxels;
+        // Из коридора в кухню. Конец луча находится за обоими слоями стены.
+        Vector3 Point(int u,int y,int v) => (Vector3)h.World(plan.X(u),y,plan.Z(v))+Vector3.one*.5f;
+        int Trace(int v,int y) => vr.BlockedLevel(Point(plan.passage.xMax-3,y,v),Point(plan.kitchen.x+1,y,v));
+        Check(Trace(plan.sideDoor,10)<0,"Обзор через проём закрыт");
+        Check(Trace(plan.sideDoor,21)==h.center.y+21,"Не найдена перемычка");
+        Check(Trace(plan.sideDoor-9,11)==h.center.y+11,"Не найдена перегородка");
+        var window=plan.kitchen.x+plan.kitchen.width/2;
+        Check(vr.BlockedLevel(Point(window+2,13,1),Point(window+2,13,-plan.shell-2))<0,
+            "Стекло перекрыло обзор");
+        Check(vr.BlockedLevel(Point(window,13,1),Point(window,13,-plan.shell-2))==h.center.y+13,
+            "Пропущен переплёт");
+        int Limit(int v,int y) => vr.TraceView(Point(plan.passage.xMax-3,y,v)*owner.voxelSize,
+            Point(plan.kitchen.x+1,y,v)*owner.voxelSize);
+        Check(Limit(plan.sideDoor,10)==owner.Grid.sy,"Свободный проём включил срез");
+        Check(Limit(plan.sideDoor,21)==((h.center.y+21)&~VoxelWorld.ChunkMask),"Срез по перемычке");
+        Check(Limit(plan.sideDoor-9,11)==((h.center.y+11)&~VoxelWorld.ChunkMask),"Срез в чанке персонажа");
+        Debug.Log("PASS Обзор камеры через проход и стекло, срез по границе чанка стены и перемычки");
+    }
+
     public static void Walk(WorldController owner,bool open)
     {
         owner.JoinSimulation();
@@ -33,11 +98,13 @@ public static class HouseTests
         var home=owner.TestHouse;
         var start=home.entry;
         int x=home.Local(start).x;
-        player.pos=((Vector3)start+new Vector3(.5f,0,.5f))*vs;
+        StartWalk(owner);
         void Go(int targetX,int targetZ)
         {
             var target=(Vector3)home.World(targetX,1,targetZ)+new Vector3(.5f,0,.5f);
-            for (int i=0;i<400;i++)
+            // Переход через увеличенный дом и крыльцо может быть длиннее 80 клеток.
+            int steps=Mathf.CeilToInt((target-player.pos/vs).magnitude*vs/(player.walkSpeed*.01f))+120;
+            for (int i=0;i<steps;i++)
             {
                 var d=target-player.pos/vs;
                 d.y=0;
@@ -48,27 +115,175 @@ public static class HouseTests
         }
         if (!open)
         {
+            CheckView(owner);
+            Check(!BodyManager.Instance.TryUseNearestLock(),"Замок доступен издалека");
+            Check(!BodyManager.Instance.TryOpenNearestDoor(),"Дверь доступна издалека");
             for (int i=0;i<90;i++) player.Step(.01f,90*home.turns,vs,0,1,false);
             var held=home.Local(Vector3Int.FloorToInt(player.pos/vs));
-            Check(held.z< -HousePlan.Z && held.z> -HousePlan.Z-6,"Закрытая створка пропускает игрока");
+            Check(held.z< -home.Z && held.z> -home.Z-6,"Закрытая створка пропускает игрока");
+            Check(!BodyManager.Instance.TryOpenNearestDoor(),"Кнопка обошла засов");
+            Check(BodyManager.Instance.TryUseNearestLock(),"Не удалось отпереть замок рядом");
+            if (owner.settlement == SettlementMode.House)
+                Check(BodyManager.Instance.TryOpenNearestDoor(),"Кнопка не открыла отпертое полотно рядом");
+            Debug.Log("PASS Засов удержал дверь, замок доступен только вблизи");
             player.Respawn(vs);
             return;
         }
-        Go(x,-13); Go(-x,-13); Go(-x,13); Go(x,13); Go(x,-13);
-        Go(x,owner.settlement==SettlementMode.House ? -36 : home.Local(owner.TestVillage.StreetPoint(home)).z);
+        foreach (var room in Destinations)
+        {
+            var p=home.layout.Target(room);
+            Go(x,p.y);
+            Go(p.x,p.y);
+            Go(x,p.y);
+        }
+        if (owner.settlement==SettlementMode.House) Go(x,home.Local(start).z);
+        else foreach (var point in owner.TestVillage.PathToStreet(home))
+        {
+            var target=home.Local(point);
+            Go(target.x,target.z);
+            // Для движения створки нужны настоящие шаги PhysX в VillageRoute.
+            if (point==owner.TestVillage.HomeWicket+Vector3Int.forward*6) break;
+        }
         Debug.Log("PASS Персонаж 6 × 12 прошёл через открытую дверь, комнаты и обратно");
     }
 #endif
+
+    internal static void CheckArea(HousePlan h)
+    {
+        const float cell=.90f/6;
+        float outside=(2*h.halfX+1)*(2*h.halfZ+1)*cell*cell;
+        Check(outside>=158 && Mathf.Abs(h.Area-outside)<.01f,"Площадь дома по внешним стенам");
+        var plan=h.layout;
+        Check(plan.insideArea>=158,"Площадь дома внутри стен меньше 158 м²");
+        if (!h.HasRoof) return;
+        int[] area=new int[(int)Room.Attic],free=new int[area.Length];
+        for (int z=1-h.Z;z<h.Z;z++)
+        for (int x=1-h.X;x<h.X;x++)
+        {
+            Check(h.At(x,0,z)!=0,"Нет пола комнаты");
+            if (plan.At(x,z) is not Room room)
+            {
+                Check(h.At(x,22,z)!=0,"Лишняя перегородка на плане");
+                continue;
+            }
+            area[(int)room]++;
+            int y=1;
+            while (y<=12 && h.At(x,y,z)==0) y++;
+            if (y>12) free[(int)room]++;
+        }
+        float total=0;
+        for (Room r=Room.Hall;r<Room.Attic;r++)
+        {
+            float meters=area[(int)r]*cell*cell;
+            Check(Mathf.Abs(meters-plan.Area(r))<.01f,"Несовпадение площади " + r);
+            total+=meters;
+            if (r==Room.Bedroom) Check(meters>=14 && meters<16,"Площадь спальни");
+            if (r==Room.Kitchen || r==Room.Living)
+                Check(free[(int)r]*cell*cell>=27,"Мало свободного пола " + r);
+            if (r!=Room.Living) Check(meters<plan.Area(Room.Living),"Гостиная должна быть самой просторной");
+        }
+        Check(total>=158 && Mathf.Abs(total-plan.insideArea)<.01f,"Площадь внутри дома");
+        Check(plan.living.width>2*plan.living.height,"Пропорции гостиной");
+        Check(plan.passage.height>plan.passage.width && free[(int)Room.Corridor]==area[(int)Room.Corridor],"Коридор");
+
+        // При центре в середине клетки диаметр 6 затрагивает 7 ячеек.
+        void Walk(int x,int z)
+        {
+            for (int j=-3;j<=3;j++)
+            for (int i=-3;i<=3;i++)
+            for (int y=1;y<=12;y++)
+                if (h.At(x+i,y,z+j)!=0)
+                    throw new InvalidOperationException($"Дом {h.seed}, проход перекрыт в {x+i},{y},{z+j}");
+        }
+        int doorX=h.Local(h.entry).x;
+        for (int z=3-h.Z;z<=plan.Target(Room.Living).y;z++) Walk(doorX,z);
+        if (plan.diningDoor is int dining)
+            for (int v=plan.sideDoor;v<=plan.living.y+3;v++) Walk(plan.X(dining),plan.Z(v));
+        foreach (var room in Destinations)
+        {
+            var p=plan.Target(room);
+            Check(plan.At(p.x,p.y)==room,"Неверная цель " + room);
+            for (int x=Math.Min(doorX,p.x);x<=Math.Max(doorX,p.x);x++) Walk(x,p.y);
+        }
+    }
+
+    static void CheckWalls(HouseCatalog catalog,HousePlan h,bool masonry)
+    {
+        var plan=h.layout;
+        var core=masonry ? catalog.stone : catalog.wood;
+        int axis=plan.X(plan.axis);
+        Check(plan.shell==(masonry ? 3 : 2) && plan.kitchen.x-plan.passage.xMax==2 &&
+            plan.living.y-plan.kitchen.yMax==2,"Толщина стен");
+        Check(h.door.blocks.Count==13*18 && h.anchor+h.across==h.World(axis-6,1,-h.Z),"Размер или ось двери");
+        Check(catalog.Gate(h.door).blocks.Count==9*13,"Размер ворот");
+        for (int layer=0;layer<plan.shell;layer++)
+        {
+            int z=-h.Z+layer;
+            for (int y=1;y<HousePlan.Ceiling;y++)
+            {
+                Check(h.At(plan.X(1),y,z)==core,"Разрыв наружной стены");
+                Check((h.At(axis,y,z)==0)==(y<=18),"Проём входа");
+            }
+            if (layer>0)
+                Check(h.At(plan.X(plan.kitchen.x+plan.kitchen.width/2+2),13,z)==0,"Окно закрыто изнутри");
+        }
+        for (int d=0;d<2;d++)
+        for (int y=1;y<HousePlan.Ceiling;y++)
+        {
+            int x=plan.X(plan.passage.xMax+d);
+            Check(h.At(x,y,plan.Z(4))==catalog.wood,"Разрыв перегородки кухни");
+            Check((h.At(x,y,plan.Z(plan.sideDoor))==0)==(y<=18),"Проём кухни");
+            Check(h.At(plan.X(2),y,plan.Z(plan.kitchen.yMax+d))==core,"Разрыв поперечной стены");
+        }
+    }
+
+    static void CheckFinish(HouseCatalog catalog,HousePlan h)
+    {
+        var layout=h.layout;
+        int window=layout.X(layout.kitchen.x+layout.kitchen.width/2);
+        Check(h.At(window,12,-h.Z)==catalog.wood && h.At(window+2,15,-h.Z)==catalog.wood,
+            "Переплёт окна");
+        Check(h.At(window+2,12,-h.Z)==catalog.glass &&
+            h.Coating(window+2,12,-h.Z,catalog.glass)==0,"Стекло перекрашено или отсутствует");
+        Check(h.curtains.Exists(c=>c.anchor==h.World(window,20,-h.Z+layout.shell-1) &&
+            c.room==Room.Kitchen && c.inward==HousePlan.Rotate(Vector3Int.forward,h.turns)),
+            "Штора не смотрит в кухню");
+        int x=layout.X(layout.kitchen.x+3);
+        byte id=h.At(x,13,-h.Z);
+        int faces=h.Coating(x,13,-h.Z,id);
+        int outward=(faces>>(6*((h.turns+2)&3)))&63;
+        int innerZ=-h.Z+layout.shell-1;
+        int inward=(h.Coating(x,13,innerZ,h.At(x,13,innerZ))>>(6*h.turns))&63;
+        Check(faces>0 && outward!=0 && outward!=inward && inward==(int)Finish.Mint,"Отделка двух сторон стены");
+        Check(h.Coating(x,13,-h.Z,catalog.dirt)==0,"Покраска замены стены");
+        var p=h.World(layout.X(layout.axis),0,-h.Z-6);
+        Check(h.Porch(p.x,p.z,out int roof) && roof>=16,"Козырёк над входом");
+        var ledge=h.World(window,8,-h.Z-1);
+        Check(h.WindowLedge(ledge.x,ledge.z,out int top) && top==23 &&
+            h.DetailFinish(ledge.x,8,ledge.z,catalog.wood,catalog.wood,catalog.stone)<0 &&
+            h.DetailFinish(ledge.x,9,ledge.z,catalog.wood,catalog.wood,catalog.stone)==0,"Отлив и навершие");
+    }
 
     internal static void Run(StringBuilder report, MaterialLibrary library)
     {
         using var catalog = new HouseCatalog(library,null);
         var center = new Vector3Int(64,4,64);
         var variants = new HashSet<int>();
+        var sizes = new HashSet<Vector2Int>();
         for (int seed=0;seed<12;seed++)
         {
             var a=new HousePlan(catalog,seed,center,0);
             var b=new HousePlan(catalog,seed,center,seed%4);
+            CheckArea(a);
+            CheckFinish(catalog,b);
+            CheckWalls(catalog,b,false);
+            var abandoned=new HousePlan(catalog,seed,center,0,HousePlan.Condition.Abandoned,true);
+            CheckWalls(catalog,abandoned,true);
+            int window=abandoned.layout.X(abandoned.layout.kitchen.x+abandoned.layout.kitchen.width/2);
+            Check(abandoned.curtains.Count==0 && abandoned.At(window+2,11,-abandoned.Z)==0 &&
+                abandoned.At(window,11,-abandoned.Z)==catalog.wood,"Разбитое окно каменного дома");
+            sizes.Add(new Vector2Int(a.X,a.Z));
+            Check(a.X==b.X && a.Z==b.Z,"Поворот изменил габариты дома");
             Check(a.items.Count==b.items.Count,"Поворот изменил состав");
             for (int i=0;i<a.items.Count;i++)
             {
@@ -82,25 +297,22 @@ public static class HouseTests
                 foreach (var role in roles)
                     Check(a.items.Exists(i=>i.room==room && i.role==role),"Отсутствует " + role);
             }
-            Need(Room.Hall,Role.Door,Role.Chest);
+            Need(Room.Hall,Role.Door,Role.Cupboard);
+            Need(Room.Store,Role.Chest);
             Need(Room.Kitchen,Role.Stove,Role.Fridge,Role.Table,Role.Cupboard,Role.Heater);
             Need(Room.Living,Role.Sofa,Role.Table,Role.TV,Role.Stand);
-            Need(Room.Bedroom,Role.Bed,Role.Cupboard,Role.Stand);
+            Need(Room.Bedroom,Role.Bed,Role.Stand);
             Need(Room.Attic,Role.Crate);
-            // Проверяем объём диаметром 6 при центре в середине клетки (7 ячеек).
-            void Walk(int x,int z)
-            {
-                for (int j=-3;j<=3;j++)
-                for (int i=-3;i<=3;i++)
-                for (int y=1;y<=12;y++)
-                    Check(a.At(x+i,y,z+j)==0,$"Проход перекрыт в {x+i},{y},{z+j}");
-            }
-            int doorX=a.Local(a.entry).x;
-            for (int z=-22;z<=13;z++) Walk(doorX,z);
-            for (int x=-15;x<=15;x++) { Walk(x,-13); Walk(x,13); }
+            var profile=(HousePlan.Household)(seed%5);
+            var family=new HousePlan(catalog,seed,center,seed%4,household:profile);
+            CheckArea(family);
+            int beds=profile==HousePlan.Household.Couple ? 2 : 1;
+            Check(family.items.FindAll(i=>i.role==Role.Bed).Count==beds,"Количество кроватей");
+            if (profile==HousePlan.Household.Workshop)
+                Check(family.items.Exists(i=>i.room==Room.Store && i.role==Role.Table),"Нет верстака в мастерской");
             var column=new WorldColumn(4);
-            for (int cz=5;cz>=2;cz--)
-            for (int cx=5;cx>=2;cx--)
+            for (int cz=(center.z+b.halfZ)>>4;cz>=(center.z-b.halfZ)>>4;cz--)
+            for (int cx=(center.x+b.halfX)>>4;cx>=(center.x-b.halfX)>>4;cx--)
             {
                 column.Reset(cx,cz);
                 b.Write(column);
@@ -116,7 +328,9 @@ public static class HouseTests
                 }
             }
         }
+        report.AppendLine("PASS Фасад, внутренняя отделка, козырёк, переплёты, стёкла и крепления штор");
+        Check(sizes.Count>1,"Повторяется один размер дома");
         Check(variants.Count>1,"В одной планировке повторяется один диван");
-        report.AppendLine("PASS Дом, 12 семян, варианты, повороты, швы и проходы 6 × 12");
+        report.AppendLine("PASS Дом от 158 м², спальня 14–16 м², кухня и гостиная от 27 м² свободного пола, коридор, 12 семян, повороты, швы и проходы 6 × 12");
     }
 }

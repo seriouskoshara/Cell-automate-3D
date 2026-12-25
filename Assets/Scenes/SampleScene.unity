@@ -517,6 +517,22 @@ MonoBehaviour:
   voxelSize: 0.25
   seed: 0
   randomSeed: 1
+  settlement: 2
+  occupiedPercent: 55
+  houseTurns: 0
+  houseModels: []
+  powerLines:
+    enabled: 1
+    height: 24
+    followPlots: 1
+    step: 128
+    count: 2
+    spacing: 4
+    minSag: 2.8
+    maxSag: 3.6
+    wireId: 25
+    poleId: 8
+    insulatorId: 1
   openWorld: 1
   keepTerrain: 0
   distantLifetimes: 1
@@ -526,6 +542,7 @@ MonoBehaviour:
   prefetchColumns: 1
   tileSide: 2
   tilesPerBatch: 8
+  borderRing: 1
   gen:
     genHeight: 128
     baseHeight: 30
@@ -534,12 +551,12 @@ MonoBehaviour:
     scale: 0
     waterLevel: 2
     grassDensity: 0.615
-    crownRadius: 2
-    branchCount: 3
-    branchLength: 2
+    crownRadius: 6
+    branchCount: 8
+    branchLength: 11
     treeCount: 40
-    treeMinHeight: 4
-    treeMaxHeight: 10
+    treeMinHeight: 48
+    treeMaxHeight: 76
   ventAtCeiling: 1
   stepsPerSecond: 60
   brush: 3
@@ -554,14 +571,13 @@ MonoBehaviour:
   minFullRadius: 4
   maxFullRadius: 6
   cameraHeightMode: 0
-  cameraPitch: 61.6
+  cameraPitch: 90
   cameraSmoothTime: 0.4
   cameraBaseLevel: 60
   maxCameraDist: 120
   lockCameraDist: 90
   streamColumns: 1
   streamLoadRadius: 1
-  borderRing: 1
   unloadMargin: 2
   skipDryLayers: 1
   fastDiffusion: 1
@@ -586,14 +602,28 @@ MonoBehaviour:
     pressure: 0
     uproot: 0
   minMass: 0.03
-  maxCompress: 0.02
-  minFlow: 0.01
   flowDamping: 0.5
   library: {fileID: 11400000, guid: 80d77cf0af7a97943b8f7ef82e410c2d, type: 2}
   heightShade: 1
   shadows: 1
   uiScale: 1
   playerEnabled: 1
+  playerVitals:
+    maxHP: 100
+    physical: 0
+    blast: 0
+    fire: 0
+    electric: 0
+    chemical: 0
+    suffocation: 0
+  enemyVitals:
+    maxHP: 60
+    physical: 0
+    blast: 0
+    fire: 0
+    electric: 0
+    chemical: 0
+    suffocation: 0
   useBlockPlayer: 1
   playerModel: {fileID: 11400000, guid: 2c43bc87ef3c638479c6da031a9521a0, type: 2}
   weaponModel: {fileID: 11400000, guid: d939dfadd8db4d66869f322ea21db596, type: 2}
@@ -633,14 +663,14 @@ MonoBehaviour:
     dustSize: 1.8
     dustDensity: 0.48
     dustColor: {r: 0.56, g: 0.48, b: 0.39, a: 1}
-    cycle: 0
-    hour: 12
+    cycle: 1
+    hour: 24
     daySeconds: 600
-    freezeTime: 0
+    freezeTime: 1
     daylight: 1
-    moonlight: 0.09
+    moonlight: 1
     azimuth: 145
-    moonColor: {r: 0.47, g: 0.61, b: 1, a: 1}
+    moonColor: {r: 0.990566, g: 0.9608697, b: 0.3224012, a: 1}
     renderScale: 1
     softShadows: 1
     simpleRoundedShadows: 1
@@ -888,6 +918,8 @@ MonoBehaviour:
   clothHeight: 11
   clothIterations: 6
   maxClothSheets: 8
+  removeDetachedCloth: 1
+  detachedClothLifetime: 0.8
   clothWind: {x: 0.3, y: 0, z: 0.15}
   clothMaterial: {fileID: 0}
   displacePowder: 1
@@ -897,6 +929,7 @@ MonoBehaviour:
   doorWidth: 5
   doorHeight: 10
   doorOpenAngle: 105
+  doorKeys: []
   blastImpulse: 30
   blastMaxSpeed: 12
   pushAccel: 14

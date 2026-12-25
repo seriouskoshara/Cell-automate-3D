@@ -106,7 +106,7 @@ public partial class BlockModel : ScriptableObject
     public string idleClip = "Покой", walkClip = "Ходьба", jumpClip = "Прыжок", shotClip = "Выстрел";
     public string reloadClip = "Перезарядка";
     public List<SavedPose> savedPoses = new List<SavedPose>();
-    [SerializeField] int lastPartId;
+    [SerializeField, HideInInspector] int lastPartId;
 
     public int AllocatePartId()
     {

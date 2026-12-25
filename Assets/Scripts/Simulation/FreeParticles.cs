@@ -12,6 +12,7 @@ public partial class FreeParticles
     readonly CellOperations ops;
     readonly MaterialRegistry reg;
 
+    internal ActorCombat combat;
     public int cap;
     public int count;
     public float gravity = 60f;        // клеток/с^2
@@ -116,7 +117,6 @@ public partial class FreeParticles
         {
             var def = lib.materials[i];
             strength[i] = MaterialStrength.Get(def.name, def.kind);
-            leafColors[i] = def.color;
         }
         // Накопленный урон относится к старым материалам: сбрасываем
         dmg.Clear();
@@ -462,6 +462,8 @@ public partial class FreeParticles
             if (MoveAxis(k, 0, h)) return true;
             if (MoveAxis(k, 1, h)) return true;
             if (MoveAxis(k, 2, h)) return true;
+            if (combat != null && !visuals[k].touchedActor)
+                visuals[k].touchedActor = combat.Fragment(new Vector3(px[k],py[k],pz[k]),new Vector3(vx[k],vy[k],vz[k]),pmat[k]);
         }
         return false;
     }

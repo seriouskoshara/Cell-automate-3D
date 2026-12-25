@@ -4,9 +4,9 @@ using UnityEngine;
 using Role = BlockModel.HouseRole;
 
 // Целый дом строится до разрезания на колонки. Начало координат в центре пола.
-internal sealed class HousePlan
+internal sealed partial class HousePlan
 {
-    internal enum Room { Hall, Kitchen, Living, Bedroom, Attic }
+    internal enum Room { Hall, Corridor, Kitchen, Living, Bedroom, Store, Attic }
     internal enum Household { Single, Couple, Workshop, Summer, Company }
     internal readonly Household household;
     internal enum Condition { InUse, Empty, Abandoned, Ruin, Vacant }
@@ -23,11 +23,17 @@ internal sealed class HousePlan
         }
     }
 
-    internal const int X=29, Z=25, Ceiling=17, Height=34;
+    internal const int Ceiling=26, Height=51, EntryDistance=17;
+    internal readonly HouseLayout layout;
+    internal readonly int X,Z;
+    internal float Area => (2*X+1)*(2*Z+1)*HouseLayout.CellArea;
+    internal Vector3Int WallSample => World(12-X,4,-Z);
+
     internal readonly Vector3Int center, anchor, across, bed, entry;
     internal readonly int turns, seed;
     internal readonly Condition condition;
     internal readonly List<Item> items = new();
+    internal readonly List<(Vector3Int anchor,Vector3Int inward,Room room)> curtains = new();
     internal readonly BlockModel door;
     internal readonly int halfX, halfZ;
     readonly byte[] cells;
@@ -43,6 +49,8 @@ internal sealed class HousePlan
 
     internal Vector3Int World(int x,int y,int z) => center+Rotate(new Vector3Int(x,y,z),turns);
     internal Vector3Int Local(Vector3Int p) => Rotate(p-center,-turns);
+    int WallDepth(int x,int z) => Math.Min(X-Math.Abs(x),Z-Math.Abs(z));
+
     internal bool Contains(int x,int z) => Math.Abs(x-center.x)<=halfX && Math.Abs(z-center.z)<=halfZ;
     int Index(int x,int y,int z) => ((z+Z)*(2*X+1)+x+X)*Height+y;
     internal byte At(int x,int y,int z) => cells[Index(x,y,z)];
@@ -55,14 +63,18 @@ internal sealed class HousePlan
         this.center=center;
         this.turns=turns&3;
         this.condition=condition;
+        layout=new HouseLayout(seed,household,masonry);
+        pane=catalog.glass;
+        (siding,trim,roofing)=Finishes(masonry);
+        X=layout.width/2+layout.shell;
+        Z=layout.depth/2+layout.shell;
         halfX=(turns&1)==0 ? X : Z;
         halfZ=(turns&1)==0 ? Z : X;
         cells=new byte[(2*X+1)*(2*Z+1)*Height];
-        int hall=(seed&1)==0 ? -1 : 1;
-        int doorX=hall*15;
+        int doorX=layout.X(layout.axis);
         across=Rotate(Vector3Int.right,turns);
-        anchor=World(doorX-5,1,-Z);
-        entry=World(doorX,1,-Z-11);
+        anchor=World(doorX-HouseLayout.DoorHalf-1,1,-Z);
+        entry=World(doorX,1,-Z-EntryDistance);
         byte wood=catalog.wood, stone=catalog.stone, wall=masonry ? stone : wood;
         void Set(int x,int y,int z,byte id) => cells[Index(x,y,z)]=id;
         if (condition==Condition.Vacant) return;
@@ -70,46 +82,63 @@ internal sealed class HousePlan
         for (int z=-Z;z<=Z;z++)
         for (int x=-X;x<=X;x++)
         {
-            bool outer=Math.Abs(x)==X || Math.Abs(z)==Z;
+            int layer=WallDepth(x,z);
+            bool outer=layer<layout.shell;
             Set(x,0,z,outer || !HasRoof ? stone : wood);
             if (!HasRoof) continue;
-            bool frontDoor=z==-Z && Math.Abs(x-doorX)<=4;
-            bool passage=x==0 && Math.Abs(Math.Abs(z)-13)<=4 ||
-                         z==0 && Math.Abs(Math.Abs(x)-15)<=4;
-            bool window=outer && !frontDoor && (Math.Abs(z)==Z && Math.Abs(Math.Abs(x)-15)<=3 ||
-                Math.Abs(x)==X && Math.Abs(Math.Abs(z)-13)<=3);
-            if (outer || x==0 || z==0)
+            int u=layout.U(x),v=layout.V(z);
+            // У петли за наружным косяком даём торцу створки место на поворот.
+            bool frontDoor=v<0 && Math.Abs(x-doorX)<=HouseLayout.DoorHalf;
+            bool relief=v<0 && layer>0 && x==doorX-HouseLayout.DoorHalf-1;
+            bool passage=false;
+            bool wallCell=outer || layout.Partition(u,v,out passage);
+            int window=outer ? layout.WindowOffset(u,v) : int.MaxValue;
+            if (window==0 && layer==layout.shell-1 && condition<=Condition.Empty)
+            {
+                var inside=new Vector3Int(u<0 || u>=layout.width ? -Math.Sign(x) : 0,0,
+                    v<0 || v>=layout.depth ? -Math.Sign(z) : 0);
+                if (layout.At(x+inside.x,z+inside.z) is Room room && room!=Room.Store)
+                    curtains.Add((World(x,20,z),Rotate(inside,turns),room));
+            }
+            // Поперечная стена гостиной продолжает материал наружных стен.
+            byte core=outer || v>=layout.kitchen.yMax ? wall : wood;
+            if (wallCell)
             for (int y=1;y<Ceiling;y++)
             {
-                if ((frontDoor || passage) && y<=14) continue;
-                if (window && y>=6 && y<=12 && (condition==Condition.Abandoned ||
-                    y!=10 && (Math.Abs(x)==X ? Math.Abs(z)!=13 : Math.Abs(x)!=15))) continue;
-                Set(x,y,z,outer ? wall : wood);
+                if ((frontDoor || relief || passage) && y<=HouseLayout.DoorHeight) continue;
+                if (Math.Abs(window)<=5 && y>=9 && y<=19)
+                {
+                    // Один переплёт на всю толщину проёма, за ним свободный откос.
+                    if (layer!=0) continue;
+                    bool bar=y==15 || window==0;
+                    if (!bar && condition==Condition.Abandoned)
+                    {
+                        int along=Math.Abs(x)==X ? v-window : u-window;
+                        if (y<15 || VoxelRenderer.Hash(along,seed,Math.Sign(window))<.55f) continue;
+                    }
+                    Set(x,y,z,bar ? wood : catalog.glass);
+                }
+                else Set(x,y,z,core);
             }
             Set(x,Ceiling,z,wood);
-            Set(x,Ceiling+1,z,x%6==0 ? wood : catalog.dirt);
-            int roof=19+(Z-Math.Abs(z))/2;
-            if (Math.Abs(x)==X)
-                for (int y=19;y<roof;y++) Set(x,y,z,wall);
-            if (condition!=Condition.Abandoned || x<6 || x>13 || z<3 || z>10)
+            Set(x,Ceiling+1,z,outer || x%9==0 ? wood : catalog.dirt);
+            if (outer) Set(x,Ceiling+2,z,wood);
+            int roof=Roof(z);
+            if (X-Math.Abs(x)<layout.shell)
+                for (int y=29;y<roof;y++) Set(x,y,z,wall);
+            if (condition!=Condition.Abandoned || x<9 || x>20 || z<5 || z>16)
             {
                 Set(x,roof,z,wood);
                 Set(x,roof+1,z,stone);
             }
         }
 
-        // Угол комнаты определяет слот. Передняя грань модели обращена к середине.
-        // Две свободные полосы крест-накрест оставляют проходы шире персонажа.
-        Vector3Int Put(Room room,Role role,int sx,int sz,int corner,int y=1)
+        // Координаты отсчитываются от ближнего угла помещения. При отражении
+        // сохраняем целые модели, меняются место и поворот фасада.
+        Vector3Int Put(Room room,Role role,int u,int v,int facing=0,int y=1,int variantSlot=0)
         {
-            int slot=(int)room*16+corner;
-            var model=catalog.Pick(role,seed,slot);
-            bool back=(corner&2)!=0;
-            int rot=back ? 2 : 0;
-            int x=(sx<0 ? -28 : 1)+((corner&1)==0 ? 0 : 18);
-            int z=(sz<0 ? -24 : 1)+(back ? 16 : 0);
-            if (role==Role.Crate) { x=-2; z=-2; }
-            var origin=new Vector3Int(x,y,z);
+            var model=catalog.Pick(role,seed,(int)room*16+variantSlot);
+            int rot=(facing*layout.sign)&3;
             var min=Vector3Int.one*int.MaxValue;
             var max=Vector3Int.one*int.MinValue;
             foreach (var b in model.blocks)
@@ -117,10 +146,12 @@ internal sealed class HousePlan
                 var p=Rotate(Vector3Int.RoundToInt(b.min),rot);
                 min=Vector3Int.Min(min,p); max=Vector3Int.Max(max,p);
             }
-            if (back) origin.z+=7-(max.z-min.z);
-            if (role==Role.TV) origin.x++;
-            if (role==Role.Fridge) origin.x+=5;
-            origin-=min;
+            var r=layout.Bounds(room);
+            var span=max-min+Vector3Int.one;
+            if (room!=Room.Attic && (u<0 || v<0 || u+span.x>r.width || v+span.z>r.height))
+                throw new InvalidOperationException($"За пределами комнаты {room}: {role}");
+            int left=layout.X(r.x+u)-(layout.sign<0 ? span.x-1 : 0);
+            var origin=new Vector3Int(left,y,layout.Z(r.y+v))-min;
             foreach (var b in model.blocks)
             {
                 var p=origin+Rotate(Vector3Int.RoundToInt(b.min),rot);
@@ -131,39 +162,80 @@ internal sealed class HousePlan
             return origin+min;
         }
 
-        int kitchen=-hall;
-        var stove=Put(Room.Kitchen,Role.Heater,kitchen,-1,2);
+        // Печь у внутренней стены греет кухню и гостиную. Плита и
+        // холодильник стоят у наружной стены, стол — под боковым окном.
+        var k=layout.kitchen;
+        var stove=Put(Room.Kitchen,Role.Heater,k.width-11,k.height-9,2);
         int pipe=stove.y;
-        while (At(stove.x+2,pipe,stove.z+2)!=0) pipe++;
+        while (At(stove.x+3,pipe,stove.z+3)!=0) pipe++;
+        chimney=new Vector2Int(stove.x+3,stove.z+3);
+        pipeBase=pipe;
         for (int y=pipe;y<Height;y++)
-            for (int i=0;i<4;i++) Set(stove.x+2+i%2,y,stove.z+2+i/2,stone);
+            for (int i=0;i<9;i++) Set(stove.x+3+i%3,y,stove.z+3+i/3,stone);
         if (!HasRoof) return;
         door=catalog.Pick(Role.Door,seed,0);
         items.Add(new Item(Room.Hall,door,anchor+across,turns));
-        Put(Room.Hall,Role.Chest,hall,-1,0);
-        Put(Room.Kitchen,Role.Stove,kitchen,-1,0);
-        Put(Room.Kitchen,Role.Table,kitchen,-1,3);
-        Put(Room.Living,Role.Sofa,hall,1,0);
-        Put(Room.Living,Role.Stand,hall,1,2);
-        var mattress=Put(Room.Bedroom,Role.Bed,kitchen,1,0);
-        bed=World(mattress.x+4,4,mattress.z+3);
-        Put(Room.Bedroom,Role.Cupboard,kitchen,1,3);
-        Put(Room.Bedroom,Role.Stand,kitchen,1,1);
-        Put(Room.Attic,Role.Crate,0,0,0,19);
+        Put(Room.Hall,Role.Cupboard,0,0,1);
+        bool workshop=condition==Condition.InUse && household==Household.Workshop;
+        Put(Room.Store,workshop ? Role.Table : Role.Chest,0,0);
+        Put(Room.Kitchen,Role.Stove,k.width-8,0);
+        Put(Room.Kitchen,Role.Table,k.width-12,k.height/2-8,3);
+
+        // Спальня непроходная. Вдоль кровати остаётся проход шириной
+        // семь клеток даже с максимально глубокой моделью.
+        var mattress=Put(Room.Bedroom,Role.Bed,0,0,1);
+        bed=World(mattress.x+5,6,mattress.z+9);
+        if (condition==Condition.InUse && household==Household.Couple)
+            Put(Room.Bedroom,Role.Bed,12,0,1,variantSlot:1);
+        else Put(Room.Bedroom,Role.Stand,12,14,2);
+
+        // В гостиной диван смотрит на телевизор, у дальнего окна
+        // обеденная группа. Между ними свободен путь из коридора.
+        var l=layout.living;
+        Put(Room.Living,Role.Sofa,11,l.height-12,2);
+        Put(Room.Living,Role.Stand,12,0);
+        Put(Room.Attic,Role.Crate,layout.axis-8,layout.depth/2-3,0,29);
         if (condition==Condition.Abandoned) return;
-        Put(Room.Kitchen,Role.Fridge,kitchen,-1,0);
-        Put(Room.Kitchen,Role.Cupboard,kitchen,-1,1);
-        Put(Room.Living,Role.Table,hall,1,1);
-        Put(Room.Living,Role.TV,hall,1,2,5);
-        Put(Room.Hall,Role.Stool,hall,-1,3);
+        Put(Room.Kitchen,Role.Fridge,k.width-15,0);
+        Put(Room.Kitchen,Role.Cupboard,0,0);
+        Put(Room.Kitchen,Role.Stool,k.width-18,k.height/2-2);
+        Put(Room.Living,Role.TV,14,0,0,7);
+        int tableX=l.width-27,tableZ=l.height/2-6;
+        Put(Room.Living,Role.Table,tableX,tableZ);
+        Put(Room.Living,Role.Stool,tableX-6,tableZ+3);
+        Put(Room.Living,Role.Stool,tableX+17,tableZ+3,variantSlot:1);
         if (condition==Condition.Empty) return;
         switch (household)
         {
-            case Household.Couple: Put(Room.Bedroom,Role.Bed,kitchen,1,2); break;
-            case Household.Workshop: Put(Room.Hall,Role.Table,hall,-1,2); break;
-            case Household.Summer: Put(Room.Hall,Role.Chest,hall,-1,1); break;
-            case Household.Company: Put(Room.Living,Role.Stool,hall,1,3); break;
+            case Household.Summer: Put(Room.Living,Role.Chest,0,0,1); break;
+            case Household.Company: Put(Room.Living,Role.Stool,tableX+3,tableZ-6,variantSlot:2); break;
         }
+    }
+
+    // Отлив и ступенчатое навершие выступают на одну клетку из фасада.
+    internal bool WindowLedge(int x,int z,out int crown)
+    {
+        crown=0;
+        if (!HasRoof || Math.Abs(x-center.x)>halfX+1 || Math.Abs(z-center.z)>halfZ+1) return false;
+        var p=Local(new Vector3Int(x,center.y,z));
+        if (Math.Abs(p.z)!=Z+1 || Math.Abs(p.x)>=X) return false;
+        int w=Math.Abs(layout.WindowOffset(layout.U(p.x),layout.V(p.z)));
+        if (w>8) return false;
+        crown=w<=3 ? 23 : 22;
+        return true;
+    }
+
+    // Под козырьком остаётся 23 свободных клеток, в том числе над
+    // траекторией открывания двери. Вынос не входит в площадь комнат.
+    internal bool Porch(int x,int z,out int roof)
+    {
+        roof=0;
+        if (!HasRoof || Math.Abs(x-center.x)>halfX+11 || Math.Abs(z-center.z)>halfZ+11) return false;
+        var p=Local(new Vector3Int(x,center.y,z));
+        int distance=-Z-p.z;
+        if (distance<1 || distance>11 || Math.Abs(p.x-layout.X(layout.axis))>11) return false;
+        if (condition!=Condition.Abandoned) roof=29-(distance-1)/3;
+        return true;
     }
 
     // Данные для фоновой генерации уже не требуют обращения к ScriptableObject.

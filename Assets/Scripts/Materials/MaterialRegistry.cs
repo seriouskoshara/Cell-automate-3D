@@ -3,6 +3,7 @@ using UnityEngine;
 
 public class MaterialRegistry
 {
+    internal SurfaceCatalog surfaces;
     public int n;
     public float StepsPerSecond { get; private set; }
     public MatKind[] kind;
@@ -54,9 +55,19 @@ public class MaterialRegistry
             for (int i = 0; i < mt.Count; i++) mt[i].id = i;
     }
 
-    public void Build(MaterialLibrary library, float stepsPerSecond)
+    // Меняется и во время игры. Обновляем вероятности после завершения фонового тика.
+    internal void SetStepRate(MaterialLibrary library, float stepsPerSecond)
     {
         StepsPerSecond = stepsPerSecond;
+        for (int i = 0; i < n; i++)
+        {
+            float seconds = library.materials[i].lifetime;
+            lifeCh[i] = seconds > 0f ? 1f / (seconds * stepsPerSecond) : 0f;
+        }
+    }
+
+    public void Build(MaterialLibrary library, float stepsPerSecond)
+    {
         warnings.Clear();
         var mt = library.materials;
 
@@ -70,6 +81,7 @@ public class MaterialRegistry
         currentResponse = new float[n];
         dens = new float[n]; visc = new float[n]; buoy = new float[n];
         lifeCh = new float[n]; size = new float[n]; vari = new float[n];
+        SetStepRate(library, stepsPerSecond);
         minMassOf = new float[n]; dampOf = new float[n];
         brushVolume = new float[n];
         flow = new int[n]; decay = new byte[n];
@@ -118,7 +130,6 @@ public class MaterialRegistry
             flow[i] = Mathf.Max(1, d.flowRange);
             size[i] = Mathf.Clamp(d.size, 0.2f, 1f);
             vari[i] = d.colorVariation;
-            lifeCh[i] = d.lifetime > 0f ? 1f / (d.lifetime * stepsPerSecond) : 0f;
             minMassOf[i] = Mathf.Max(0f, d.minMass);
             dampOf[i] = Mathf.Clamp01(d.flowDamping);
 
@@ -147,5 +158,6 @@ public class MaterialRegistry
         }
 
         CellRules.RuleBook.Build(library, this, ids);
+        surfaces = new SurfaceCatalog(library,this);
     }
 }

@@ -414,7 +414,7 @@ public static class WaterSurfaceTests
         var modes = new[]
         {
             new Mode("обычный режим", false, 60f, false, false),
-            new Mode("адаптивная вода 15 шаг/с, множитель 2", true, 15f, false, false),
+            new Mode("адаптивная вода 15 шаг/с, ограничение множителя до 1", true, 15f, false, false),
             new Mode("параллельное ядро", false, 60f, true, false),
             new Mode("сон чанков", false, 60f, false, true)
         };

@@ -82,10 +82,10 @@ public sealed class WorldMapView : IDisposable
 
 #if UNITY_EDITOR
     public static WorldMapView Preview(MaterialLibrary library,BlockModel[] models,int seed,
-        bool impact,int occupied,float meters)
+        bool impact,int occupied,float meters,float playerDiameterCells=5,PowerLineSettings powerLines=null)
     {
         using var catalog=new HouseCatalog(library,models);
-        var village=new VillagePlan(catalog,library,seed,impact,occupied);
+        var village=new VillagePlan(catalog,library,seed,impact,occupied,playerDiameterCells,powerLines);
         var generator=new ColumnGenerator(seed,VoxelWorld.MapHeight,new GenSettings(),library,village);
         return new WorldMapView(new WorldMapSource(seed,meters,library,generator));
     }
@@ -245,6 +245,7 @@ public sealed class WorldMapView : IDisposable
         if (Surface)
             info+=source.loaded.Contains(cell) ? "    ·    Снимок сетки" : "    ·    Исходная поверхность";
         var h=source.Village?.Lot(x,z);
+        if (h==null && source.home?.Contains(x,z)==true) h=source.home;
         if (h==null)
         {
             string landmark=Surface ? null : source.Village?.Landmark(x,z);
@@ -255,6 +256,23 @@ public sealed class WorldMapView : IDisposable
             HousePlan.Condition.InUse=>"Обжитой дом", HousePlan.Condition.Empty=>"Пустующий дом",
             HousePlan.Condition.Abandoned=>"Заброшенный дом",HousePlan.Condition.Ruin=>"Руины",_=>"Пустырь"
         };
+        if (h.HasRoof && h.Contains(x,z))
+        {
+            state+=$"    ·    Внутри {h.layout.insideArea:F1} м²";
+            var p=h.Local(new Vector3Int(x,0,z));
+            if (h.layout.At(p.x,p.z) is HousePlan.Room room)
+            {
+                string name=room switch
+                {
+                    HousePlan.Room.Bedroom=>"Спальня",HousePlan.Room.Kitchen=>"Кухня",
+                    HousePlan.Room.Living=>"Гостиная",HousePlan.Room.Corridor=>"Коридор",
+                    HousePlan.Room.Store=>h.household==HousePlan.Household.Workshop &&
+                        h.condition==HousePlan.Condition.InUse ? "Мастерская" : "Кладовая",
+                    _=>"Прихожая"
+                };
+                state+=$"    ·    {name} {h.layout.Area(room):F1} м²";
+            }
+        }
         return info+"    ·    "+state;
     }
 

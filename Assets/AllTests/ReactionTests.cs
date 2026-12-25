@@ -31,12 +31,28 @@ public static class ReactionTests
         {
             SimulationManager.ParallelEnabled = false;
             lib.FillDefaults();
-            lib.materials.RemoveAt(21);
+            lib.materials.RemoveRange(21,lib.materials.Count-21);
             var oldJson = lib.ExportJson();
             lib.FillDefaults();
             lib.ImportJson(oldJson);
             Check(lib.materials[21].name == "Asphalt" && lib.materials[21].id == 21 &&
-                lib.materials[20].name == "Хлопок", "Старые ID при добавлении асфальта");
+                lib.materials[20].name == "Хлопок" && lib.materials[22].name == "Gravel" &&
+                lib.materials[23].name == "RoadPaint" && lib.materials[24].name == ChainLink.Name &&
+                lib.materials[25].name == "Провод" && lib.materials[25].id == 25 &&
+                lib.materials[26].name == "Clay" && lib.materials[26].id == 26 &&
+                lib.materials[27].name == "Glass" && lib.materials[27].id == 27, "Старые ID после добавления стекла");
+            lib.materials[27].name="Старый клон";
+            var withClone=lib.ExportJson();
+            lib.FillDefaults();
+            lib.ImportJson(withClone);
+            Check(lib.materials[27].name=="Старый клон" && lib.materials[28].name=="Glass" &&
+                lib.materials[28].id==28,"Стекло перезаписало пользовательский материал");
+            lib.FillDefaults();
+            lib.ImportJson(oldJson);
+            lib.materials[24].kind=MatKind.Solid;
+            lib.materials[24].clothHole=0;
+            lib.ImportJson(lib.ExportJson());
+            Check(lib.materials[24].kind==MatKind.Cloth && lib.materials[24].clothHole==5,"Обновление старой рабицы");
             var json = lib.ExportJson();
             lib.rules.Clear();
             lib.ImportJson(json);
@@ -48,6 +64,7 @@ public static class ReactionTests
                 fire?.sets[0].results[0].material == "Fire" &&
                 water?.sets[0].results[0].mass == MassMode.Move &&
                 water.sets[0].results[0].material == cotton.name, "Хлопок и реакции после JSON");
+            StepRate(lib);
             Plants(lib);
             Burning(lib);
             Mass(lib);
@@ -66,6 +83,18 @@ public static class ReactionTests
         }
     }
 
+    static void StepRate(MaterialLibrary lib)
+    {
+        var reg = new MaterialRegistry();
+        reg.Build(lib, 30);
+        int fire = lib.materials.FindIndex(m => m.name == "Fire");
+        float chance = reg.lifeCh[fire];
+        Check(reg.StepsPerSecond == 30 && chance > 0, "Распад при создании реестра");
+        reg.SetStepRate(lib, 60);
+        Check(reg.StepsPerSecond == 60 && Mathf.Approximately(reg.lifeCh[fire] * 2, chance) &&
+            reg.lifeCh[0] == 0, "Время жизни при смене частоты тиков");
+    }
+
     static void Plants(MaterialLibrary lib)
     {
         var copy = lib.materials[18].Copy();
@@ -75,6 +104,21 @@ public static class ReactionTests
         Check(lib.materials[9].pattern == SurfacePattern.Ice && lib.materials[10].kind == MatKind.Effect
             && lib.materials[6].pattern == SurfacePattern.Ripples, "Поверхности и огонь после JSON");
         var fixture = Fixture(lib);
+        var stems = fixture.Make(2, 20, 1);
+        for (int x = 0; x < 2; x++)
+        {
+            stems.ops.Create(stems.w.Idx(x, 13, 0), 2);
+            for (int y = 14; y <= 18; y++) stems.ops.Create(stems.w.Idx(x, y, 0), 17);
+        }
+        stems.sim.Step();
+        Check(stems.w.g[stems.w.Idx(0, 18, 0)] == 17, "Стебель через границу чанка");
+        stems.ops.Clear(stems.w.Idx(0, 15, 0));
+        for (int j = 0; j < 12; j++) stems.sim.Step();
+        Check(stems.w.g[stems.w.Idx(0, 14, 0)] == 17 && stems.w.g[stems.w.Idx(0, 18, 0)] == 0 &&
+            stems.w.g[stems.w.Idx(1, 18, 0)] == 17, "Срезанный стебель держится за соседний");
+        stems.ops.Clear(stems.w.Idx(1, 13, 0));
+        for (int j = 0; j < 12; j++) stems.sim.Step();
+        Check(stems.w.g[stems.w.Idx(1, 18, 0)] == 0, "Высокая трава лишилась почвы");
         var e = fixture.Make(1, 3, 1);
         int middle = e.w.Idx(0, 1, 0);
         e.ops.Create(e.w.Idx(0, 2, 0), 8);
@@ -84,6 +128,9 @@ public static class ReactionTests
         Check(e.w.g[middle] == 0 && e.w.g[0] == 19 && e.w.mass[0] == .375f &&
             e.ops.createdMass == 0 && e.ops.destroyedMass == 0, "Листва и неполная клетка воды");
         var tree = fixture.Make(18, 3, 1);
+        var particles = new FreeParticles(tree.w, tree.ops, fixture.reg, 32);
+        particles.SetLibrary(lib);
+        tree.sim.SetParticles(particles);
         int trunk = tree.w.Idx(14, 1, 0), leaf = tree.w.Idx(16, 1, 0);
         tree.ops.Create(trunk, 8);
         tree.ops.Create(tree.w.Idx(15, 1, 0), 18);
@@ -96,6 +143,12 @@ public static class ReactionTests
         tree.ops.Clear(trunk);
         tree.ops.Clear(tree.w.Idx(2, 0, 0));
         for (int j = 0; j < 12; j++) tree.sim.Step();
+        Check(particles.DetailCount == 0, "Крона без опоры не создаёт осколков");
+        particles.BodyDebris(Vector3.zero, 18, Vector3.up, 10);
+        Check(particles.DetailCount == 0, "Листва не даёт осколков при взрыве");
+        particles.BodyDebris(Vector3.zero, 8, Vector3.up, 10);
+        Check(particles.DetailCount > 0, "Щепки древесины остались");
+        particles.Dispose();
         Check(tree.w.g[grass] == 0 && tree.w.g[leaf] == 0, "Растения без опоры");
     }
 

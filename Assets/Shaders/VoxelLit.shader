@@ -1,5 +1,6 @@
 Shader "CellAutomate/VoxelLit"
 {
+    Properties { [HideInInspector] _KeepInView("Camera target", Float) = 0 }
     SubShader
     {
         Tags { "RenderType" = "Opaque" "RenderPipeline" = "UniversalPipeline" "Queue" = "Geometry" }
@@ -22,6 +23,8 @@ Shader "CellAutomate/VoxelLit"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
 
             #include "CellLight.hlsl"
+            #include "PlayerView.hlsl"
+            float _KeepInView;
 
             struct Attributes
             {
@@ -51,6 +54,7 @@ Shader "CellAutomate/VoxelLit"
 
             half4 frag(Varyings i) : SV_Target
             {
+                if (_KeepInView == 0) PlayerViewClip(i.positionWS.y);
                 return CellLight(i.positionCS, i.positionWS, i.normalWS, i.color.rgb, i.color.a);
             }
             ENDHLSL
@@ -74,6 +78,8 @@ Shader "CellAutomate/VoxelLit"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
 
+            #include "PlayerView.hlsl"
+            float _KeepInView;
             float3 _LightDirection;
             float3 _LightPosition;
 
@@ -85,6 +91,7 @@ Shader "CellAutomate/VoxelLit"
 
             struct ShadowVaryings
             {
+                float height : TEXCOORD0;
                 float4 positionCS : SV_POSITION;
             };
 
@@ -106,12 +113,14 @@ Shader "CellAutomate/VoxelLit"
                 #else
                     positionCS.z = max(positionCS.z, UNITY_NEAR_CLIP_VALUE);
                 #endif
+                o.height = positionWS.y;
                 o.positionCS = positionCS;
                 return o;
             }
 
             half4 ShadowFrag(ShadowVaryings i) : SV_Target
             {
+                if (_KeepInView == 0) PlayerViewClip(i.height);
                 return 0;
             }
             ENDHLSL
@@ -132,6 +141,8 @@ Shader "CellAutomate/VoxelLit"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+            #include "PlayerView.hlsl"
+            float _KeepInView;
             struct DepthAttributes
             {
                 float4 positionOS : POSITION;
@@ -151,6 +162,7 @@ Shader "CellAutomate/VoxelLit"
 
             half4 DepthFrag(DepthVaryings i) : SV_Target
             {
+                if (_KeepInView == 0) PlayerViewDepth(i.positionCS);
                 return 0;
             }
             ENDHLSL

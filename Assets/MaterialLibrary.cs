@@ -4,16 +4,50 @@ using UnityEngine;
 using CellRules;
 
 
-public enum FragmentStyle { Auto, Cube, Chip, Splinter, Drop, Grain, Spark }
+public enum FragmentStyle
+{
+    [InspectorName("Авто")] Auto,
+    [InspectorName("Куб")] Cube,
+    [InspectorName("Осколок")] Chip,
+    [InspectorName("Щепка")] Splinter,
+    [InspectorName("Капля")] Drop,
+    [InspectorName("Крупинка")] Grain,
+    [InspectorName("Искра")] Spark
+}
 
-public enum MatKind { Empty, Gas, Effect, Liquid, Powder, Solid, Plant, Cloth }
-public enum SurfacePattern { Plain, Rock, Earth, Sand, Bark, Ice, Ripples, Ember }
-public enum PlantAnchor { None, Ground, Wood }
+public enum MatKind
+{
+    [InspectorName("Пустота")] Empty,
+    [InspectorName("Газ")] Gas,
+    [InspectorName("Эффект")] Effect,
+    [InspectorName("Жидкость")] Liquid,
+    [InspectorName("Порошок")] Powder,
+    [InspectorName("Твёрдое")] Solid,
+    [InspectorName("Растение")] Plant,
+    [InspectorName("Ткань")] Cloth
+}
+public enum SurfacePattern
+{
+    [InspectorName("Без рисунка")] Plain,
+    [InspectorName("Камень")] Rock,
+    [InspectorName("Земля")] Earth,
+    [InspectorName("Песок")] Sand,
+    [InspectorName("Кора")] Bark,
+    [InspectorName("Лёд")] Ice,
+    [InspectorName("Рябь")] Ripples,
+    [InspectorName("Угли")] Ember
+}
+public enum PlantAnchor
+{
+    [InspectorName("Без опоры")] None,
+    [InspectorName("Почва снизу")] Ground,
+    [InspectorName("Связь с древесиной")] Wood
+}
 
 [Serializable]
 public class MatDef
 {
-    [Tooltip("Optional repeating albedo, tinted by material color. Overrides procedural pattern.")]
+    [Tooltip("Повторяющаяся текстура с оттенком материала. Заменяет процедурный рисунок.")]
     public Texture2D surfaceTexture;
     public Texture2D normalMap;
     public SurfacePattern pattern;
@@ -24,6 +58,8 @@ public class MatDef
     public PlantAnchor anchor;
     public bool passThrough = true;
     [Range(0,1)] public float parting;
+    public Exposure exposure;
+    public Exposure Contact => exposure.custom ? exposure : Exposure.Default(name);
     public MatDef Copy() => (MatDef)MemberwiseClone();
     public int id = -1;
     public string name = "New";
@@ -36,6 +72,8 @@ public class MatDef
     [Range(.05f, 1)] public float clothStiffness = .8f;
     [Range(.05f, 3)] public float clothStretch = .75f;
     [Range(0, 4)] public float clothSail = 1f;
+    [Range(0, 10), Tooltip("Сторона отверстия в кубиках ткани. 0 — сплошное полотно.")]
+    public int clothHole;
     [Range(0, 1)] public float absorbency = .5f;
     [Range(0, 1)] public float flammability = .8f;
     // Объём порции кисти в единицах клетки. В старых JSON нет поля (0 = полная).
@@ -111,6 +149,32 @@ public class MaterialLibrary : ScriptableObject
         if (data.materials.Count == 21 && materials.Count >= 22 && materials[21].name == "Asphalt" &&
             data.materials[20]?.name == "Хлопок")
             data.materials.Add(materials[21].Copy());
+        if (data.materials.Count == 22 && materials.Count >= 24 && data.materials[21]?.name == "Asphalt" &&
+            materials[22].name == "Gravel" && materials[23].name == "RoadPaint")
+        {
+            data.materials.Add(materials[22].Copy());
+            data.materials.Add(materials[23].Copy());
+        }
+        if (data.materials.Count == 24 && materials.Count >= 25 && data.materials[23]?.name == "RoadPaint" &&
+            materials[24].name == ChainLink.Name)
+            data.materials.Add(materials[24].Copy());
+        if (data.materials.Count == 25 && materials.Count >= 26 && data.materials[24]?.name == ChainLink.Name &&
+            materials[25].kind == MatKind.Cloth)
+            data.materials.Add(materials[25].Copy());
+        if (data.materials.Count == 26 && materials.Count >= 27 && data.materials[25]?.kind == MatKind.Cloth &&
+            materials[26].name == "Clay")
+            data.materials.Add(materials[26].Copy());
+        // В старой библиотеке место 27 уже мог занять пользовательский клон.
+        if (data.materials.Count>=27 && data.materials.Count<255 && materials.Count>=28 &&
+            data.materials[26]?.name=="Clay" && materials[27].name=="Glass" &&
+            !data.materials.Exists(m=>m?.name=="Glass"))
+        {
+            var glass=materials[27].Copy();
+            glass.id=data.materials.Count;
+            data.materials.Add(glass);
+        }
+        if (data.materials.Count>24 && data.materials[24]?.name==ChainLink.Name && data.materials[24].kind==MatKind.Solid)
+            ChainLink.Configure(data.materials[24]);
         if (data.materials.Count < materials.Count)
             throw new FormatException("В сохранении нет всех ID текущего мира");
         var names = new HashSet<string>();
@@ -120,6 +184,12 @@ public class MaterialLibrary : ScriptableObject
             if (m == null || m.id != i || string.IsNullOrWhiteSpace(m.name) || !names.Add(m.name) ||
                 (i == 0 && (m.name != "Air" || m.kind != MatKind.Empty)))
                 throw new FormatException("Ошибка материала #" + i);
+            var e = m.exposure;
+            if (e.custom && ((uint)e.role > (uint)SurfaceRole.Heat || (uint)e.type > (uint)DamageType.Suffocation ||
+                !(e.gain >= 0 && e.gain <= 10 && e.dry >= 0 && e.dry <= 10 && e.dps >= 0 && e.dps <= 100 &&
+                  e.slow >= 0 && e.slow <= 1 && e.jumpLoss >= 0 && e.jumpLoss <= 1 &&
+                  e.reloadLoss >= 0 && e.reloadLoss <= 1 && e.transfer >= 0 && e.transfer <= 2)))
+                throw new FormatException("Ошибка воздействия на персонажа #" + i);
             if ((uint)m.kind > (uint)MatKind.Cloth || (uint)m.pattern > (uint)SurfacePattern.Ember ||
                 (uint)m.anchor > (uint)PlantAnchor.Wood || !(m.parting >= 0 && m.parting <= 1))
                 throw new FormatException("Ошибка визуала #" + i);
@@ -274,6 +344,42 @@ public class MaterialLibrary : ScriptableObject
         materials[21].pattern = SurfacePattern.Rock;
         materials[21].detail = .36f;
         materials[21].patternScale = .5f;
+        M("Gravel", MatKind.Solid, new Color(.56f,.50f,.41f), 7f, vari: .32f);
+        materials[22].pattern = SurfacePattern.Earth;
+        materials[22].detail = .94f;
+        materials[22].patternScale = .5f;
+        M("RoadPaint", MatKind.Solid, new Color(.86f,.84f,.73f), 9f, vari: .12f);
+        materials[23].pattern = SurfacePattern.Rock;
+        materials[23].detail = .26f;
+        materials[23].patternScale = .5f;
+        M(ChainLink.Name, MatKind.Cloth, new Color(.46f,.52f,.52f), .45f, vari: .12f);
+        ChainLink.Configure(materials[24]);
+        materials[24].strength = 5;
+        materials[24].bevel = 0;
+        materials[24].metallic = .55f;
+        materials[24].roughness = .58f;
+        M("Провод", MatKind.Cloth, new Color(.13f,.145f,.16f), 2.5f, size: .25f, vari: .1f);
+        materials[25].strength = 12;
+        materials[25].clothStiffness = .98f;
+        materials[25].clothStretch = .14f;
+        materials[25].clothSail = .04f;
+        materials[25].absorbency = materials[25].flammability = 0;
+        M("Clay", MatKind.Solid, new Color(.56f,.31f,.19f), 6f, vari: .24f);
+        materials[26].pattern = SurfacePattern.Earth;
+        materials[26].detail = .38f;
+        materials[26].roughness = .87f;
+        materials[26].erodibility = .35f;
+        materials[26].strength = 5;
+        M("Glass",MatKind.Solid,new Color(.62f,.82f,.9f),2.5f,vari:.04f);
+        var glass=materials[27];
+        glass.roughness=.12f;
+        glass.transmission=.78f;
+        glass.bevel=0;
+        glass.strength=.8f;
+        glass.fragmentStyle=FragmentStyle.Chip;
+        glass.fragmentSize=.48f;
+        glass.fragmentSpin=720;
+        glass.fragmentExtras=4;
         Card("Хлопок", "Fire", 100, Change("Fire"));
         Card("Хлопок", "Water", 100, Change("Хлопок", ResultTarget.X, MassMode.Move));
         Card("Leaves", "Water", 100, Change("Air", ResultTarget.X, MassMode.Destroy), Change("LeafWater", ResultTarget.Y));

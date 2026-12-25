@@ -16,31 +16,26 @@ using UnityEngine.InputSystem;
 [DefaultExecutionOrder(-100)]
 public partial class BodyManager : MonoBehaviour
 {
-    [Header("Заготовка")]
-    public int spawnSize = 6;
+    [Min(2)] public int spawnSize = 6;
     public string spawnMaterial = "Wood";
     public string spawnMaterial2 = "Stone";
     public float spawnHeight = 3f;
 
-    [Header("Вырезание из мира (C)")]
-    public float cutRadius = 6f;
-    public int maxCutCells = 4000;
+    [Min(0)] public float cutRadius = 6f;
+    [Min(1)] public int maxCutCells = 4000;
 
-    [Header("Раскол")]
     [Tooltip("Обломки мельче этого числа вокселей исчезают")]
-    public int minPieceCells = 3;
+    [Min(1)] public int minPieceCells = 3;
 
-    [Header("Гало коллайдеров")]
-    public float haloMargin = 0.75f;
+    [Min(0)] public float haloMargin = 0.75f;
     [Tooltip("Лимит запаса свободных коллайдеров. Активные столкновения не обрезаются.")]
     [Min(0)] public int maxHaloBoxes = 2000;
     [Tooltip("Сыпучее (песок) попадает в гало как твёрдая стена. Выключено: тела не отскакивают от песка и вытесняют его")]
     public bool sandCollides = false;
 
-    [Header("Прочее")]
-    public int maxBodies = 64;
+    [Min(0)] public int maxBodies = 64;
     public float killBelowY = -20f;
-    public float massScale = 100f;
+    [Min(0)] public float massScale = 100f;
 
     class Body
     {
@@ -562,16 +557,7 @@ public partial class BodyManager : MonoBehaviour
                        b.rb.GetPointVelocity(worldCenter), b.rb.angularVelocity, subState,
                        b.shadeOrigin + new Vector3Int(mnx, mny, mnz));
             if (piece != null && b.hinge != null)
-            {
-                int oldIndex = b.hinge.voxel;
-                int ot = oldIndex / nx;
-                int ox = oldIndex % nx, oz = ot % nz, oy = ot / nz;
-                if (ox >= mnx && ox <= mxx && oy >= mny && oy <= mxy && oz >= mnz && oz <= mxz)
-                {
-                    int newIndex = ((oy - mny) * bz + oz - mnz) * bx + ox - mnx;
-                    if (sub[newIndex] != 0) TransferHinge(b, piece, newIndex);
-                }
-            }
+                TransferHinge(b, piece, new Vector3Int(mnx, mny, mnz));
         }
 
         SplitCrown(b, firstPiece);
@@ -710,7 +696,7 @@ public partial class BodyManager : MonoBehaviour
         stCount = 0;
     }
 
-    bool RayGrid(Ray ray, out Vector3 hit, bool visibleOnly=false)
+    bool RayGrid(Ray ray, out Vector3 hit)
     {
         float vs = wc.voxelSize;
         float step = vs * 0.5f;
@@ -722,7 +708,7 @@ public partial class BodyManager : MonoBehaviour
             int z = Mathf.FloorToInt(p.z / vs);
             if (!w.In(x, y, z)) continue;
             byte id = w.g[w.Idx(x, y, z)];
-            if (visibleOnly && wc.HiddenRoof(x,y,z)) continue;
+            if (y>=wc.Voxels.ViewLimit) continue;
             if (collidable[id] || isLiq[id]) { hit = p; return true; }
         }
         hit = Vector3.zero;
@@ -731,7 +717,7 @@ public partial class BodyManager : MonoBehaviour
 
     void HandleInput()
     {
-        if (GUIUtility.keyboardControl != 0 || wc.EditingRules) return;
+        if (GUIUtility.keyboardControl != 0 || wc.EditingRules || wc.SettingsOpen) return;
         bool keyB = false, keyV = false, keyC = false, clearKey = false;
         Vector2 mpos = Vector2.zero;
 #if ENABLE_INPUT_SYSTEM
@@ -780,6 +766,7 @@ public partial class BodyManager : MonoBehaviour
         foreach (var b in bodies)
         {
             if (b.go == null) continue;
+            if (b.hinge != null) StopDoorAtPlayer(b);
             var t = b.go.transform;
             float vs = b.vs;
             for (int k = 0; k < b.pts.Length; k++)
@@ -1013,14 +1000,14 @@ public partial class BodyManager : MonoBehaviour
 
     void OnGUI()
     {
-        if (WorldController.MapOpen) return;
-        if (w == null) return;
+        if (WorldController.MapOpen || WorldController.HudHidden) return;
+        if (w == null || wc.SettingsOpen) return;
         GUI.Label(new Rect(10, Screen.height - 28, 1400, 24),
-            "B - дерево, V - камень, C - вырезать, N - убрать | тел: " + bodies.Count
+            $"B — {spawnMaterial}, V — {spawnMaterial2}, C — вырезать, N — убрать | тел: " + bodies.Count
             + " | штамп: " + stampedNow + " | потеряно вокселей: " + lostTotal
             + " | гало: " + haloUsed + " | вытеснено песка: " + displacedCells + " | " + status);
         GUI.Label(new Rect(10, Screen.height - 52, 900, 24),
-            "H — дверь у клетки, U — открыть/закрыть под курсором, J — ткань на стене | " + mechanicsStatus);
+            "H — поставить дверь, ходьба — толкнуть, U — открыть рядом, K — замок, J — ткань | " + mechanicsStatus);
     }
 
     void OnDestroy()

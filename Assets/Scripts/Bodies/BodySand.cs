@@ -8,7 +8,6 @@ using UnityEngine;
 // Работает через компонент SandRunner: свой Update и свой FixedUpdate.
 public partial class BodyManager
 {
-    [Header("Песок")]
     public bool sandEnabled = true;
     [Tooltip("Множитель плотности песка для пружины по глубине. Доля погружения тела = плотность тела / (плотность песка * множитель)")]
     public float sandDensityScale = 5f;

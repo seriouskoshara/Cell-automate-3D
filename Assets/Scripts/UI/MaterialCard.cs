@@ -61,6 +61,7 @@ internal sealed class MaterialCard
         Surface(parent);
         if (mat.kind != MatKind.Cloth) Fragments(parent);
         Physics(parent);
+        ActorEffects(parent);
         StateAndDecay(parent);
     }
 
@@ -106,6 +107,7 @@ internal sealed class MaterialCard
             if (!input.wasCanceled && name != mat.name && Validate(name) == "")
             {
                 string old = mat.name;
+                if (!mat.exposure.custom) { mat.exposure = mat.Contact; mat.exposure.custom = true; }
                 mat.name = name;
                 if (!string.IsNullOrEmpty(old))
                 {
@@ -213,6 +215,48 @@ internal sealed class MaterialCard
         Range(right, "Мелкие частицы", () => mat.fragmentExtras, v => mat.fragmentExtras = (int)v, 5, 0, true);
     }
 
+    void ActorEffects(Transform parent)
+    {
+        var box = ui.Box(parent,Panel);
+        var header = Row(box);
+        ui.Label(header,"Воздействие на персонажа",size:18,bold:true);
+        ui.Button(header,mat.exposure.custom ? "Сбросить" : "Настроить",() =>
+        {
+            if (mat.exposure.custom) mat.exposure = default;
+            else { mat.exposure = mat.Contact; mat.exposure.custom = true; }
+            ChangedLayout();
+        },120);
+        var roles = new[] { "Нет", "Покрытие", "Вода", "Топливо", "Огонь", "Земля", "Грязь",
+            "Лёд", "Замерзание", "Песок", "Дым", "Источник огня" };
+        var e = mat.Contact;
+        if (!e.custom)
+        {
+            ui.Label(box,$"По умолчанию • {roles[(int)e.role]}   Нанесение {e.gain:P1}/с   Спад {e.dry:P1}/с   Урон {e.dps:0.#} HP/с");
+            return;
+        }
+        var line = Row(box);
+        ui.Label(line,"Роль",80,Muted);
+        ui.Choice(line,"Роль на поверхности",roles,(int)e.role,i =>
+        {
+            mat.exposure.role = (SurfaceRole)i;
+            if (mat.exposure.gain == 0) { mat.exposure.gain = 1; mat.exposure.dry = .2f; }
+            ChangedLayout();
+        });
+        if (e.role == SurfaceRole.None || e.role == SurfaceRole.Smoke) return;
+        ui.Label(box,"Доли за секунду. 1 = 100%. Штрафы и урон указаны при полном покрытии.");
+        var (left,right) = Columns(box);
+        Range(left,"Нанесение",()=>mat.exposure.gain,v=>mat.exposure.gain=v,10);
+        if (e.role == SurfaceRole.Heat) return;
+        Range(left,"Спад",()=>mat.exposure.dry,v=>mat.exposure.dry=v,10);
+        Range(left,"Передача",()=>mat.exposure.transfer,v=>mat.exposure.transfer=v,2);
+        Range(left,"Урон, HP/с",()=>mat.exposure.dps,v=>mat.exposure.dps=v,100);
+        Range(right,"Штраф хода",()=>mat.exposure.slow,v=>mat.exposure.slow=v);
+        Range(right,"Штраф прыжка",()=>mat.exposure.jumpLoss,v=>mat.exposure.jumpLoss=v);
+        Range(right,"Штраф зарядки",()=>mat.exposure.reloadLoss,v=>mat.exposure.reloadLoss=v);
+        ui.Choice(right,"Тип урона",new[] {"Физический","Взрыв","Огонь","Ток","Химия","Удушье"},
+            (int)e.type,i=>{ mat.exposure.type=(DamageType)i; ChangedLayout(); });
+    }
+
     void Physics(Transform parent)
     {
         var box = ui.Box(parent, Panel);
@@ -234,6 +278,7 @@ internal sealed class MaterialCard
                 Range(right, "Подъём", () => mat.buoyancy, v => mat.buoyancy = v);
                 break;
             case MatKind.Cloth:
+                Range(left, "Отверстие, куб.", () => mat.clothHole, v => mat.clothHole = Mathf.RoundToInt(v), 10, 0, true);
                 Range(left, "Жёсткость", () => mat.clothStiffness, v => mat.clothStiffness = v, 1, .05f);
                 Range(left, "Растяжимость", () => mat.clothStretch, v => mat.clothStretch = v, 3, .05f);
                 Range(left, "Прочность", () => mat.strength, v => mat.strength = v, 100, 0);
@@ -286,9 +331,9 @@ internal sealed class MaterialCard
                 notify();
             }, 0, 12);
             Range(left, "Растекание", () => mat.flowRange, v => mat.flowRange = (int)v, 8, 1, true);
-            Range(right, "Течение", () => mat.flowDamping, v => mat.flowDamping = v);
-            Range(left, "Мин. объём", () => mat.minMass, v => mat.minMass = v, .15f);
-            ui.Label(right, "Течение и мин. объём: 0 — настройки мира", color: Muted, size: 14);
+            Range(right, "Скорость переноса", () => mat.flowDamping, v => mat.flowDamping = v);
+            Range(left, "Порог слияния", () => mat.minMass, v => mat.minMass = v, .15f);
+            ui.Label(right, "Ноль берёт значение из F4 → Вода", color: Muted, size: 14);
         }
         else if (mat.kind == MatKind.Solid && !mat.indestructible)
             ui.Label(heading, "0 — прочность по умолчанию", 210, Muted, 14);

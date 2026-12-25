@@ -47,8 +47,9 @@ internal sealed class RuleEditor : MonoBehaviour
         TMP_FontAsset dynamicFont = null;
         if (font == null || !font.HasCharacter('Я', true, true))
         {
-            dynamicFont = TMP_FontAsset.CreateFontAsset("Segoe UI", "Regular", 48)
-                       ?? TMP_FontAsset.CreateFontAsset("Arial", "Regular", 48);
+            bool mac = Application.platform == RuntimePlatform.OSXEditor || Application.platform == RuntimePlatform.OSXPlayer;
+            dynamicFont = TMP_FontAsset.CreateFontAsset(mac ? "Arial" : "Segoe UI", "Regular", 48)
+                       ?? TMP_FontAsset.CreateFontAsset(mac ? "Segoe UI" : "Arial", "Regular", 48);
             font = dynamicFont;
         }
         if (font == null || !font.HasCharacter('Я', true, true))
@@ -343,6 +344,7 @@ internal sealed class RuleEditor : MonoBehaviour
             ? new MatDef { density = 2f, color = Color.HSVToRGB((id * .618034f) % 1, .55f, .9f) }
             : JsonUtility.FromJson<MatDef>(JsonUtility.ToJson(original));
         mat.id = id;
+        if (original != null) { mat.exposure = original.Contact; mat.exposure.custom = true; }
         string stem = original == null ? "Material" + id : original.name + "Copy";
         mat.name = stem;
         for (int suffix = 2; library.materials.Exists(m => m.name == mat.name); suffix++)
@@ -528,6 +530,9 @@ internal sealed class RuleEditor : MonoBehaviour
         }, 106);
         ui.Button(tools, "Удалить", () => ui.Pick("Удалить правило?", new[] { "Удалить", "Отмена" }, -1,
             i => { if (i == 0) DeleteRule(); }), 84, Error, Danger);
+        if (selected.trigger == RuleTrigger.Contact)
+            ui.Button(title, selected.worldOnly ? "Внешний слой • выключено" : "Внешний слой • разрешить совместимые реакции",
+                () => { selected.worldOnly = !selected.worldOnly; Changed(true); });
         card.Build(library, selected, title, collapsed);
     }
 }

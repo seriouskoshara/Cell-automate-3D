@@ -38,7 +38,9 @@ public partial class BodyManager
         // Transform сохраняет мировое положение и во время выгрузки.
         Vector3 p = (b.go.activeSelf ? b.rb.position : b.go.transform.position) / wc.voxelSize;
         float r = b.radius / wc.voxelSize;
-        if (b.hinge != null && !w.ContainsXZ(b.hinge.cell.x,b.hinge.cell.z)) return false;
+        if (b.hinge != null)
+            foreach (var mount in b.hinge.mounts)
+                if (!w.ContainsXZ(mount.cell.x, mount.cell.z)) return false;
         return (w.MinX==0 || p.x-r>=w.MinX) && (w.MinZ==0 || p.z-r>=w.MinZ) &&
             (w.MaxX==VoxelWorld.MapSide || p.x+r<w.MaxX) && (w.MaxZ==VoxelWorld.MapSide || p.z+r<w.MaxZ);
     }
@@ -46,6 +48,13 @@ public partial class BodyManager
     bool InsideWindow(ClothSheet sheet)
     {
         var sim = sheet.simulation;
+        if (sim.IsCable) return CableInWindow(sheet);
+        if (sheet.Fixture && sheet.sleeping)
+        {
+            if (sheet.windowVersion==w.WindowVersion) return sheet.inWindow;
+            sheet.windowVersion=w.WindowVersion;
+            sheet.inWindow=false;
+        }
         for (int i=0;i<sim.Count;i++)
         {
             if (sim.Torn(i)) continue;
@@ -53,6 +62,7 @@ public partial class BodyManager
             if (!w.ContainsXZ(p.x,p.z)) return false;
             if (sim.IsPinned(i) && !w.ContainsXZ(sheet.anchors[i].x,sheet.anchors[i].z)) return false;
         }
+        sheet.inWindow=true;
         return true;
     }
 
@@ -70,8 +80,17 @@ public partial class BodyManager
         {
             var sheet=clothSheets[i];
             if (!sheet.go || InsideWindow(sheet)) continue;
-            distantCloth.Add(sheet);
-            sheet.go.SetActive(false);
+            // Нетронутую сетку или штору дешевле собрать заново. Повреждённая хранится как любая ткань.
+            if (sheet.unloadIntact!=null)
+            {
+                sheet.unloadIntact();
+                DestroySheet(sheet);
+            }
+            else
+            {
+                distantCloth.Add(sheet);
+                sheet.go.SetActive(false);
+            }
             clothSheets.RemoveAt(i);
         }
     }
@@ -92,8 +111,7 @@ public partial class BodyManager
             var hinge=b.hinge;
             if (hinge!=null && hinge.joint)
             {
-                float angle=Vector3.SignedAngle(hinge.closedRotation*hinge.localReference,
-                    b.go.transform.rotation*hinge.localReference,hinge.axis);
+                float angle=hinge.Angle(b.go.transform.rotation);
                 SetHingeReference(b,angle);
             }
             b.rb.linearVelocity=record.velocity;

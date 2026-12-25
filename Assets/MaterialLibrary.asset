@@ -417,6 +417,86 @@ MonoBehaviour:
     color: {r: 0.22, g: 0.23, b: 0.25, a: 1}
     colorVariation: 0.14
     density: 9
+  - id: 22
+    name: Gravel
+    kind: 5
+    pattern: 2
+    roughness: 0.9
+    detail: 0.94
+    patternScale: 0.5
+    bevel: 0.045
+    color: {r: 0.56, g: 0.5, b: 0.41, a: 1}
+    colorVariation: 0.32
+    density: 7
+  - id: 23
+    name: RoadPaint
+    kind: 5
+    pattern: 1
+    roughness: 0.9
+    detail: 0.26
+    patternScale: 0.5
+    bevel: 0.045
+    color: {r: 0.86, g: 0.84, b: 0.73, a: 1}
+    colorVariation: 0.12
+    density: 9
+  - id: 24
+    name: ChainLink
+    kind: 7
+    clothHole: 5
+    clothStiffness: 0.96
+    clothStretch: 0.5
+    clothSail: 0.12
+    absorbency: 0
+    flammability: 0
+    strength: 5
+    roughness: 0.58
+    metallic: 0.55
+    bevel: 0
+    size: 0.2
+    color: {r: 0.46, g: 0.52, b: 0.52, a: 1}
+    colorVariation: 0.12
+    density: 0.45
+  - id: 25
+    name: Провод
+    kind: 7
+    color: {r: 0.13, g: 0.145, b: 0.16, a: 1}
+    colorVariation: 0.1
+    density: 2.5
+    strength: 12
+    clothStiffness: 0.98
+    clothStretch: 0.14
+    clothSail: 0.04
+    absorbency: 0
+    flammability: 0
+    size: 0.25
+  - id: 26
+    name: Clay
+    kind: 5
+    pattern: 2
+    roughness: 0.87
+    detail: 0.38
+    patternScale: 1
+    bevel: 0.045
+    color: {r: 0.56, g: 0.31, b: 0.19, a: 1}
+    colorVariation: 0.24
+    density: 6
+    erodibility: 0.35
+    strength: 5
+  - id: 27
+    name: Glass
+    kind: 5
+    pattern: 0
+    roughness: 0.12
+    transmission: 0.78
+    color: {r: 0.62, g: 0.82, b: 0.9, a: 1}
+    colorVariation: 0.04
+    density: 2.5
+    size: 1
+    strength: 0.8
+    fragmentStyle: 2
+    fragmentSize: 0.48
+    fragmentSpin: 720
+    fragmentExtras: 4
   rules:
   - enabled: 1
     materialX: Хлопок

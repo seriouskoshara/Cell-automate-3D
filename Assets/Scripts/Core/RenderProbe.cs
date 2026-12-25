@@ -382,7 +382,7 @@ public class RenderProbe : MonoBehaviour
             status = lastReport = "";
             return;
         }
-        if (t.Length == 0 || Application.isBatchMode) return;
+        if (WorldController.HudHidden || t.Length == 0 || Application.isBatchMode) return;
         var panel = new Rect(10,10,Mathf.Min(Screen.width-20,960),Mathf.Min(Screen.height-20,running ? 52 : 720));
         GUI.DrawTexture(panel, Texture2D.blackTexture);
         GUI.Label(new Rect(panel.x+8,panel.y+6,panel.width-16,panel.height-12),t);

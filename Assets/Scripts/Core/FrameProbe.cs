@@ -38,7 +38,7 @@ public class FrameProbe : MonoBehaviour
             running = true;
             lastReport = "Замер идёт...";
         }
-        if (lastReport.Length > 0)
+        if (!WorldController.HudHidden && lastReport.Length > 0)
             GUI.Label(new Rect(10, Screen.height - 60, 600, 50), lastReport);
     }
 

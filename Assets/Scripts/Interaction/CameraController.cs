@@ -4,7 +4,12 @@ public class CameraController
 {
     public float yaw = 35f;
     public float pitch = 80f;
-    public enum HeightMode { Damped, Fixed, Direct }
+    public enum HeightMode
+    {
+        [InspectorName("Плавное слежение")] Damped,
+        [InspectorName("Фиксированная высота")] Fixed,
+        [InspectorName("Без сглаживания")] Direct
+    }
     float focusY, verticalSpeed;
     bool hasFocus;
     public float dist = 90f;

@@ -5,7 +5,6 @@ using UnityEngine;
 // Часть класса BodyManager.
 public partial class BodyManager
 {
-    [Header("Удары и толчки")]
     [Tooltip("Множитель импульса взрыва (скорость тела = импульс * энергия / масса)")]
     public float blastImpulse = 30f;
     [Tooltip("Максимальная прибавка скорости телу от одного взрыва, м/с")]
@@ -63,6 +62,18 @@ public partial class BodyManager
         return m.cellMap.ContainsKey(m.w.Idx(x, y, z));
     }
 
+    internal static bool ContactMaterial(VoxelWorld world,int cell,out byte id,out Vector3 velocity)
+    {
+        id = 0;
+        velocity = default;
+        var m = Instance;
+        if (!m || m.w != world || !m.cellMap.TryGetValue(cell,out var hit) || !hit.b.go) return false;
+        id = hit.b.ptsMat[hit.k];
+        if (hit.b.rb && !hit.b.rb.IsSleeping())
+            velocity = hit.b.rb.GetPointVelocity(hit.b.go.transform.TransformPoint(hit.b.pts[hit.k]));
+        return true;
+    }
+
     static void SetSolidMaterial(Body b, int k, byte id)
     {
         b.vox[b.ptsVox[k]] = b.ptsMat[k] = id;
@@ -105,7 +116,10 @@ public partial class BodyManager
     }
 
     // Толчок тела персонажем: клетка тела, в которую упёрся персонаж, и направление движения
-    public static void PushFromPlayer(int x, int y, int z, Vector3 dir)
+    public static void PushFromPlayer(int x, int y, int z, Vector3 dir) =>
+        PushFromPlayer(x, y, z, dir, Time.fixedDeltaTime);
+
+    public static void PushFromPlayer(int x, int y, int z, Vector3 dir, float dt)
     {
         var m = Instance;
         if (m == null || m.w == null) return;
@@ -122,7 +136,19 @@ public partial class BodyManager
         float mass = Mathf.Max(b.rb.mass, 1f);
         float scale = Mathf.Clamp01(m.pushMassRef / mass);
         Vector3 pt = new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) * m.wc.voxelSize;
-        b.rb.AddForceAtPosition(dir * (m.pushAccel * scale * mass), pt, ForceMode.Force);
+        if (b.hinge != null)
+        {
+            if (b.hinge.locked)
+            {
+                m.mechanicsStatus = b.hinge.lockType == BlockModel.DoorLock.Key ? "Заперто на ключ" : "Закрыто на засов";
+                return;
+            }
+            // Шаг персонажа идёт в Update. Интегрируем силу по времени контакта,
+            // иначе при высоком FPS до одного шага PhysX накопится несколько полных толчков.
+            pt = b.rb.position + b.rb.rotation * b.pts[r.k];
+            b.rb.AddForceAtPosition(dir * (m.pushAccel * scale * mass * dt), pt, ForceMode.Impulse);
+        }
+        else b.rb.AddForceAtPosition(dir * (m.pushAccel * scale * mass), pt, ForceMode.Force);
     }
 
     void BlastImpl(FreeParticles particles, int cx, int cy, int cz, float radius, float power, Vector3 dir)

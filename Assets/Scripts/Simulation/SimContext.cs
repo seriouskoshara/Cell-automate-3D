@@ -8,6 +8,7 @@ public class SimContext
     public readonly SimRandom rnd;
 
     public float minMass = 0.03f;
+    // Совместимость с выключенным VoxelCA. Расчёт жидкости эти два поля не использует.
     public float maxCompress = 0.02f;
     public float minFlow = 0.01f;
     public float flowDamping = 0.5f;

@@ -45,6 +45,7 @@ namespace CellRules
     internal sealed class CompiledRule
     {
         internal int id, mx;
+        internal bool surface;
         internal RuleCond x, y;
         internal float[] thresholds;
         internal CompiledResult[][] sets;
@@ -256,7 +257,7 @@ namespace CellRules
                 // Полный снимок: UI может менять даже вложенные списки во время фонового шага.
                 var r = UnityEngine.JsonUtility.FromJson<Rule>(UnityEngine.JsonUtility.ToJson(source));
                 int x = ids[r.materialX];
-                var cr = new CompiledRule { id = i + 1, mx = x, x = r.condX, y = r.condY,
+                var cr = new CompiledRule { surface = !r.worldOnly, id = i + 1, mx = x, x = r.condX, y = r.condY,
                     thresholds = new float[r.sets.Count], sets = new CompiledResult[r.sets.Count][] };
                 float sum = 0;
                 for (int k = 0; k < r.sets.Count; k++)

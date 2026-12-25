@@ -39,7 +39,7 @@ public class SimMassTest : MonoBehaviour
 
     void OnGUI()
     {
-        if (WorldController.MapOpen) return;
+        if (WorldController.MapOpen || WorldController.HudHidden) return;
         if (GUI.Button(new Rect(Screen.width - 190, Screen.height - 85, 180, 35), "Mass test (F6)")) Run();
     }
 

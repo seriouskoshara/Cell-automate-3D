@@ -5,7 +5,6 @@ using UnityEngine;
 // Вода на месте насыпи вытесняется перед переносом порошка, вода внутри тела — при StampAll.
 public partial class BodyManager
 {
-    [Header("Вытеснение")]
     public bool displacePowder = true;
     [Tooltip("Сколько клеток жидкости тела вытесняют за один тик (остальные ждут следующих тиков)")]
     public int evictPerTick = 48;

@@ -19,8 +19,9 @@ public class SandboxUI
 {
     public Rect panel = new Rect(10, 10, 340, 0);
     public bool regenRequested;
-    internal bool mapRequested;
+    internal bool mapRequested, settingsRequested, hideRequested;
 
+    internal HealthPanel health;
     Vector2 scrollPos;
     RuleEditor editor;
     bool pendingTables;
@@ -29,11 +30,11 @@ public class SandboxUI
     bool showWarnings = true;
     bool showCurrents;
 
-    void DrawCurrents(ref CurrentSettings o, bool gridOnly)
+    internal void DrawCurrents(ref CurrentSettings o, bool gridOnly, bool hasPlayer = true)
     {
-        if (GUILayout.Button((showCurrents ? "▼ " : "▶ ") + "Воздействие течения  ·  " +
+        if (gridOnly && GUILayout.Button((showCurrents ? "▼ " : "▶ ") + "Воздействие течения  ·  " +
             (o.enabled ? "вкл." : "выкл."))) showCurrents = !showCurrents;
-        if (!showCurrents) return;
+        if (gridOnly && !showCurrents) return;
         o.enabled = GUILayout.Toggle(o.enabled, " Включить воздействие течения");
         bool wasEnabled = GUI.enabled;
         GUI.enabled = wasEnabled && o.enabled;
@@ -46,8 +47,8 @@ public class SandboxUI
         {
             o.bodies = GUILayout.Toggle(o.bodies, " Снос и поворот тел");
             o.cloth = GUILayout.Toggle(o.cloth, " Отклонение ткани");
-            o.player = GUILayout.Toggle(o.player, " Снос игрока");
-            o.particles = GUILayout.Toggle(o.particles, " Перенос частиц и листьев");
+            if (hasPlayer) o.player = GUILayout.Toggle(o.player, " Снос игрока");
+            o.particles = GUILayout.Toggle(o.particles, " Перенос частиц");
             GUILayout.Label("Изменения мира");
             o.erosion = GUILayout.Toggle(o.erosion, " Размывание грунта");
             o.pressure = GUILayout.Toggle(o.pressure, " Разрушение напором");
@@ -100,44 +101,102 @@ public class SandboxUI
         editor = null;
     }
 
-    public bool OverUI(Vector2 mp, float uiScale)
+    public bool OverUI(Vector2 mp, float uiScale, bool panelVisible = true)
     {
-        return RulesOpen || mp.x <= panel.xMax * uiScale ||
+        return RulesOpen || (panelVisible && mp.x <= panel.xMax * uiScale) ||
                (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject());
     }
 
-    float Slider(string label, float v, float a, float b)
+    float Slider(string label, float v, float a, float b, float step=0)
     {
         GUILayout.BeginHorizontal();
         GUILayout.Label(label, GUILayout.Width(110));
+        float before = v;
         v = GUILayout.HorizontalSlider(v, a, b);
+        if (v != before && step>0) v=Mathf.Clamp(Mathf.Round(v/step)*step,a,b);
         GUILayout.Label(v.ToString("0.###"), GUILayout.Width(46));
         GUILayout.EndHorizontal();
         return v;
     }
 
-    public void Draw(SandboxState s, MaterialLibrary library, MaterialRegistry reg, CellOperations ops, bool liquidControls = false)
+    internal void DrawPowerLines(PowerLineSettings lines, MaterialLibrary library)
     {
-        regenRequested = mapRequested = false;
+        lines.enabled=GUILayout.Toggle(lines.enabled," Строить ЛЭП");
+        if (lines.enabled)
+        {
+            int Cells(string name,int value,int min,int max) => Mathf.RoundToInt(Slider(name,value,min,max,1));
+            lines.height=Cells("Высота, кл.",lines.height,PowerLineSettings.MinHeight,PowerLineSettings.MaxHeight);
+            lines.followPlots=GUILayout.Toggle(lines.followPlots," По границам участков");
+            if (!lines.followPlots)
+                lines.step=Cells("Шаг опор, кл.",lines.step,PowerLineSettings.MinStep,PowerLineSettings.MaxStep);
+            lines.count=Cells("Проводов",lines.count,1,PowerLineSettings.MaxWires);
+            if (lines.count>1)
+                lines.spacing=Cells("Интервал, кл.",lines.spacing,1,PowerLineSettings.MaxSpacing);
+            lines.minSag=Slider("Мин. провис, %",lines.minSag,0,lines.maxSag,.1f);
+            lines.maxSag=Slider("Макс. провис, %",lines.maxSag,lines.minSag,PowerLineSettings.MaxSag,.1f);
+            lines.wireId=Pick("Провод",lines.wireId,MatKind.Cloth);
+            lines.poleId=Pick("Опора",lines.poleId,MatKind.Solid);
+            lines.insulatorId=Pick("Изолятор",lines.insulatorId,MatKind.Solid);
+        }
+        GUILayout.Label("Изменения применятся при перегенерации мира (R).");
+
+        int Pick(string label,int id,MatKind kind)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(label,GUILayout.Width(83));
+            int direction=GUILayout.Button("◀",GUILayout.Width(28)) ? -1 : 0;
+            bool valid=PowerLineSettings.Matches(library,id,kind);
+            string name=valid ? library.materials[id].name : "Выберите";
+            if (GUILayout.Button(name))
+            {
+                if (valid) OpenMaterials(library,id);
+                else direction=1;
+            }
+            if (GUILayout.Button("▶",GUILayout.Width(28))) direction=1;
+            GUILayout.EndHorizontal();
+            if (direction==0) return id;
+            int n=library.materials.Count;
+            for (int i=1;i<=n;i++)
+            {
+                int next=(Mathf.Clamp(id,0,n-1)+direction*i+n)%n;
+                if (PowerLineSettings.Matches(library,next,kind)) return next;
+            }
+            return id;
+        }
+    }
+
+    public void Draw(SandboxState s, MaterialLibrary library, MaterialRegistry reg, CellOperations ops,
+        bool liquidControls = false)
+    {
+        regenRequested = mapRequested = settingsRequested = hideRequested = false;
         if (RulesOpen) return;
         int n = reg.n;
 
+        var previousMatrix = GUI.matrix;
         GUI.matrix = Matrix4x4.Scale(new Vector3(s.uiScale, s.uiScale, 1f));
         panel.height = Screen.height / s.uiScale - 20f;
         GUI.Box(panel, "");
         GUILayout.BeginArea(new Rect(panel.x + 8, panel.y + 8, panel.width - 16, panel.height - 16));
         scrollPos = GUILayout.BeginScrollView(scrollPos);
 
-        if (!liquidControls && GUILayout.Button("Карта мира  (M)", GUILayout.Height(28))) mapRequested = true;
+        if (!liquidControls)
+        {
+            GUILayout.BeginHorizontal();
+            settingsRequested = GUILayout.Button("Настройки  (F4)", GUILayout.Height(28));
+            mapRequested = GUILayout.Button("Карта мира  (M)", GUILayout.Height(28));
+            GUILayout.EndHorizontal();
+            hideRequested = GUILayout.Button("Скрыть интерфейс  (F1)");
+            health?.Controls(s.selected,reg.surfaces);
+        }
         s.paused = GUILayout.Toggle(s.paused, " Пауза (Space)");
-        s.stepsPerSecond = Slider("Шагов в секунду", s.stepsPerSecond, 5f, 120f);
-        s.brush = Mathf.RoundToInt(Slider("Кисть", s.brush, 1, 10));
+        s.stepsPerSecond = Slider("Тиков в секунду", s.stepsPerSecond, 5f, 120f);
+        s.brush = Mathf.RoundToInt(Slider("Радиус кисти, кл.", s.brush, 1, 10));
         if (liquidControls)
         {
-            s.flowDamping = Slider("Скорость течения", s.flowDamping, 0.1f, 1f);
-            s.minMass = Slider("Мин. масса воды", s.minMass, 0.005f, 0.15f);
+            s.flowDamping = Slider("Скорость переноса", s.flowDamping, 0.1f, 1f);
+            s.minMass = Slider("Порог слияния", s.minMass, 0.005f, 0.15f);
+            DrawCurrents(ref s.currents, true);
         }
-        DrawCurrents(ref s.currents, liquidControls);
         if (GUILayout.Button("Перегенерировать мир (R)")) regenRequested = true;
         if (GUILayout.Button("Редактор материалов (" + (library.materials.Count - 1) + ")", GUILayout.Height(32)))
         {
@@ -184,5 +243,6 @@ public class SandboxUI
 
         GUILayout.EndScrollView();
         GUILayout.EndArea();
+        GUI.matrix = previousMatrix;
     }
 }

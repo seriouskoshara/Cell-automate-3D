@@ -5,54 +5,49 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 #endif
 
-
 public class WorldController : MonoBehaviour
 {
-    [Header("Grid")]
-    public int sx = 128;
-    public int sy = 64;
-    public int sz = 128;
-    public float voxelSize = 0.25f;
+    [Min(1)] public int sx = 128;
+    [Min(1)] public int sy = 64;
+    [Min(1)] public int sz = 128;
+    [Min(.0001f)] public float voxelSize = 0.25f;
 
-
-    [Header("World")]
     public int seed = 12345;
     public bool randomSeed = false;
 
+    public SettlementMode settlement;
+    [Range(15,85)] public int occupiedPercent = 55;
+    [Range(0,3)] public int houseTurns;
+    public BlockModel[] houseModels = Array.Empty<BlockModel>();
 
-    [Header("Застройка")]
-    [InspectorName("Режим при запуске")] public SettlementMode settlement;
-    [Range(15,85), InspectorName("Обжитые дворы, %")] public int occupiedPercent = 55;
-    [Range(0,3), InspectorName("Поворот стенда × 90°")] public int houseTurns;
-    [InspectorName("Каталог домов")] public BlockModel[] houseModels = Array.Empty<BlockModel>();
+    [Tooltip("Для деревни до и после падения. В игре изменения применяются при перегенерации мира (R).")]
+    public PowerLineSettings powerLines = new();
 
     SettlementMode activeSettlement;
     HouseWorld buildings;
-    internal bool HiddenRoof(int x,int y,int z) => buildings!=null && vr.HiddenRoof(x,y,z,w.g[w.Idx(x,y,z)]);
 
-    [Header("Открытый мир")]
     [Tooltip("Карта 8192 × 8192, высота 256. Выключите для фиксированного стенда.")]
     public bool openWorld;
-    [Tooltip("Продолжать изменения клеток при том же фиксированном seed и профиле генерации. Тела и ткань живут в пределах забега.")]
+    [Tooltip("Продолжать изменения клеток при том же фиксированном семени и профиле генерации. Тела и ткань живут в пределах забега.")]
     public bool keepTerrain;
     [Tooltip("При возвращении учитывать прошедшие тики для времени жизни газов и эффектов. Выключите для полной заморозки.")]
     public bool distantLifetimes = true;
-    [InspectorName("Радиус окна (колонки)"), Range(0,20)]
-    [Tooltip("При запуске. Сторона квадрата равна двум радиусам. 0 — взять размеры Grid X/Z. Одна колонка = 16 клеток.")]
+    [Range(0,20)]
+    [Tooltip("При запуске. Сторона квадрата равна двум радиусам. 0 — использовать размеры сетки X/Z. Радиус 1 округляется до 2. Одна колонка = 16 клеток.")]
     public int windowRadius;
-    [InspectorName("Запас за кадром (колонки)"), Range(0,4)]
+    [Range(0,4)]
     [Tooltip("Уменьшает задержку сдвига, когда дальний угол обзора приближается к краю окна.")]
     public int viewReserve = 1;
-    [InspectorName("Задержка сдвига (колонки)"), Range(0,3)]
+    [Range(0,3)]
     public int windowMargin = 1;
-    [InspectorName("Предзагрузка (колонки)"), Range(0,WorldWindow.MaxPrefetch)]
+    [Range(0,WorldWindow.MaxPrefetch)]
     [Tooltip("Дополнительная ширина за окном со всех сторон с округлением до целых квадратов. 0 — по запросу.")]
     public int prefetchColumns = 1;
-    [InspectorName("Сторона квадрата (колонки)"), Range(1,WorldWindow.MaxSide)]
+    [Range(1,WorldWindow.MaxSide)]
     public int tileSide = 2;
-    [InspectorName("Квадратов за задачу"), Range(1,WorldWindow.MaxBatch)]
+    [Range(1,WorldWindow.MaxBatch)]
     public int tilesPerBatch = 8;
-    [InspectorName("Защитное кольцо (колонки)"), Min(1)]
+    [Min(1)]
     [Tooltip("Заморозить симуляцию у неизвестной границы. Действует также в фиксированном мире.")]
     public int borderRing = 1;
     internal int WindowSize => window == null ? 0 : Mathf.Min(w.ncx,w.ncz);
@@ -66,6 +61,7 @@ public class WorldController : MonoBehaviour
     bool requestMap;
     static WorldController viewer;
     internal static bool MapOpen => viewer && viewer.map!=null;
+    internal static bool HudHidden { get; private set; }
     string sessionFolder;
     bool persistentWindow, useWindow;
     Exception reportedWindowError;
@@ -78,99 +74,76 @@ public class WorldController : MonoBehaviour
     internal WorldWindow Window => window;
 #endif
 
-    [Header("Generation")]
     public GenSettings gen = new GenSettings();
 
-
-    [Header("Sky")]
     public bool ventAtCeiling = true;
 
-
-    [Header("Simulation")]
-    public float stepsPerSecond = 30f;
-    public int brush = 3;
+    [Range(5,120)] public float stepsPerSecond = 30f;
+    [Range(1,10)] public int brush = 3;
     [Tooltip("Считать тики в фоновом потоке (главный поток не ждёт симуляцию)")]
     public bool simInBackground = true;
 
-
-    [Header("Simulation levels (around player)")]
     public bool simLevels = true;
-    public int fullRadius = 1;
-    public int reducedPeriod = 4;
+    [Min(0)] public int fullRadius = 1;
+    [Min(1)] public int reducedPeriod = 4;
     public bool simSleep = true;
-    public int sleepAfter = 20;
+    [Min(1)] public int sleepAfter = 20;
 
-
-    [Header("Radius tied to camera")]
     public bool simRadiusAuto = true;
-    public float autoRadiusScale = 0.8f;
-    public int minFullRadius = 1;
-    public int maxFullRadius = 6;
-    [Header("Top-down camera")]
+    [Min(.001f)] public float autoRadiusScale = 0.8f;
+    [Min(0)] public int minFullRadius = 1;
+    [Min(0)] public int maxFullRadius = 6;
+
     public CameraController.HeightMode cameraHeightMode = CameraController.HeightMode.Damped;
     [Tooltip("90° — строго сверху. Прежний наклон — 50°.")]
     [Range(15f, 90f)] public float cameraPitch = 80f;
     [Tooltip("Время сглаживания высоты в секундах. Больше — плавнее.")]
     [Min(0.01f)] public float cameraSmoothTime = 0.4f;
-    [Tooltip("В режиме Fixed высота точки обзора в клетках от дна мира. При 90° высота камеры равна этому значению плюс дистанция.")]
+    [Tooltip("В режиме фиксированной высоты высота точки обзора в клетках от дна мира. При 90° высота камеры равна этому значению плюс дистанция.")]
     public float cameraBaseLevel = 0f;
-    public float maxCameraDist = 120f;
+    [Min(20)] public float maxCameraDist = 120f;
     [Tooltip("Дистанция в клетках. 0 разрешает зум колесом.")]
-    public float lockCameraDist = 0f;
+    [Min(0)] public float lockCameraDist = 0f;
 
-
-    [Header("Выгрузка колонок — только фиксированный мир")]
     public bool streamColumns = false;
     [Tooltip("Радиус загрузки в колонках (колонка = 16 клеток по X и Z)")]
-    public int streamLoadRadius = 6;
+    [Min(0)] public int streamLoadRadius = 6;
     [Tooltip("На сколько колонок радиус выгрузки больше радиуса загрузки")]
-    public int unloadMargin = 2;
+    [Min(0)] public int unloadMargin = 2;
 
-
-    [Header("Расчёт жидкостей")]
-    [InspectorName("Пропуск сухих слоёв и заполненных клеток")]
     [Tooltip("Пропускать слои без жидкости и клетки без места для переноса. Смешивание продолжается.")]
     public bool skipDryLayers = true;
-    [InspectorName("Ускоренное смешивание двух жидкостей")]
     [Tooltip("Сохраняет порядок обмена и объёмы. Для трёх и четырёх компонентов используется общий расчёт.")]
     public bool fastDiffusion = true;
-    [Header("Частота шагов жидкости")]
     [Tooltip("Включено: частота шагов воды подбирается по измеренной стоимости; чем больше воды, тем реже шаги. Выключено: один шаг воды за тик")]
     public bool adaptiveLiquid = true;
     [Tooltip("Максимальная (стандартная) частота шагов воды, 1/с")]
-    public float liquidRateMax = 60f;
+    [Min(1)] public float liquidRateMax = 60f;
     [Tooltip("Минимальная частота шагов воды, 1/с (не меньше значения, при котором чанк не успевает заснуть)")]
-    public float liquidRateMin = 5f;
+    [Min(1)] public float liquidRateMin = 5f;
     [Tooltip("Доля бюджета тика, которую можно тратить на воду (0.05 ... 1)")]
     [Range(0.05f, 1f)] public float liquidShare = 0.25f;
-    [Tooltip("Масштабировать перенос воды за шаг, чтобы скорость растекания не зависела от частоты шагов")]
+    [Tooltip("При нескольких шагах за тик уменьшать объём переноса за шаг. При редких шагах множитель не превышает 1.")]
     public bool liquidSpeedComp = true;
-    [Tooltip("Максимальный множитель переноса за шаг при редких шагах")]
-    public float liquidSpeedMax = 2f;
+    [Tooltip("Верхняя граница множителя переноса. Значения выше 1 ограничены для устойчивости расчёта.")]
+    [Range(.25f, SimulationManager.MaxStableFlowScale)] public float liquidSpeedMax = SimulationManager.MaxStableFlowScale;
 
-
-    [Header("Воздействие течения")]
     public CurrentSettings currents = CurrentSettings.Default;
 
-    [Header("Liquids (mass based)")]
-    public float minMass = 0.03f;
-    public float maxCompress = 0.02f;
-    public float minFlow = 0.01f;
-    public float flowDamping = 0.5f;
+    [Range(.001f,.15f)] public float minMass = 0.03f;
+    [Range(.01f,1)] public float flowDamping = 0.5f;
 
-
-    [Header("Materials")]
     public MaterialLibrary library;
 
-
-    [Header("Look")]
     public float heightShade = 1.5f;
     public bool shadows = true;
-    public float uiScale = 1f;
+    [Range(.5f,2)] public float uiScale = 1f;
 
-
-    [Header("Player")]
     public bool playerEnabled = true;
+    public VitalSettings playerVitals = new VitalSettings();
+    public VitalSettings enemyVitals = new VitalSettings { maxHP = 60 };
+    ActorCombat combat;
+    readonly HealthPanel health = new HealthPanel();
     public bool useBlockPlayer = true;
     public BlockModel playerModel;
     public BlockModel weaponModel;
@@ -178,22 +151,18 @@ public class WorldController : MonoBehaviour
     [Range(4,6)] public float playerDiameterCells = 5;
     BlockModel examplePlayer;
 
-
     // [Э8] Частицы и стрельба
-    [Header("Particles and shooting")]
     public bool shooterEnabled = true;
-    public int maxParticles = 6000;
-    [InspectorName("Детализация осколков")] public bool animateFragments = true;
-    [Range(0, 4096), InspectorName("Лимит декоративных частиц")] public int detailBudget = 2048;
-    [Range(0, 100), InspectorName("Шанс удаления при посадке (%)")]
-    [Tooltip("Для всех свободных частиц. 0 — возвращать в мир, 100 — удалять при посадке.")]
+    [Min(100)] public int maxParticles = 6000;
+    public bool animateFragments = true;
+    [Range(0, 4096)] public int detailBudget = 2048;
+    [Range(0, 100)]
+    [Tooltip("Для жидкости и возвращаемых обломков. При 100 % все частицы исчезают при посадке.")]
     public int particleRemovalPercent;
-    [InspectorName("Возвращать обломки в мир")]
     [Tooltip("При выключении твёрдые и сыпучие осколки исчезают при посадке. Жидкости используют прежний шанс удаления.")]
     public bool returnDebrisToWorld;
-    [Min(0), InspectorName("Порог рассыпания (воксели)"), Tooltip("Максимум вокселей в куске для рассыпания. 0 отключает порог.")]
+    [Min(0), Tooltip("Максимум вокселей в куске для рассыпания. 0 отключает порог.")]
     public int tinyPieceCells = 4;
-
 
     // [Э9] Хуки для воксельных тел: вызываются вокруг шагов тика (в фоновом потоке, если simInBackground)
     public Action simBeforeSteps;
@@ -211,6 +180,7 @@ public class WorldController : MonoBehaviour
     CameraController camCtl;
     VoxelBrush vb;
     SandboxUI ui;
+    internal bool SettingsOpen => graphicsPanel.open;
     public bool EditingRules => ui != null && (ui.RulesOpen || ui.Typing);
     SandboxState st;
     PlayerController player;
@@ -218,12 +188,11 @@ public class WorldController : MonoBehaviour
     ColumnStore store;
     internal ColumnStore Columns => store;
     ColumnStreamer streamer;
-    [Header("Визуал")]
     [Range(0,32)] public int materialLights = 12;
     [Range(0,.1f)] public float hazeDensity = .006f;
     public Color hazeColor = new Color(.67f,.78f,.89f);
-    [InspectorName("Фильтры игры")] public bool visualFilters = true;
-    [InspectorName("Сглаживание SMAA")] public bool smoothEdges = true;
+    public bool visualFilters = true;
+    public bool smoothEdges = true;
     [Range(0, 1)] public float bloomIntensity = .32f;
     [Range(-30, 30)] public float contrast = 6;
     [Range(-30, 30)] public float saturation = 5;
@@ -257,11 +226,34 @@ public class WorldController : MonoBehaviour
     bool pendingRegen;
 
 
+    // Предпросмотр в инспекторе и запуск используют одни и те же размеры.
+    public bool UsesWindow => settlement == SettlementMode.Terrain ? openWorld : settlement != SettlementMode.House;
+
+    public Vector3Int InitialGridSize
+    {
+        get
+        {
+            if (!UsesWindow) return new Vector3Int(sx, sy, sz);
+            if (windowRadius <= 0) return new Vector3Int(sx, VoxelWorld.MapHeight, sz);
+            int side = 2 * Mathf.Clamp(windowRadius, 2, 20) * VoxelWorld.ChunkSize;
+            return new Vector3Int(side, VoxelWorld.MapHeight, side);
+        }
+    }
+
+    public string GridError()
+    {
+        var size = InitialGridSize;
+        if (UsesWindow && (size.x < 64 || size.z < 64 || size.x % 32 != 0 || size.z % 32 != 0 ||
+                           size.x > VoxelWorld.MapSide || size.z > VoxelWorld.MapSide))
+            return $"Для окна задайте размеры X и Z от 64 до {VoxelWorld.MapSide} клеток, кратные 32.";
+        if (!UsesWindow && !VoxelWorld.FitsMassArray(size.x, size.y, size.z))
+            return "Сетка превышает лимит памяти. Уменьшите размеры мира.";
+        return settlement == SettlementMode.House ? HouseWorld.StandError(size.x, size.y, size.z) : null;
+    }
+
     void Start()
     {
         if (minMass <= 0f) minMass = 0.03f;
-        if (maxCompress <= 0f) maxCompress = 0.02f;
-        if (minFlow <= 0f) minFlow = 0.01f;
         if (flowDamping <= 0f) flowDamping = 0.5f;
         if (autoRadiusScale <= 0f) autoRadiusScale = 0.8f;
         if (minFullRadius < 0) minFullRadius = 0;
@@ -273,18 +265,18 @@ public class WorldController : MonoBehaviour
 
 
         activeSettlement = settlement;
-        useWindow = activeSettlement==SettlementMode.Terrain ? openWorld : activeSettlement!=SettlementMode.House;
-        if (useWindow && windowRadius>0)
-            sx = sz = 2 * Mathf.Clamp(windowRadius,2,20) * VoxelWorld.ChunkSize;
-        if (useWindow && (sx < 64 || sz < 64 || sx % 32 != 0 || sz % 32 != 0 ||
-            sx > VoxelWorld.MapSide || sz > VoxelWorld.MapSide))
-            throw new ArgumentException("Для открытого мира задайте локальное окно X/Z от 64, кратное 32");
+        useWindow = UsesWindow;
+        string error = GridError();
+        if (error != null) throw new ArgumentException(error);
+        var size = InitialGridSize;
+        sx = size.x;
+        sz = size.z;
         if (useWindow && !VoxelWorld.FitsMassArray(sx, VoxelWorld.MapHeight, sz))
         {
             Debug.LogWarning($"Окно {sx} × {sz} превышает лимит памяти сетки. Используем окно 256 × 256. Размер карты не меняется.", this);
             sx = sz = 256;
         }
-        w = new VoxelWorld(sx, useWindow ? VoxelWorld.MapHeight : sy, sz);
+        w = new VoxelWorld(sx, size.y, sz);
         w.current.Configure(currents);
         ops = new CellOperations(w);
         reg = new MaterialRegistry();
@@ -315,12 +307,15 @@ public class WorldController : MonoBehaviour
                 equippedPlayer = WeaponMount.Equip(source, shooterEnabled ? weaponModel : null);
                 if (equippedPlayer) source = equippedPlayer;
             }
-            player = new PlayerController(w, reg, source, voxelSize, playerDiameterCells);
+            player = new PlayerController(w, reg, source, voxelSize, playerDiameterCells, playerVitals,cameraTarget:true);
+            combat = new ActorCombat(w,ops,reg,voxelSize,player,useBlockPlayer ? (examplePlayer ? examplePlayer : playerModel) : null,enemyVitals);
+            ui.health = health;
         }
 
 
         // [Э8]
         fp = new FreeParticles(w, ops, reg, maxParticles);
+        fp.combat = combat;
         sim.SetParticles(fp);
         fp.SetLibrary(library);   // [Э8б]
         if (player != null && shooterEnabled) shooter = new Shooter(w, reg, fp, player, camCtl, ops, library);
@@ -344,6 +339,7 @@ public class WorldController : MonoBehaviour
 
     void OnDisable()
     {
+        HudHidden = false;
         CloseMap();
         JoinSimulation();
         ui?.CloseRules();
@@ -363,6 +359,7 @@ public class WorldController : MonoBehaviour
         fp?.Dispose();
         look?.Dispose();
         vr?.Dispose();
+        combat?.Clear();
         player?.Dispose();
         if (equippedPlayer) Destroy(equippedPlayer);
         if (examplePlayer)
@@ -470,23 +467,53 @@ public class WorldController : MonoBehaviour
         window?.Retry();
     }
 
-    // Старый профиль с теми же ID 0..20 остаётся доступен при добавлении асфальта.
+    // При добавлении дорожных материалов сохраняем доступ к прежним профилям рельефа.
     internal static string TerrainFolder(string root,int seed,GenSettings settings,MaterialLibrary library)
     {
         var profile=new System.Text.StringBuilder(JsonUtility.ToJson(settings));
         string Folder() => System.IO.Path.Combine(root,"Terrain",ColumnGenerator.Version+"_"+seed+"_"+Hash128.Compute(profile.ToString()));
         var materials=library.materials;
-        string previous=null;
+        bool glass=materials.Count>=28 && materials[^1].name=="Glass" && materials[^1].kind==MatKind.Solid;
+        bool clay=(materials.Count==27 || glass && materials.Count==28) && materials[26].name=="Clay" && materials[26].kind==MatKind.Solid;
+        bool cables=(materials.Count==26 || clay) && materials[PowerLineSettings.DefaultWire].kind==MatKind.Cloth;
+        bool mesh=(materials.Count==25 || cables) && materials[24].name==ChainLink.Name;
+        bool roads=(materials.Count==24 || mesh) && materials[22].name=="Gravel" && materials[23].name=="RoadPaint";
+        string withClay=null,previous=null,withAsphalt=null,withRoads=null,withMesh=null,withCables=null,solidMesh=null,solidCables=null;
         for (int i=0;i<materials.Count;i++)
         {
             var m=materials[i];
-            if (i==21 && materials.Count==22 && m.name=="Asphalt" && m.kind==MatKind.Solid)
+            if (i==21 && (materials.Count==22 || roads) && m.name=="Asphalt" && m.kind==MatKind.Solid)
                 previous=Folder();
+            if (i==22 && roads) withAsphalt=Folder();
+            if (i==24 && mesh && roads)
+            {
+                withRoads=Folder();
+                // До перехода на ткань ID 24 входил в профиль как твёрдый материал.
+                int length=profile.Length;
+                profile.Append('|').Append(m.name).Append('/').Append((int)MatKind.Solid);
+                solidMesh=Folder();
+                if (cables)
+                {
+                    profile.Append('|').Append(materials[25].name).Append('/').Append((int)materials[25].kind);
+                    solidCables=Folder();
+                }
+                profile.Length=length;
+            }
+            if (i==25 && cables && mesh && roads) withMesh=Folder();
+            if (glass && i==materials.Count-1 && materials[26].name=="Clay") withClay=Folder();
+            if (i==26 && clay && cables && mesh && roads) withCables=Folder();
             profile.Append('|').Append(m.name).Append('/').Append((int)m.kind);
         }
         string current=Folder();
-        return previous!=null && !System.IO.Directory.Exists(current) && System.IO.Directory.Exists(previous)
-            ? previous : current;
+        if (System.IO.Directory.Exists(current)) return current;
+        if (System.IO.Directory.Exists(withClay)) return withClay;
+        if (System.IO.Directory.Exists(withCables)) return withCables;
+        if (System.IO.Directory.Exists(solidCables)) return solidCables;
+        if (System.IO.Directory.Exists(solidMesh)) return solidMesh;
+        if (withMesh!=null && System.IO.Directory.Exists(withMesh)) return withMesh;
+        if (withRoads!=null && System.IO.Directory.Exists(withRoads)) return withRoads;
+        if (withAsphalt!=null && System.IO.Directory.Exists(withAsphalt)) return withAsphalt;
+        return previous!=null && System.IO.Directory.Exists(previous) ? previous : current;
     }
 
     void StartWindow()
@@ -520,16 +547,17 @@ public class WorldController : MonoBehaviour
         if (fp != null) { fp.Clear(); fp.ResetStats(); }
         if (activeSettlement!=SettlementMode.Terrain)
             buildings=new HouseWorld(this,w,currentSeed,activeSettlement);
+        vr.buildings=buildings;
         if (useWindow) StartWindow();
         else if (buildings!=null) buildings.Stand(w,ops);
         else WorldGenerator.Generate(w, ops, library, currentSeed, gen);
         ops.ResetCounters();
         if (!w.Windowed) w.WakeAll();
-        buildings?.InstallDoors(this,w,FindAnyObjectByType<BodyManager>());
+        buildings?.InstallFixtures(this,w,FindAnyObjectByType<BodyManager>());
         if (player != null)
         {
             player.houseSpawn=buildings?.spawn;
-            player.Respawn(voxelSize);
+            combat.Respawn();
         }
     }
 
@@ -585,8 +613,10 @@ public class WorldController : MonoBehaviour
         // Всё, что трогает мир, выполняется только когда фоновый тик закончен
         JoinSimulation();
         w.current.Configure(currents);
+        combat?.ResolveBlasts();
 
         if (ui.ConsumeEditorChanges(ref selected)) RebuildTables();
+        else if (reg.StepsPerSecond != stepsPerSecond) reg.SetStepRate(library, stepsPerSecond);
         if (pendingRegen)
         {
             pendingRegen = false;
@@ -621,7 +651,11 @@ public class WorldController : MonoBehaviour
 
         if (player != null)
         {
-            if (!graphicsPanel.open && !EditingRules && shooter?.Editing != true) player.Tick(Time.deltaTime, camCtl.yaw, voxelSize);
+            health.Apply(combat,player,reg.surfaces);
+            float actorDt = paused ? 0 : Time.deltaTime;
+            if (!graphicsPanel.open && !EditingRules && shooter?.Editing != true)
+                player.Tick(actorDt,camCtl.yaw,voxelSize,combat.Respawn);
+            if (!paused) combat.Step(actorDt);
             int fx, fy, fz;
             player.CellPos(voxelSize, out fx, out fy, out fz);
             sim.SetFocus(fx, fy, fz);
@@ -631,7 +665,7 @@ public class WorldController : MonoBehaviour
 
 
             // [Э8] Стрельба
-            if (!graphicsPanel.open && shooter != null && !EditingRules) shooter.Update(Time.deltaTime, voxelSize, pointerOverUI);
+            if (!graphicsPanel.open && shooter != null && !EditingRules) shooter.Update(actorDt, voxelSize, pointerOverUI,vr.ViewLimit);
             if (!EditingRules && shooter == null) player.PrepareRig(Time.deltaTime, voxelSize);
 
 
@@ -649,7 +683,7 @@ public class WorldController : MonoBehaviour
                 if (window.Follow(fx,fz,ring,safe,EffectiveMargin) && manager)
                 {
                     manager.WindowChanged(this);
-                    buildings?.InstallDoors(this,w,manager);
+                    buildings?.InstallFixtures(this,w,manager);
                 }
                 if (window.Error != null && window.Error != reportedWindowError)
                 {
@@ -701,8 +735,6 @@ public class WorldController : MonoBehaviour
 
 
         ctx.minMass = minMass;
-        ctx.maxCompress = maxCompress;
-        ctx.minFlow = minFlow;
         ctx.flowDamping = flowDamping;
 
 
@@ -758,12 +790,7 @@ public class WorldController : MonoBehaviour
         if (player != null)
             vr.PlantContact(player.pos + Vector3.up * (.5f * player.height),
                 new Vector3(player.radius, .5f * player.height, player.radius), Quaternion.identity);
-        if (buildings!=null && player!=null)
-        {
-            var p=Vector3Int.FloorToInt(player.pos/voxelSize);
-            var village=buildings.village;
-            vr.ViewInterior(buildings.Interior(p),village!=null && village.NearWall(p) ? village : null,p.y);
-        }
+        vr.PlayerView(camCtl.cam,player);
         vr.Render(viewReserve);
         if (bodyManager != null) bodyManager.RenderBodies(this);
         shooter?.QueueLights(vr);
@@ -805,6 +832,7 @@ public class WorldController : MonoBehaviour
 
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current; var ms = Mouse.current;
+        if (kb != null && !EditingRules && kb.f1Key.wasPressedThisFrame) HudHidden = !HudHidden;
         if (kb == null || ms == null) return;
         if (!typing)
         {
@@ -825,6 +853,7 @@ public class WorldController : MonoBehaviour
         lmb = ms.leftButton.isPressed; rmb = ms.rightButton.isPressed;
         mpos = ms.position.ReadValue();
 #else
+        if (!EditingRules && Input.GetKeyDown(KeyCode.F1)) HudHidden = !HudHidden;
         if (!typing)
         {
             if (Input.GetKey(KeyCode.Q)) rot -= 1;
@@ -844,7 +873,7 @@ public class WorldController : MonoBehaviour
         lmb = Input.GetMouseButton(0); rmb = Input.GetMouseButton(1);
         mpos = Input.mousePosition;
 #endif
-        bool over = ui.OverUI(mpos, uiScale);
+        bool over = ui.OverUI(mpos, uiScale, panelVisible: !HudHidden);
         pointerOverUI = over;   // [Э8]
         camCtl.Rotate(rot, Time.deltaTime);
         if (!over) camCtl.Zoom(scroll);
@@ -858,6 +887,7 @@ public class WorldController : MonoBehaviour
         brush = Mathf.Clamp(brush + br, 1, 10);
         if (pause) paused = !paused;
         if (regen) BuildWorld();
+        if (player != null && player.life.Dead) return;
 
 
         // [Э8] В режиме стрельбы кисть отключена
@@ -867,7 +897,7 @@ public class WorldController : MonoBehaviour
             if (BodyManager.Instance) BodyManager.Instance.HangSelectedCloth(camCtl.cam.ScreenPointToRay(mpos), library.materials[selected]);
         }
         else if (!over && !shooting && (lmb || rmb))
-            vb.Paint(camCtl.cam, mpos, lmb ? selected : (byte)0, brush, voxelSize);
+            vb.Paint(camCtl.cam, mpos, lmb ? selected : (byte)0, brush, voxelSize,vr.ViewLimit);
     }
 
 
@@ -879,9 +909,16 @@ public class WorldController : MonoBehaviour
             return;
         }
         long t0 = PerfStats.Now();
-        if (ready && !EditingRules && shooter?.Editing != true) graphicsPanel.Draw(this);
-        if (!graphicsPanel.open) DrawGui();
-        if (graphics.counters) quality.Draw();
+        if (ready && !EditingRules && shooter?.Editing != true)
+            graphicsPanel.Draw(this, ui, buildings?.village != null ? powerLines : null);
+        // Карта, настройки и мастерская открываются по своим клавишам даже при скрытой панели.
+        if (!graphicsPanel.open && Event.current.type != EventType.Used)
+        {
+            if (shooter?.Editing == true) shooter.Draw();
+            else if (!HudHidden) DrawGui();
+            else if (ready && player != null && !EditingRules && player.life.Dead) HealthPanel.Death(player.life);
+        }
+        if (!HudHidden && graphics.counters && !graphicsPanel.open) quality.Draw();
         PerfStats.guiTicks += PerfStats.Now() - t0;
     }
 
@@ -894,8 +931,6 @@ public class WorldController : MonoBehaviour
         st.paused = paused;
         st.stepsPerSecond = stepsPerSecond;
         st.brush = brush;
-        st.flowDamping = flowDamping;
-        st.minMass = minMass;
         st.selected = selected;
         st.uiScale = uiScale;
         string chunks = "";
@@ -919,23 +954,18 @@ public class WorldController : MonoBehaviour
         if (displayedClothWater > 0) chunks += " | в ткани: " + displayedClothWater.ToString("F3");
         if (shooter != null)
             chunks += " | " + shooter.Label;
-        st.seedLabel = "Seed мира: " + currentSeed + (randomSeed ? " (случайный)" : " (фиксированный)") + chunks;
+        st.seedLabel = "Семя мира: " + currentSeed + (randomSeed ? " (случайный)" : " (фиксированный)") + chunks;
 
 
-        if (shooter?.Editing == true) shooter.Draw();
-        else
-        {
-            st.currents = currents;
-            ui.Draw(st, library, reg, ops);
-            currents = st.currents;
-        }
+        if (player != null && !EditingRules) health.Draw(player,combat,reg.surfaces,camCtl.cam);
+        ui.Draw(st, library, reg, ops);
+        if (ui.settingsRequested) graphicsPanel.open = true;
+        if (ui.hideRequested) HudHidden = true;
 
 
         paused = st.paused;
         stepsPerSecond = st.stepsPerSecond;
         brush = st.brush;
-        flowDamping = st.flowDamping;
-        minMass = st.minMass;
         selected = st.selected;
 
 
