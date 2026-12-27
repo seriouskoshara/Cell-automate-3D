@@ -41,11 +41,12 @@ public partial class BodyManager : MonoBehaviour
     {
         public GameObject go;
         public Rigidbody rb;
+        public List<(int first, int last, BoxCollider box)> shape = new();
+        public bool trimmedShape;
         public WorldHinge hinge;
-        public FurnitureDoorVisual furnitureVisual;
         public float vs;
         public float radius;
-        public VoxelRenderer.BodyVoxel[] surface;
+        public readonly List<VoxelRenderer.BodyVoxel> surface = new();
 
         // Воксели тела: сетка nx*ny*nz (ID материала, 0 - пусто) и масса воды у клеток, которые её несут
         public byte[] vox;
@@ -63,6 +64,9 @@ public partial class BodyManager : MonoBehaviour
         public int[] ptsVox;
         public int[] cellIdx;
         public int[] last;
+        public bool footprintValid;
+        public Matrix4x4 footprintMatrix;
+        public Vector3Int minCell, maxCell;
 
         // Вода у тела (заполняет ComputeBuoyancy в BodyWater.cs): высота воды в мировых координатах
         // (-бесконечность - воды нет, +бесконечность - тело целиком под водой), плотность жидкости, погружённая доля
@@ -76,7 +80,6 @@ public partial class BodyManager : MonoBehaviour
     {
         public int cell;
         public byte mat;
-        public float mass;
         public Body body;
         public int k;
         public int vi;
@@ -86,6 +89,19 @@ public partial class BodyManager : MonoBehaviour
     static readonly int[] DX = { 0, 1, -1, 0, 0, 0 };
     static readonly int[] DY = { 1, 0, 0, 0, 0, -1 };
     static readonly int[] DZ = { 0, 0, 0, 1, -1, 0 };
+    const int RowStep = VoxelWorld.ChunkSize, LayerStep = RowStep * RowStep;
+    static readonly int[] cellStep = { LayerStep, 1, -1, RowStep, -RowStep, -LayerStep };
+
+    // В окне чанки полные. Если поменялись только младшие биты координат,
+    // не нужно вычислять слот кольца. У обычных миров край может быть неполным.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    int NeighborCell(int i, int x, int y, int z, int d)
+    {
+        int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
+        if (w.Windowed && (uint)((x ^ nx) | (y ^ ny) | (z ^ nz)) < VoxelWorld.ChunkSize)
+            return i + cellStep[d];
+        return w.In(nx, ny, nz) ? w.Idx(nx, ny, nz) : -1;
+    }
 
     WorldController wc;
     VoxelWorld w;
@@ -154,9 +170,6 @@ public partial class BodyManager : MonoBehaviour
         ops = oo;
 
         haloGo = new GameObject("BodyHalo");
-        var hrb = haloGo.AddComponent<Rigidbody>();
-        hrb.isKinematic = true;
-        hrb.useGravity = false;
 
         wc.simBeforeSteps = StampAll;
         wc.simAfterSteps = UnstampAll;
@@ -290,47 +303,98 @@ public partial class BodyManager : MonoBehaviour
         b.rb.interpolation = RigidbodyInterpolation.Interpolate;
         b.rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
-        int nb = Greedy(fill, nx, ny, nz);
-        for (int k = 0; k < nb; k++)
-        {
-            int o = k * 6;
-            var bc = b.go.AddComponent<BoxCollider>();
-            bc.center = new Vector3(
-                ((boxBuf[o] + boxBuf[o + 3] + 1) * 0.5f - nx * 0.5f) * vs,
-                ((boxBuf[o + 1] + boxBuf[o + 4] + 1) * 0.5f - ny * 0.5f) * vs,
-                ((boxBuf[o + 2] + boxBuf[o + 5] + 1) * 0.5f - nz * 0.5f) * vs);
-            bc.size = new Vector3(
-                (boxBuf[o + 3] - boxBuf[o] + 1) * vs,
-                (boxBuf[o + 4] - boxBuf[o + 1] + 1) * vs,
-                (boxBuf[o + 5] - boxBuf[o + 2] + 1) * vs);
-        }
-
-        b.pts = new Vector3[count];
-        b.ptsMat = new byte[count];
-        b.ptsVox = new int[count];
-        b.cellIdx = new int[count];
-        b.last = new int[count];
-        for (int i = 0; i < count; i++) b.last[i] = -1;
-
-        RefreshBodyMaterials(b);
+        BuildBodyShape(b, fill, count);
         b.rb.linearVelocity = vel;
         b.rb.angularVelocity = ang;
         bodies.Add(b);
         return b;
     }
 
+    List<(int first, int last, BoxCollider box)> nextShape = new();
+    readonly List<BoxCollider> spareShapeBoxes = new();
+
+    void BuildBodyShape(Body b, bool[] fill, int count)
+    {
+        int nx = b.nx, ny = b.ny, nz = b.nz;
+        float vs = b.vs;
+        int nb = Greedy(fill, nx, ny, nz);
+        // Во время выгорания одной ячейки может поменяться несколько боксов.
+        // Пересчитываем тензор один раз по окончательной форме и массе.
+        b.rb.automaticCenterOfMass = false;
+        b.rb.automaticInertiaTensor = false;
+        // Greedy выдаёт боксы по возрастанию первой клетки. После пробоины
+        // порядковые номера съезжают, но большинство самих боксов не меняется.
+        int old=0;
+        for (int k=0; k<nb; k++)
+        {
+            int o=k*6;
+            int first=(boxBuf[o+1]*nz+boxBuf[o+2])*nx+boxBuf[o];
+            int endIndex=(boxBuf[o+4]*nz+boxBuf[o+5])*nx+boxBuf[o+3];
+            while (old<b.shape.Count && b.shape[old].first<first)
+                spareShapeBoxes.Add(b.shape[old++].box);
+            bool same = !b.trimmedShape && old<b.shape.Count &&
+                b.shape[old].first==first && b.shape[old].last==endIndex;
+            nextShape.Add((first,endIndex,same ? b.shape[old++].box : null));
+        }
+        while (old<b.shape.Count) spareShapeBoxes.Add(b.shape[old++].box);
+        (b.shape,nextShape)=(nextShape,b.shape);
+        nextShape.Clear();
+        b.trimmedShape=false;
+        int used=0;
+        for (int k=0; k<nb; k++)
+        {
+            var entry=b.shape[k];
+            if (!ReferenceEquals(entry.box,null)) continue;
+            int o=k*6;
+            var bc = used < spareShapeBoxes.Count ? spareShapeBoxes[used++] : b.go.AddComponent<BoxCollider>();
+            b.shape[k]=(entry.first,entry.last,bc);
+            var center = new Vector3(
+                ((boxBuf[o] + boxBuf[o + 3] + 1) * 0.5f - nx * 0.5f) * vs,
+                ((boxBuf[o + 1] + boxBuf[o + 4] + 1) * 0.5f - ny * 0.5f) * vs,
+                ((boxBuf[o + 2] + boxBuf[o + 5] + 1) * 0.5f - nz * 0.5f) * vs);
+            var size = new Vector3(
+                (boxBuf[o + 3] - boxBuf[o] + 1) * vs,
+                (boxBuf[o + 4] - boxBuf[o + 1] + 1) * vs,
+                (boxBuf[o + 5] - boxBuf[o + 2] + 1) * vs);
+            if (bc.center != center) bc.center = center;
+            if (bc.size != size) bc.size = size;
+        }
+        for (int k = used; k < spareShapeBoxes.Count; k++)
+        {
+            spareShapeBoxes[k].enabled = false;
+            Destroy(spareShapeBoxes[k]);
+        }
+        spareShapeBoxes.Clear();
+
+        var last = new int[count];
+        if (b.last == null) System.Array.Fill(last, -1);
+        else
+        {
+            // Сохранившиеся точки идут в том же порядке. Не будим повторно
+            // всю сетку под неподвижной балкой из-за одного выгоревшего куба.
+            int n = 0;
+            for (int i = 0; i < b.last.Length; i++)
+                if (b.vox[b.ptsVox[i]] != 0) last[n++] = b.last[i];
+        }
+        b.last = last;
+        b.pts = new Vector3[count];
+        b.ptsMat = new byte[count];
+        b.ptsVox = new int[count];
+        b.cellIdx = new int[count];
+        b.footprintValid = false;
+
+        RefreshBodyMaterials(b);
+        b.rb.ResetInertiaTensor();
+    }
+
     // При поджоге геометрия и индексы точек сохраняются, меняются цвет и плотность.
     void RefreshBodyMaterials(Body b)
     {
-        if (b.materialsDirty && b.furnitureVisual != null)
-        {
-            Destroy(b.furnitureVisual.gameObject);
-            b.furnitureVisual = null;
-        }
         int nx = b.nx, ny = b.ny, nz = b.nz;
         float vs = b.vs;
         var vox = b.vox;
-        var surface = new List<VoxelRenderer.BodyVoxel>();
+        var surface = b.surface;
+        surface.Clear();
         float vol = vs * vs * vs;
         float msum = 0f;
         Vector3 com = Vector3.zero;
@@ -369,7 +433,6 @@ public partial class BodyManager : MonoBehaviour
                 }
 
         bool Open(int index) => vox[index] == 0 || wc.Voxels.OpenVisual(vox[index]);
-        b.surface = surface.ToArray();
         b.rb.mass = Mathf.Max(0.2f, msum);
         b.rb.automaticCenterOfMass = false;
         b.rb.centerOfMass = com / Mathf.Max(msum, 1e-6f);
@@ -385,7 +448,7 @@ public partial class BodyManager : MonoBehaviour
     }
 
     // Вырезать клетки cells (индексы сетки) из мира и сделать из них тело. false - не вышло, мир не тронут
-    bool Detach(List<int> cells)
+    bool Detach(List<int> cells, bool wholeComponent = false)
     {
         if (cells.Count == 0 || bodies.Count >= maxBodies) return false;
 
@@ -431,7 +494,9 @@ public partial class BodyManager : MonoBehaviour
             w.mass[i] = 0f;
             w.state[i] = 0;
             w.MarkDirty(i);
-            SupportEvents.Lost(i);   // соседи вырезанного куска проверяются на опору
+            // При ручном вырезании остаются соседи. У целой компоненты
+            // поиск уже охватил всех твёрдых соседей, кроме очереди обрушения.
+            if (!wholeComponent) SupportEvents.Lost(i);
         }
         return true;
     }
@@ -478,15 +543,23 @@ public partial class BodyManager : MonoBehaviour
 
     // ---- Раскол: пересчёт связных частей тела после потери вокселей ----
 
-    void Reshape(Body b)
+    bool[] splitSeen = System.Array.Empty<bool>();
+    readonly List<int> splitQueue = new();
+
+    void Reshape(Body b, bool afterBurn = false)
     {
         int nx = b.nx, ny = b.ny, nz = b.nz;
         int total = nx * ny * nz;
         float vs = b.vs;
         var tr = b.go.transform;
         int firstPiece = bodies.Count;
-        var seen = new bool[total];
-        var q = new List<int>();
+        if (splitSeen.Length < total) splitSeen = new bool[Mathf.NextPowerOfTwo(total)];
+        else System.Array.Clear(splitSeen,0,total);
+        var seen = splitSeen;
+        var q = splitQueue;
+        int remaining = 0;
+        if (afterBurn && b.hinge == null && b.crown == null)
+            for (int k = 0; k < total; k++) if (b.vox[k] != 0) remaining++;
 
         for (int s = 0; s < total; s++)
         {
@@ -532,6 +605,15 @@ public partial class BodyManager : MonoBehaviour
                 if (z < mnz) mnz = z; if (z > mxz) mxz = z;
             }
             int bx = mxx - mnx + 1, by = mxy - mny + 1, bz = mxz - mnz + 1;
+            if (q.Count == remaining && bx == nx && by == ny && bz == nz)
+            {
+                // Пока обломок связен и габариты те же, оставляем его Rigidbody.
+                Vector3 oldCenter = b.rb.worldCenterOfMass;
+                BuildBodyShape(b, seen, remaining);
+                b.rb.linearVelocity += Vector3.Cross(b.rb.angularVelocity, b.rb.worldCenterOfMass - oldCenter);
+                b.rb.WakeUp();
+                return;
+            }
             var sub = new byte[bx * by * bz];
             var subm = new float[bx * by * bz];
             var subState = new byte[sub.Length];
@@ -585,7 +667,7 @@ public partial class BodyManager : MonoBehaviour
         }
         stCount = 0;
         foreach (var b in lostBodies)
-            if (b.go != null) Reshape(b);
+            if (b.go != null) Reshape(b, afterBurn: true);
         lostBodies.Clear();
     }
 
@@ -622,7 +704,7 @@ public partial class BodyManager : MonoBehaviour
                 st[e].mat = b.vox[st[e].vi];
                 w.g[i] = st[e].mat;
                 w.materials.Add(i, st[e].mat);
-                w.mass[i] = st[e].mass;
+                w.mass[i] = b.vm[st[e].vi];
                 w.state[i] = b.cellState[st[e].vi];
                 st[e].state = 1;
                 b.last[k] = i;
@@ -664,6 +746,10 @@ public partial class BodyManager : MonoBehaviour
     // Список штампов на этот кадр (главный поток, после вытеснения)
     void BuildStamps()
     {
+        // Сохраняем адреса. Материал, массу и состояние читаем в StampAll
+        // перед каждым тиком, даже когда тело не двигалось.
+        if (!stampsDirty) { stCount = stampLength; return; }
+        stampsDirty = false;
         stCount = 0;
         foreach (var b in bodies)
         {
@@ -677,7 +763,6 @@ public partial class BodyManager : MonoBehaviour
                 {
                     cell = b.cellIdx[k],
                     mat = b.ptsMat[k],
-                    mass = b.vm[vi],
                     body = b,
                     k = k,
                     vi = vi,
@@ -686,6 +771,8 @@ public partial class BodyManager : MonoBehaviour
                 stCount++;
             }
         }
+        if (stampLength>stCount) System.Array.Clear(st,stCount,stampLength-stCount);
+        stampLength=stCount;
     }
 
     void ClearBodies()
@@ -693,7 +780,10 @@ public partial class BodyManager : MonoBehaviour
         ClearDistant();
         foreach (var b in bodies) if (b.go != null) Destroy(b.go);
         bodies.Clear();
-        stCount = 0;
+        footprintBodies.Clear();
+        footprintWindow = -1;
+        System.Array.Clear(st,0,stampLength);
+        stampLength = stCount = 0;
     }
 
     bool RayGrid(Ray ray, out Vector3 hit)
@@ -759,28 +849,63 @@ public partial class BodyManager : MonoBehaviour
 
     // ---- След тел в сетке ----
 
+    readonly List<Body> footprintBodies = new();
+    Vector3[] worldPoints = System.Array.Empty<Vector3>();
+    int footprintWindow = -1, footprintLoad = -1;
+    bool mapDirty, stampsDirty;
+    int stampLength;
+
     void CollectFootprint()
     {
+        bool movedWindow = footprintWindow != w.WindowVersion || footprintLoad != w.loadVersion;
+        bool changed = movedWindow || footprintBodies.Count != bodies.Count;
+        footprintWindow = w.WindowVersion;
+        footprintLoad = w.loadVersion;
+        for (int n=0; n<bodies.Count; n++)
+        {
+            var b = bodies[n];
+            if (b.go == null) { changed = true; continue; }
+            if (b.hinge != null) StopDoorAtPlayer(b);
+            var t = b.go.transform;
+            var matrix = t.localToWorldMatrix;
+            // После сдвига окна тот же индекс мог перейти к другой колонке.
+            // При изменении формы BuildBodyShape сбрасывает footprintValid.
+            bool reuse = !movedWindow && b.footprintValid && n < footprintBodies.Count && footprintBodies[n]==b;
+            if (reuse && matrix.Equals(b.footprintMatrix)) continue;
+            if (!reuse) changed = true;
+            b.footprintMatrix = matrix;
+            b.footprintValid = true;
+            if (worldPoints.Length < b.pts.Length) worldPoints = new Vector3[Mathf.NextPowerOfTwo(b.pts.Length)];
+            t.TransformPoints(b.pts, new System.Span<Vector3>(worldPoints,0,b.pts.Length));
+            int x0=w.MaxX, y0=w.sy, z0=w.MaxZ, x1=-1, y1=-1, z1=-1;
+            for (int k = 0; k < b.pts.Length; k++)
+            {
+                Vector3 p = worldPoints[k];
+                int x = Mathf.FloorToInt(p.x / b.vs);
+                int y = Mathf.FloorToInt(p.y / b.vs);
+                int z = Mathf.FloorToInt(p.z / b.vs);
+                int i = w.In(x,y,z) ? w.Idx(x,y,z) : -1;
+                if (i>=0 && !w.chunkLoaded[i >> VoxelWorld.ChunkShift]) i=-1;
+                if (b.cellIdx[k]!=i) changed=true;
+                b.cellIdx[k]=i;
+                if (i<0) continue;
+                if (x<x0) x0=x; if (y<y0) y0=y; if (z<z0) z0=z;
+                if (x>x1) x1=x; if (y>y1) y1=y; if (z>z1) z1=z;
+            }
+            b.minCell=new Vector3Int(x0,y0,z0);
+            b.maxCell=new Vector3Int(x1,y1,z1);
+        }
+        if (!changed) return;
+        footprintBodies.Clear();
+        footprintBodies.AddRange(bodies);
+        mapDirty = stampsDirty = true;
         fp.Clear();
         fpList.Clear();
         foreach (var b in bodies)
         {
             if (b.go == null) continue;
-            if (b.hinge != null) StopDoorAtPlayer(b);
-            var t = b.go.transform;
-            float vs = b.vs;
-            for (int k = 0; k < b.pts.Length; k++)
-            {
-                Vector3 p = t.TransformPoint(b.pts[k]);
-                int x = Mathf.FloorToInt(p.x / vs);
-                int y = Mathf.FloorToInt(p.y / vs);
-                int z = Mathf.FloorToInt(p.z / vs);
-                if (!w.In(x, y, z)) { b.cellIdx[k] = -1; continue; }
-                int i = w.Idx(x, y, z);
-                if (!w.chunkLoaded[i >> VoxelWorld.ChunkShift]) { b.cellIdx[k] = -1; continue; }
-                b.cellIdx[k] = i;
-                if (fp.Add(i)) fpList.Add(i);
-            }
+            foreach (int i in b.cellIdx)
+                if (i>=0 && fp.Add(i)) fpList.Add(i);
         }
     }
 
@@ -788,15 +913,21 @@ public partial class BodyManager : MonoBehaviour
     sealed class TerrainChunk
     {
         internal readonly bool[] filled = new bool[VoxelWorld.ChunkVolume];
+        internal readonly byte[] materials = new byte[VoxelWorld.ChunkVolume];
         internal readonly List<BoxCollider> boxes = new List<BoxCollider>();
+        internal GameObject root;
+        internal int used;
+        internal int paneRevision;
         internal float size;
+        internal Vector3Int coords;
     }
 
     readonly Dictionary<int, TerrainChunk> terrain = new Dictionary<int, TerrainChunk>();
     readonly Stack<TerrainChunk> spareChunks = new Stack<TerrainChunk>();
-    readonly Stack<BoxCollider> spareBoxes = new Stack<BoxCollider>();
+    int spareBoxCount;
     readonly HashSet<int> requiredChunks = new HashSet<int>();
     readonly List<int> expiredChunks = new List<int>();
+    readonly List<Bounds> terrainChanges = new();
     readonly bool[] terrainKinds = new bool[256];
 
     void FixedUpdate()
@@ -812,14 +943,18 @@ public partial class BodyManager : MonoBehaviour
         BuildHalo(wc.Columns);
     }
 
+    static Vector3 BodyExtents(Body body, Quaternion q)
+    {
+        Vector3 half = new Vector3(body.nx, body.ny, body.nz) * (body.vs * .5f);
+        Vector3 Abs(Vector3 v) => new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
+        return Abs(q * Vector3.right) * half.x + Abs(q * Vector3.up) * half.y
+             + Abs(q * Vector3.forward) * half.z;
+    }
+
     void IncludeTerrain(Body body, float vs)
     {
         var rb = body.rb;
-        var q = rb.rotation;
-        Vector3 half = new Vector3(body.nx, body.ny, body.nz) * (body.vs * .5f);
-        Vector3 Abs(Vector3 v) => new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
-        var extents = Abs(q * Vector3.right) * half.x + Abs(q * Vector3.up) * half.y
-                    + Abs(q * Vector3.forward) * half.z;
+        var extents = BodyExtents(body, rb.rotation);
         float dt = Time.fixedDeltaTime;
         // Центр масс может не совпадать с центром габаритов.
         float spin = rb.angularVelocity.magnitude * dt * (body.radius + rb.centerOfMass.magnitude);
@@ -836,50 +971,85 @@ public partial class BodyManager : MonoBehaviour
 
     void TrimBoxes(TerrainChunk chunk, int keep)
     {
-        for (int i = chunk.boxes.Count - 1; i >= keep; i--)
+        while (chunk.used > keep)
         {
-            var box = chunk.boxes[i];
-            chunk.boxes.RemoveAt(i);
+            var box = chunk.boxes[--chunk.used];
             box.enabled = false;
-            if (spareBoxes.Count < maxHaloBoxes) spareBoxes.Push(box);
-            else Destroy(box);
+            if (spareBoxCount < maxHaloBoxes) spareBoxCount++;
+            else
+            {
+                chunk.boxes.RemoveAt(chunk.used);
+                Destroy(box);
+            }
         }
     }
 
-    bool UpdateTerrain(int ch, TerrainChunk chunk, float vs, ColumnStore columns)
+    void UpdateTerrain(int ch, TerrainChunk chunk, float vs, ColumnStore columns, bool kindsChanged)
     {
         const int n = VoxelWorld.ChunkSize;
         System.ReadOnlySpan<byte> cells = default;
         if (!w.chunkLoaded[ch] && columns != null) cells = columns.StoredChunk(ch);
         if (cells.IsEmpty) cells = new System.ReadOnlySpan<byte>(w.g, w.ChunkBase(ch), VoxelWorld.ChunkVolume);
-        bool changed = chunk.size != vs;
+        w.ChunkCoords(ch, out int x, out int y, out int z);
+        var coords = new Vector3Int(x,y,z);
+        // В кольцевом окне только крайние слоты получают новые координаты.
+        bool relocated = chunk.size != vs || chunk.coords != coords;
         // Независимо от chunkDirty: рендер может уже сбросить его или не видеть чанк.
+        // Сравниваем ID сразу блоком. Смена материала без изменения проходимости
+        // обновляет снимок, но не требует трогать коллайдеры.
+        int revision=w.panes?.Revision(ch)??0;
+        if (!relocated && !kindsChanged && revision==chunk.paneRevision && System.MemoryExtensions.SequenceEqual<byte>(cells,chunk.materials))
+            return;
+        chunk.paneRevision=revision;
+        cells.CopyTo(chunk.materials);
+        var lo = relocated ? Vector3Int.zero : Vector3Int.one*n;
+        var hi = relocated ? Vector3Int.one*(n-1) : -Vector3Int.one;
         for (int i = 0; i < chunk.filled.Length; i++)
         {
-            bool solid = terrainKinds[cells[i]];
+            bool solid = terrainKinds[cells[i]] || revision!=0 && w.PaneAt(w.ChunkBase(ch)+i);
             if (chunk.filled[i] == solid) continue;
             chunk.filled[i] = solid;
-            changed = true;
+            if (relocated) continue;
+            var cell = new Vector3Int(i % n, i / (n*n), i/n % n);
+            lo = Vector3Int.Min(lo,cell);
+            hi = Vector3Int.Max(hi,cell);
         }
-        if (!changed) return false;
+        if (hi.x<0) return;
+        chunk.coords = coords;
+        var origin = new Vector3(x,y,z) * n;
+        var change = new Bounds();
+        change.SetMinMax((origin + (Vector3)lo)*vs, (origin + (Vector3)hi + Vector3.one)*vs);
+        terrainChanges.Add(change);
         chunk.size = vs;
         int count = Greedy(chunk.filled, n, n, n);
         TrimBoxes(chunk, count);
-        w.ChunkCoords(ch, out int x, out int y, out int z);
-        var origin = new Vector3(x,y,z) * n;
+        if (count == 0) return;
+        // Изменение формы составного коллайдера затрагивает весь Rigidbody.
+        // При выгорании стены обновляем физику только её чанка.
+        if (chunk.root == null)
+        {
+            chunk.root = new GameObject("TerrainChunk");
+            chunk.root.transform.SetParent(haloGo.transform, false);
+            var rb = chunk.root.AddComponent<Rigidbody>();
+            rb.isKinematic = true;
+            rb.useGravity = false;
+            rb.automaticCenterOfMass = rb.automaticInertiaTensor = false;
+        }
         for (int i = 0; i < count; i++)
         {
-            if (chunk.boxes.Count <= i)
-                chunk.boxes.Add(spareBoxes.Count > 0 ? spareBoxes.Pop() : haloGo.AddComponent<BoxCollider>());
+            if (chunk.boxes.Count <= i) chunk.boxes.Add(chunk.root.AddComponent<BoxCollider>());
+            else if (i >= chunk.used) spareBoxCount--;
             var box = chunk.boxes[i];
             int o = i * 6;
             var min = new Vector3(boxBuf[o], boxBuf[o+1], boxBuf[o+2]);
             var max = new Vector3(boxBuf[o+3]+1, boxBuf[o+4]+1, boxBuf[o+5]+1);
-            box.center = (origin + (min + max) * .5f) * vs;
-            box.size = (max - min) * vs;
-            box.enabled = true;
+            var center = (origin + (min + max) * .5f) * vs;
+            var size = (max - min) * vs;
+            if (box.center != center) box.center = center;
+            if (box.size != size) box.size = size;
+            if (i >= chunk.used) box.enabled = true;
         }
-        return true;
+        chunk.used = count;
     }
 
     void BuildHalo(ColumnStore columns)
@@ -900,12 +1070,16 @@ public partial class BodyManager : MonoBehaviour
             spareChunks.Push(chunk);
             terrain.Remove(ch);
         }
-        for (int m = 1; m < reg.n; m++)
-            terrainKinds[m] = isSol[m] || reg.blockingPlant[m] || (sandCollides && isPow[m]);
+        bool kindsChanged = false;
+        for (int m = 1; m < terrainKinds.Length; m++)
+        {
+            bool solid = m < reg.n && (isSol[m] || reg.blockingPlant[m] || (sandCollides && isPow[m]));
+            kindsChanged |= terrainKinds[m]!=solid;
+            terrainKinds[m] = solid;
+        }
 
         haloUsed = 0;
-        var changed = expiredChunks;
-        changed.Clear();
+        terrainChanges.Clear();
         foreach (int ch in requiredChunks)
         {
             if (!terrain.TryGetValue(ch, out var chunk))
@@ -913,20 +1087,21 @@ public partial class BodyManager : MonoBehaviour
                 chunk = spareChunks.Count > 0 ? spareChunks.Pop() : new TerrainChunk();
                 terrain.Add(ch, chunk);
             }
-            if (UpdateTerrain(ch, chunk, vs, columns)) changed.Add(ch);
-            haloUsed += chunk.boxes.Count;
+            UpdateTerrain(ch, chunk, vs, columns, kindsChanged);
+            haloUsed += chunk.used;
         }
-        if (changed.Count == 0) return;
-        float side = vs * VoxelWorld.ChunkSize;
+        if (terrainChanges.Count == 0) return;
+        // Выгоревшая стена в другом конце чанка не должна будить лежащую
+        // плиту. Учитываем реальный габарит и контактный зазор двух коллайдеров.
+        float margin = Mathf.Max(vs*.1f, 2*Physics.defaultContactOffset);
         foreach (var b in bodies)
         {
             if (b.go == null || !b.rb.IsSleeping()) continue;
-            float reach = b.radius + Mathf.Max(vs, haloMargin);
-            foreach (int ch in changed)
+            var extent = BodyExtents(b,b.rb.rotation) + Vector3.one*margin;
+            var box = new Bounds(b.rb.position,extent*2);
+            foreach (var change in terrainChanges)
             {
-                w.ChunkCoords(ch, out int x, out int y, out int z);
-                var bounds = new Bounds(new Vector3(x+.5f,y+.5f,z+.5f) * side, Vector3.one * side);
-                if (bounds.SqrDistance(b.rb.position) > reach * reach) continue;
+                if (!change.Intersects(box)) continue;
                 b.rb.WakeUp();
                 break;
             }
@@ -955,8 +1130,7 @@ public partial class BodyManager : MonoBehaviour
             if (b.materialsDirty) RefreshBodyMaterials(b);
             var matrix = b.go.transform.localToWorldMatrix;
             bodyDmg.TryGetValue(b,out var wear);
-            if (b.furnitureVisual == null)
-                renderer.QueueBody(b.surface, matrix, b.vs, wc.voxelSize, wc.heightShade, wear);
+            renderer.QueueBody(b.surface, matrix, b.vs, wc.voxelSize, wc.heightShade, wear);
             RenderCrown(b, matrix, renderer);
         }
         renderer.FlushBodies();
@@ -964,7 +1138,7 @@ public partial class BodyManager : MonoBehaviour
 
     void Update()
     {
-        if (WorldController.MapOpen) return;
+        if (WorldController.WorldBlocked) return;
         if (!TryInit()) return;
 
         // Мир трогаем только когда фоновый тик закончен
@@ -976,7 +1150,7 @@ public partial class BodyManager : MonoBehaviour
         CheckHinges();
         foreach (var b in bodies)
             if (b.materialsDirty && b.go != null) RefreshBodyMaterials(b);
-        HandleInput();
+        if(wc.Population?.Run!=true) HandleInput();
         HandleMechanicsInput();
 
         for (int i = bodies.Count - 1; i >= 0; i--)
@@ -1000,14 +1174,20 @@ public partial class BodyManager : MonoBehaviour
 
     void OnGUI()
     {
-        if (WorldController.MapOpen || WorldController.HudHidden) return;
+        if (WorldController.WorldBlocked || WorldController.HudHidden) return;
         if (w == null || wc.SettingsOpen) return;
+        if(wc.Population?.Run==true)
+        {
+            if(!wc.Population.Ended) GUI.Label(new Rect(10,Screen.height-28,940,24),
+                "U — открыть   K — замок   M — карта   Пробел — прыжок / перелезть / всплыть   Левый Ctrl — пинок   Esc — пауза");
+            return;
+        }
         GUI.Label(new Rect(10, Screen.height - 28, 1400, 24),
             $"B — {spawnMaterial}, V — {spawnMaterial2}, C — вырезать, N — убрать | тел: " + bodies.Count
             + " | штамп: " + stampedNow + " | потеряно вокселей: " + lostTotal
             + " | гало: " + haloUsed + " | вытеснено песка: " + displacedCells + " | " + status);
         GUI.Label(new Rect(10, Screen.height - 52, 900, 24),
-            "H — поставить дверь, ходьба — толкнуть, U — открыть рядом, K — замок, J — ткань | " + mechanicsStatus);
+            "H — дверь, U — открыть, K — замок, J — ткань, левый Ctrl — пинок, движение + пробел — перелезть | " + mechanicsStatus);
     }
 
     void OnDestroy()

@@ -4,7 +4,7 @@ using UnityEngine.Rendering;
 public partial class FreeParticles
 {
     // Симуляция создаёт только метку. Библиотека и графика используются на главном потоке.
-    struct FragmentVisual { public uint seed; public bool scattered, touchedActor; }
+    struct FragmentVisual { public uint seed; public bool scattered, touchedActor, shard; }
     struct Detail
     {
         public Vector3 position, velocity, size;

@@ -32,7 +32,7 @@ internal sealed class StoredReaction
     internal bool Matches(VoxelWorld w, CellOperations operations, MaterialRegistry registry) =>
         world == w && ops == operations && reg == registry && kinds == registry.kind;
     internal int Location(int slot) => location[slot];
-    internal bool Free(int cell) => world.g[cell] == 0 || reg.kind[world.g[cell]] == MatKind.Gas;
+    internal bool Free(int cell) => world.g[cell] == 0 ? !world.PaneAt(cell) : reg.kind[world.g[cell]] == MatKind.Gas;
 
     internal bool Supports(RuleResult row)
     {
@@ -53,7 +53,7 @@ internal sealed class StoredReaction
 
     bool Available(int cell)
     {
-        if (world.g[cell] != 0 || ops.claim[cell] != 0) return false;
+        if (world.g[cell] != 0 || ops.claim[cell] != 0 || world.PaneAt(cell)) return false;
         for (int i = 0; i < count; i++) if (location[i] == cell) return false;
         return true;
     }

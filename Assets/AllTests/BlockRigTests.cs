@@ -20,6 +20,20 @@ public static class BlockRigTests
             var drop=r.Evaluate(m,pose,input);
             Vector3 Joint(int id) => m.JointPose(id,pose).MultiplyPoint3x4(m.GetPart(id).pivot);
             Check(Mathf.Abs(Joint(8).y+drop-1.5f)<.002f && Mathf.Abs(Joint(9).y+drop-.5f)<.002f,"uneven floor");
+            var landing=input;
+            landing.landing=1;
+            pose.Clear();
+            float compressed=r.Evaluate(m,pose,landing);
+            Check(compressed<drop-.4f && Mathf.Abs(Joint(8).y+compressed-1.5f)<.002f &&
+                Mathf.Abs(Joint(9).y+compressed-.5f)<.002f,"стопы при приземлении");
+            var side=new BlockRig.Input { grounded=true, speed=1, direction=Vector3.right, stepLength=4 };
+            for(int i=0;i<24;i++)
+            {
+                side.phase=i/24f;
+                Check(r.Step(side,true).x<=0 && r.Step(side,false).x>=0,"перекрещивание стоп");
+            }
+            pose.Clear();
+            r.Evaluate(m,pose,input);
             var point=r.MainPoint(m);
             Check(point.Resolve(out var grip),"grip");
             var weapon=point.Mount(m.JointPose(point.partId,pose),grip);
@@ -53,6 +67,27 @@ public static class BlockRigTests
             pose.Clear();
             r.Evaluate(m,pose,input);
             Check(!pose.ContainsKey(8),"airborne");
+            var melee=new BlockRig.Input { grounded=true, weaponHidden=true, windup=1 };
+            pose.Clear();
+            r.Evaluate(m,pose,melee);
+            var loaded=Joint(r.rightArm.end);
+            melee.windup=0;
+            melee.thrust=1;
+            pose.Clear();
+            r.Evaluate(m,pose,melee);
+            Check(Joint(r.rightArm.end).z>loaded.z+2,"вынос кулака из замаха");
+            pose.Clear();
+            float duck=r.Evaluate(m,pose,new BlockRig.Input { grounded=true, dodge=Vector3.right, aim=1 });
+            Check(duck<-.6f && Mathf.Abs(Joint(8).y+duck-.5f)<.003f,"уклонение с опорой");
+            input.kickWeight=1;
+            pose.Clear();
+            r.Evaluate(m,pose,input);
+            Check(Joint(9).z>4 && Joint(9).y>3,"пинок правой ногой");
+            input.kickWeight=0;
+            input.climb=.15f;
+            pose.Clear();
+            r.Evaluate(m,pose,input);
+            Check(Joint(12).y>Joint(3).y && Joint(13).y>Joint(4).y,"захват двумя руками");
             r.enabled=false;
             pose.Clear();
             r.Evaluate(m,pose,input);

@@ -245,8 +245,11 @@ public static class SurfaceCheck
         renderer.EndLights();
         if (GameObject.Find("Material light").GetComponent<Light>().enabled)
             throw new System.Exception("Stale emitter");
-        foreach (string name in new[] { "VoxelLiquid" })
-            if (ShaderUtil.ShaderHasError(Resources.Load<Shader>(name))) throw new System.Exception(name);
+        foreach (string name in new[] { "VoxelLiquid", "DepthOutline", "BlockSurface" })
+        {
+            var shader=Resources.Load<Shader>(name);
+            if (!shader || !shader.isSupported || ShaderUtil.ShaderHasError(shader)) throw new System.Exception(name);
+        }
         TerrainSurfaceTests.CheckShot(lib,registry,cam);
         cam.targetTexture.Release();
         Object.Destroy(cam.gameObject);

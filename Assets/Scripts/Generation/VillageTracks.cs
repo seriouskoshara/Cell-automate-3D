@@ -124,7 +124,9 @@ internal sealed partial class VillagePlan
         float soil=Mathf.PerlinNoise(x*.049f+noise,z*.049f);
         float scatter=VoxelRenderer.Hash(x,seed,z);
         float edge=Mathf.SmoothStep(0,1,-site.track/4f);
-        float relief=(section.grade+2.2f*(soil-.5f))*edge;
+        // Оба колеса катятся по одному продольному профилю. Отдельные
+        // камешки меняют цвет грунта, но не высоту целого вокселя.
+        float relief=section.grade*edge;
         float shape=0;
         if (section.obstacle is Obstacle.Pit or Obstacle.Boulder)
         {
@@ -138,18 +140,18 @@ internal sealed partial class VillagePlan
         float apron=Mathf.Clamp01(1-site.pavedEdge/14f);
         cover=RoadSoil(x,z,wear,rubble+apron*.26f,out subsoil);
         if (apron>.65f && scatter<apron) cover=gravel;
-        // Поперечный профиль отпечатка плавно сходит к краям. На мягких
-        // участках след шире и глубже, между колёсами остаётся гребень.
+        // Две непрерывные продавленные полосы и пологие края следа.
         float softness=Mathf.PerlinNoise(noise+z*.032f,x*.032f);
         if (cover==gravel) softness*=.55f;
         else if (cover==clay) softness*=.8f;
         else if (cover==sand) softness=Mathf.Lerp(softness,1,.28f);
-        float contact=Mathf.SmoothStep(1,0,wheel/(1.7f+softness*1.6f));
-        float depth=contact*(.35f+1.9f*softness);
+        float tread=.78f+.54f*softness;
+        float contact=1-Mathf.SmoothStep(0,1,(wheel-tread+.35f)/.92f);
+        float depth=contact*(1+Mathf.SmoothStep(0,1,(softness-.62f)/.28f));
         // Перед двором сглаживаем продольный уклон сильнее, чем отпечаток шин.
         // Невысокий гребень грунтовки. На съезде с шоссе оставляем
         // только уклон готовой насыпи, без ям и двойной ступени.
-        float h=(edge+relief*section.wear-depth)*section.wear;
+        float h=Mathf.Round((edge+relief*section.wear)*section.wear)-depth*section.wear;
         if (site.pavedEdge<=10) { cover=gravel; return 0; }
 
         if (shape>0)
@@ -161,12 +163,31 @@ internal sealed partial class VillagePlan
                 h+=2.6f*shape;
             }
         }
-        else if (wheel>2 && section.wear>.6f && cover!=sand && cover!=gravel)
+        else if (wheel>tread+.5f && section.wear>.6f)
         {
-            float growth=site.track>=-1 ? .46f : offset<section.wheel && soil>.45f ? .34f : 0;
-            blade=scatter<growth;
+            float distance=Mathf.SmoothStep(0,1,(wheel-tread-.5f)/1.6f);
+            float growth=offset<section.wheel ? .77f : .88f;
+            blade=scatter<distance*(growth+.8f*(soil-.5f));
+            if (blade) cover=dirt;
         }
         return Mathf.RoundToInt(h);
+    }
+
+    // Укатанная земля в следе темнее рыхлой обочины. Цвет идёт по оси
+    // колеса и сохраняет пятна песка и камня на грунтовке.
+    internal bool InRut(int x,int z)
+    {
+        foreach(var lane in lanes)
+        {
+            if(lane.tracks==null) continue;
+            int s=lane.S(x,z);
+            if(s<lane.start || s>lane.end) continue;
+            ref readonly var section=ref lane.tracks[s-lane.start];
+            if(section.wear<.5f) continue;
+            float offset=Math.Abs(lane.T(x,z)-section.center);
+            if(Math.Abs(offset-section.wheel)<1.15f) return true;
+        }
+        return false;
     }
 
     bool GrassAt(int x,int z,float density)
@@ -197,12 +218,12 @@ internal sealed partial class VillagePlan
         }
         float scatter=VoxelRenderer.Hash(x,seed+57,z);
         float fringe=edge+scatter*1.6f+2*(Mathf.PerlinNoise(noise+x*.09f,z*.09f)-.5f);
-        if (paved && fringe<8.5f || !paved && fringe<4.6f)
+        if (paved && fringe<8.5f || !paved && fringe<2.8f)
         {
             byte cover=RoadSoil(x,z,0,paved ? .18f : 0,out byte subsoil);
             if (paved && (edge<=3 || fringe<5.6f)) cover=gravel;
             LaySoil(ids,top,cover,subsoil);
-            if (fringe>(paved ? 6 : 3) && GrassAt(x,z,.22f)) ids[top+256]=grass;
+            if (fringe>(paved ? 6 : 0) && GrassAt(x,z,paved ? .5f : .73f)) ids[top+256]=grass;
         }
         else
         {

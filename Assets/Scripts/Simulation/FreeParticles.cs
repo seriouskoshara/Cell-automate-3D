@@ -33,16 +33,16 @@ public partial class FreeParticles
     public bool returnDebrisToWorld = true;
     public int discardedDebris;
 
-    public bool TryAddTrail(Vector3 pos, byte material)
+    public bool TryAddTrail(Vector3 pos, byte material, Vector3 velocity=default)
     {
         if (count >= cap || material == 0 || material >= reg.n) return false;
         var c = Vector3Int.FloorToInt(pos);
         if (!w.In(c.x, c.y, c.z) || BodyManager.IsBodyCell(c.x, c.y, c.z)) return false;
         int i = w.Idx(c.x, c.y, c.z);
-        if (!w.chunkLoaded[w.ChunkOf(i)] || w.g[i] != 0) return false;
+        if (!w.chunkLoaded[w.ChunkOf(i)] || w.g[i] != 0 || w.PaneAt(i)) return false;
         int k = NewSlot();
         px[k] = pos.x; py[k] = pos.y; pz[k] = pos.z;
-        vx[k] = vy[k] = vz[k] = 0;
+        vx[k]=velocity.x; vy[k]=velocity.y; vz[k]=velocity.z;
         page[k] = 0; pbounce[k] = pstate[k] = 0;
         pmat[k] = material;
         pm[k] = IsLiquidId(material) ? 1f : 0f;
@@ -52,6 +52,8 @@ public partial class FreeParticles
 
     // Прочность по ID материала (энергия до разрушения клетки), 0 = нет прочности
     readonly float[] strength = new float[256];
+    readonly float[] threshold=new float[256];
+    internal byte hull;
 
     // Накопленный урон клетки (0..254) и материал, для которого он накоплен
     internal readonly CellPages<byte> dmg, dmgMat, charred;
@@ -67,6 +69,7 @@ public partial class FreeParticles
             Vector3 velocity = new Vector3(vx[i], vy[i], vz[i]);
             if (Vector3.Dot(velocity, offset) >= 0) continue;
             velocity = Vector3.Reflect(velocity, offset.normalized);
+            w.sound?.Shield(center*w.sound.Scale);
             vx[i] = velocity.x;
             vy[i] = velocity.y;
             vz[i] = velocity.z;
@@ -111,12 +114,16 @@ public partial class FreeParticles
     {
         library = lib;
         Array.Clear(strength, 0, strength.Length);
+        Array.Clear(threshold,0,threshold.Length);
+        hull=0;
         if (lib == null) return;
         int n = Mathf.Min(lib.materials.Count, 255);
         for (int i = 1; i < n; i++)
         {
             var def = lib.materials[i];
             strength[i] = MaterialStrength.Get(def.name, def.kind);
+            threshold[i]=Mathf.Max(0,def.damageThreshold);
+            if(def.name=="Hull") hull=(byte)i;
         }
         // Накопленный урон относится к старым материалам: сбрасываем
         dmg.Clear();
@@ -127,6 +134,7 @@ public partial class FreeParticles
 
     public void Clear()
     {
+        breaks=blastCount=0;
         count = 0;
         mixtures.Clear();
         detailCount = 0;
@@ -186,6 +194,35 @@ public partial class FreeParticles
         return true;
     }
 
+    // На лист приходится одно событие звука и до четырёх физических осколков.
+    // Вызывается также из последовательной фазы реакций, без UnityEngine.Random.
+    internal void Shards(BoundsInt area,Vector3 velocity)
+    {
+        if(reg.glass==0) return;
+        RecordBreak(area.center,reg.glass);
+        var along=area.size.x>1 ? Vector3.right : Vector3.forward;
+        var normal=Vector3.Cross(along,Vector3.up);
+        var push=Vector3.ClampMagnitude(velocity,40)*.65f;
+        for(int j=0;j<4 && count<cap;j++)
+        {
+            float side=(j&1)==0 ? -1 : 1, up=j<2 ? -1 : 1;
+            var p=area.center+along*(side*.23f*Mathf.Max(area.size.x,area.size.z))+Vector3.up*(up*.23f*area.size.y);
+            var v=push+along*(side*7)+Vector3.up*(4+up*5)+normal*(side*up*12);
+            int k=NewSlot();
+            px[k]=p.x; py[k]=p.y; pz[k]=p.z;
+            vx[k]=v.x; vy[k]=v.y; vz[k]=v.z;
+            pmat[k]=reg.glass; pm[k]=page[k]=0; pbounce[k]=pstate[k]=0;
+            visuals[k].shard=true;
+        }
+    }
+
+    internal int BreakPanes(int x,int y,int z,float radius,float power,Vector3 direction)
+    {
+        if(w.panes==null || reg.glass==0 || power<=0 || power<threshold[reg.glass] ||
+            float.IsInfinity(strength[reg.glass])) return 0;
+        return w.panes.Blast(new Vector3Int(x,y,z),radius,direction.normalized*power,this);
+    }
+
     // Масса перешла в частицу, поэтому не списываем её как уничтоженную.
     void ClearSource(int i)
     {
@@ -236,10 +273,46 @@ public partial class FreeParticles
         return sum.normalized;
     }
 
+    // Прямое попадание в оболочку. Короткий вертикальный срез по направлению
+    // выстрела позволяет пробить проход с верхней камеры. Мир за срезом не трогаем.
+    internal float HullThreshold => hull == 0 ? float.PositiveInfinity : threshold[hull];
+    internal int HullDamage(float energy) => hull == 0 || energy < HullThreshold ||
+        float.IsInfinity(strength[hull]) ? 0 : DamageUnits(strength[hull],energy);
+
+    static int DamageUnits(float s,float e) => Mathf.Max(1,Mathf.CeilToInt(e / s * 255f));
+
+    internal bool Breach(Vector3Int at,Vector3 direction,float power)
+    {
+        if(hull==0 || !w.In(at.x,at.y,at.z) || w.g[w.Idx(at.x,at.y,at.z)]!=hull) return false;
+        if(HullDamage(power)==0) return true;
+        direction.y=0;
+        if(direction.sqrMagnitude<.01f) return false;
+        var axis=direction.normalized;
+        bool broken=false;
+        for(int z=-7;z<=7;z++)
+        for(int x=-7;x<=7;x++)
+        {
+            float depth=x*axis.x+z*axis.z;
+            if(depth< -1.5f || depth>2.5f || Mathf.Abs(x*axis.z-z*axis.x)>5.5f) continue;
+            for(int y=-8;y<=15;y++)
+            {
+                var cell=at+new Vector3Int(x,y,z);
+                if(cell.y<=0 || !w.In(cell.x,cell.y,cell.z)) continue;
+                int index=w.Idx(cell.x,cell.y,cell.z);
+                if(w.g[index]!=hull || !ApplyDamage(index,hull,strength[hull],power)) continue;
+                RecordBreak(index);
+                ClearSource(index);
+                broken=true;
+            }
+        }
+        if(broken) BodyManager.CheckSupport(at.x,at.y,at.z,10,power,direction,w);
+        return true;
+    }
+
     // Урон твёрдой клетке i (материал m) с энергией e. true - клетка разрушена
     bool ApplyDamage(int i, byte m, float s, float e)
     {
-        int add = Mathf.Max(1, Mathf.CeilToInt(e / s * 255f));
+        int add = DamageUnits(s,e);
         int cur = (dmgMat[i] == m) ? dmg[i] : 0;
         cur += add;
         if (cur < 255)
@@ -258,6 +331,25 @@ public partial class FreeParticles
     // power - энергия взрыва в центре; энергия в клетке = power * (1 - d / radius).
     // impactDir - направление снаряда (может быть нулевым).
     // Written by simulation, consumed after the simulation fence.
+    // Последовательная фаза реакций. Читать только после JoinSimulation.
+    readonly Vector4[] blastSounds=new Vector4[32];
+    int blastCount;
+    internal void QueueBlastSound(int x,int y,int z,float radius)
+    {
+        if(blastCount<blastSounds.Length) blastSounds[blastCount++]=new Vector4(x+.5f,y+.5f,z+.5f,radius);
+    }
+
+    internal void PlayBlasts()
+    {
+        if(w.sound!=null)
+            for(int i=0;i<blastCount;i++)
+            {
+                var hit=blastSounds[i];
+                w.sound.Blast((Vector3)hit*w.sound.Scale,hit.w);
+            }
+        blastCount=0;
+    }
+
     internal Vector4 visualImpact;
     internal void RecordImpact(int x, int y, int z, float radius)
     {
@@ -297,7 +389,7 @@ public partial class FreeParticles
         BodyManager.Blast(w, this, cx, cy, cz, radius, power, impactDir);
 
         int r = Mathf.CeilToInt(radius);
-        int made = 0;
+        int made = BreakPanes(cx,cy,cz,radius,power,impactDir);
         float r2 = radius * radius;
         Vector3 nrm = SurfaceNormal(cx, cy, cz);
         Vector3 dirN = impactDir.sqrMagnitude > 1e-6f ? impactDir.normalized : Vector3.zero;
@@ -346,8 +438,8 @@ public partial class FreeParticles
                         if (protectBottom && y == 0) continue;
                         if (float.IsPositiveInfinity(s)) continue;
                         float e = power * t;
-                        if (e <= 0f) continue;
-                        if (!ApplyDamage(i, m, s, e)) continue;
+                        if (e <= 0f || e<threshold[m]) continue;
+                        if (m!=reg.glass && !ApplyDamage(i, m, s, e)) continue;
                     }
 
                     bool liquid = k == MatKind.Liquid;
@@ -499,7 +591,8 @@ public partial class FreeParticles
         byte g = w.g[hit];
 
         // [тела] Воксель тела твёрдый для частицы
-        if ((Passable(g) || (IsLiquidId(g) && reg.kind[pmat[k]] == MatKind.Solid)) && !BodyManager.IsBodyCell(cx, cy, cz))
+        if ((Passable(g) || (IsLiquidId(g) && reg.kind[pmat[k]] == MatKind.Solid)) &&
+            !w.PaneAt(hit) && !BodyManager.IsBodyCell(cx, cy, cz))
         {
             px[k] = x; py[k] = y; pz[k] = z;
             return false;
@@ -513,6 +606,8 @@ public partial class FreeParticles
         }
 
         // Твёрдое: отскок по этой оси, трение по остальным
+        if(pbounce[k]==0 && Mathf.Abs(v)>13 && reg.kind[pmat[k]]==MatKind.Solid)
+            w.sound?.Fragment(new Vector3(x,y,z)*w.sound.Scale,pmat[k],Mathf.Abs(v)*w.sound.Scale*.041f);
         if (pbounce[k] < byte.MaxValue) pbounce[k]++;
         if (axis == 0) { vx[k] = -vx[k] * restitution; vy[k] *= friction; vz[k] *= friction; }
         else if (axis == 2) { vz[k] = -vz[k] * restitution; vx[k] *= friction; vy[k] *= friction; }
@@ -538,7 +633,7 @@ public partial class FreeParticles
     {
         Scatter(k, true);
         var kind = reg.kind[pmat[k]];
-        if (!returnDebrisToWorld && (kind == MatKind.Solid || kind == MatKind.Powder))
+        if (visuals[k].shard || !returnDebrisToWorld && (kind == MatKind.Solid || kind == MatKind.Powder))
         {
             if (pm[k] > 0) ops.AddDestroyed(w.ChunkOf(w.Idx(
                 Mathf.Clamp((int)px[k], w.MinX, w.MaxX - 1), Mathf.Clamp((int)py[k], 0, w.sy - 1),
@@ -577,8 +672,12 @@ public partial class FreeParticles
         {
             int top = y + 1;
             while (top < w.sy && IsLiquidId(w.g[w.Idx(x, top, z)])) top++;
-            if (top < w.sy && w.g[w.Idx(x, top, z)] == 0 && !BodyManager.IsBodyCell(x, top, z))
-                ops.Swap(current, w.Idx(x, top, z));
+            if (top < w.sy)
+            {
+                int above = w.Idx(x, top, z);
+                if (w.g[above] == 0 && !w.PaneAt(above) && !BodyManager.IsBodyCell(x, top, z))
+                    ops.Swap(current, above);
+            }
         }
         int i = FindLanding(x, y, z, liquid, mix, solid);
         if (i < 0 || (liquid && !ops.TryDeposit(i, mix, pstate[k], w.ChunkOf(i))))
@@ -599,7 +698,7 @@ public partial class FreeParticles
 
     bool CanLand(int i, bool liquid, LiquidMix mix)
     {
-        if (!w.chunkLoaded[w.ChunkOf(i)]) return false;
+        if (!w.chunkLoaded[w.ChunkOf(i)] || w.PaneAt(i)) return false;
         byte g = w.g[i];
         if (!liquid) return Passable(g);
         return g == 0 || (IsLiquidId(g) && w.Mixture(i).CanCombine(mix));

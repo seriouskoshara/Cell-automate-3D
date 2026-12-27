@@ -632,7 +632,7 @@ public class CellOperations
     bool EvictTarget(int j, LiquidMix mix, out float cap)
     {
         cap = 0f;
-        if (!w.chunkLoaded[j >> VoxelWorld.ChunkShift]) return false;
+        if (!w.chunkLoaded[j >> VoxelWorld.ChunkShift] || w.PaneAt(j)) return false;
         byte t = w.g[j];
         if (t == 0) { cap = 1f; return true; }
         if (liq[t] && w.Mixture(j).CanCombine(mix))

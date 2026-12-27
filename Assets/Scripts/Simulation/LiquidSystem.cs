@@ -42,14 +42,18 @@ public class LiquidSystem
     {
         if (y == 0) return;
         var w = c.w;
-        int below = w.Idx(x, y - 1, z);
+        int below = (y & Mask) != 0 ? i - YS : w.Idx(x, y - 1, z);
         byte t = w.g[below];
         if (t == 0 || w.moved[below] || c.reg.kind[t] == MatKind.Solid || c.reg.kind[t] == MatKind.Plant) return;
-        if (t == m && !w.IsMixed(i) && !w.IsMixed(below)) return;
-        float upper = c.CellMass(i), lower = c.CellMass(below);
-        if (upper <= lower + 1e-6f) return;
-        if (c.ops.IsLiquid(t) && (w.IsMixed(i) || w.IsMixed(below)) &&
-            !Different(w.Mixture(i), w.Mixture(below))) return;
+        bool mixed = w.IsMixed(i) || w.IsMixed(below);
+        if (t == m && !mixed) return;
+        if (mixed && c.ops.IsLiquid(t))
+        {
+            var a = w.Mixture(i);
+            var b = w.Mixture(below);
+            if (a.Weight(c.reg.dens) <= b.Weight(c.reg.dens) + 1e-6f || !Different(a, b)) return;
+        }
+        else if (c.CellMass(i) <= c.CellMass(below) + 1e-6f) return;
         c.ops.Swap(i, below);
     }
 
@@ -63,7 +67,7 @@ public class LiquidSystem
     bool CanFlowLocal(int j)
     {
         byte t = c.w.g[j];
-        return t == 0 || c.ops.IsLiquid(t);
+        return t == 0 ? !c.w.PaneAt(j) : c.ops.IsLiquid(t);
     }
 
     // Подходит ли клетка j как приёмник остатка: та же жидкость, чанк загружен и
@@ -275,7 +279,8 @@ public class LiquidSystem
                     if (rem <= 0f) continue;
 
                     // Перепад в одну четверть устойчив. При большем перепаде отдаём половину разницы.
-                    if (Units(rem) >= 2)
+                    int remaining = Units(rem);
+                    if (remaining >= 2)
                     {
                         int s = w.current.FirstDirection(i, c.rnd.Ri(4));
                         for (int k = 0; k < 4; k++)
@@ -288,8 +293,10 @@ public class LiquidSystem
                             bool inChunk = ((nlx | nlz) & ~Mask) == 0;
                             int j = inChunk ? i + dx + dz * ZS : w.Idx(nx, y, nz);
                             if (!(inChunk ? CanFlowLocal(j) : CanFlow(j))) continue;
-                            int difference = Units(rem) - Units(mass[j]);
-                            int available = Mathf.Min(difference / 2, 4 - Units(mass[j]));
+                            int occupied = Units(inChunk ? localMass[j & (VoxelWorld.ChunkVolume-1)] : mass[j]);
+                            int difference = remaining - occupied;
+                            if (difference < 2 || occupied >= 4) continue;
+                            int available = Mathf.Min(difference / 2, 4 - occupied);
                             float f = Rate(available, latDamp * vf * fs) * Unit;
                             if (f > 0f)
                             {
@@ -304,20 +311,21 @@ public class LiquidSystem
                                     ops.TransferOut(i, chunk, face, kk, j, f);
                                 }
                                 rem -= f;
+                                remaining = Units(rem);
+                                if (remaining < 2) break;
                             }
-                            if (rem <= 0f) break;
                         }
                     }
                     if (rem <= 0f) continue;
 
                     // Вверх
-                    if (Units(rem) > 4 && y + 1 < w.sy)
+                    if (remaining > 4 && y + 1 < w.sy)
                     {
                         bool local = ly < Mask;
                         int j = local ? i + YS : w.Idx(x, y + 1, z);
                         if (local ? CanFlowLocal(j) : CanFlow(j))
                         {
-                            int excess = Mathf.Min(Units(rem) - 4, 4 - Units(mass[j]));
+                            int excess = Mathf.Min(remaining - 4, 4 - Units(mass[j]));
                             float f = Rate(excess, damp * fs) * Unit;
                             if (f > 0f)
                             {
@@ -366,21 +374,26 @@ public class LiquidSystem
     {
         var w = c.w;
         byte other = w.g[j];
-        if (!c.ops.IsLiquid(other) || w.newMass[j] <= EmptyEps) return;
+        if (!c.ops.IsLiquid(other)) return;
+        float vj = w.newMass[j];
+        if (vj <= EmptyEps) return;
+        float vi = w.newMass[i];
+        if (c.ops.fastDiffusion && w.TryDiffusePairs(i,j,vi,vj)) return;
         if (other == w.g[i] && !w.IsMixed(i) && !w.IsMixed(j)) return;
-        float vi = w.newMass[i], vj = w.newMass[j];
+        DiffuseGeneral(i,j,vi,vj);
+    }
+
+    void DiffuseGeneral(int i, int j, float vi, float vj)
+    {
+        var w = c.w;
         var a = w.BufferedMixture(i,vi);
         var b = w.BufferedMixture(j,vj);
         LiquidMix left, right;
-        if (c.ops.fastDiffusion && LiquidMix.DiffusePair(a,b,vi,vj,out left,out right,out bool changed))
+        if (c.ops.fastDiffusion && LiquidMix.DiffusePair(ref a, ref b, vi, vj, out bool changed))
         {
             if (!changed) return;
-            if (a.Count==2 && b.Count==2 && left.Count==2 && right.Count==2)
-            {
-                w.UpdatePair(i,left);
-                w.UpdatePair(j,right);
-                return;
-            }
+            left = a;
+            right = b;
         }
         else
         {
@@ -412,6 +425,16 @@ public class LiquidSystem
         var w = c.w;
         int local = i & (VoxelWorld.ChunkVolume - 1);
         int ch = i >> VoxelWorld.ChunkShift;
+        // Внутренние клетки не требуют поиска соседних чанков.
+        if ((local & Mask) != 0 && (local & Mask) != Mask &&
+            (local & (Mask * ZS)) != 0 && (local & (Mask * ZS)) != Mask * ZS &&
+            local >= YS && local < Mask * YS)
+        {
+            Diffuse(i, i-1);
+            Diffuse(i, i-ZS);
+            Diffuse(i, i-YS);
+            return;
+        }
         // У границы неактивный сосед тоже входит в набор потока.
         for (int axis = 0; axis < 3; axis++)
         {

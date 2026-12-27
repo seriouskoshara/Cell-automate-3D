@@ -108,6 +108,7 @@ internal sealed partial class VillagePlan
             int u=s-start,back=Back(s);
             if (v<234 || v>=back-7 || u<8 || u>=end-start-8) return false;
             int reach=TreeGenerator.Reach(7,4);
+            if (StockClear(u,v+Offset(s),reach) || StockPath(u,v+Offset(s))) return false;
             if (u>=pile.xMin-reach && v+Offset(s)<pile.yMax+reach) return false;
             if (u<shed.xMax+reach && v+Offset(s)<shed.yMax+reach) return false;
             if (bath.width>0 && u<bath.xMax+reach && v+Offset(s)<bath.yMax+reach) return false;

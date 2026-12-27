@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -27,7 +28,7 @@ public partial class BodyManager
             bm.haloGo = new GameObject("Test terrain");
             SceneManager.MoveGameObjectToScene(bm.haloGo, scene);
             bm.haloGo.AddComponent<Rigidbody>().isKinematic = true;
-            var cells = new System.Collections.Generic.List<int>();
+            var cells = new List<int>();
             for (int z = 0; z < e.w.sz; z++)
                 for (int x = 0; x < e.w.sx; x++) e.ops.Create(e.w.Idx(x,0,z), fix.idStone);
             for (int y = 24; y < 26; y++)
@@ -65,6 +66,19 @@ public partial class BodyManager
             bool stored = floorBoxes > 0 && bm.haloUsed == floorBoxes && Mathf.Abs(plate.rb.position.y - .5f) < .05f;
             report.AppendLine("S16 Опора на выгруженных колонках => " + (stored ? "PASS" : "FAIL"));
             columns.LoadAll();
+            int overhead=e.w.Idx(44,12,53);
+            e.ops.Create(overhead,fix.idSand);
+            bm.BuildHalo(columns);
+            bool powder=bm.haloUsed==floorBoxes;
+            plate.rb.Sleep();
+            bm.sandCollides=true;
+            bm.BuildHalo(columns);
+            bool distant=bm.haloUsed==floorBoxes+1 && plate.rb.IsSleeping();
+            bm.sandCollides=false;
+            bm.BuildHalo(columns);
+            report.AppendLine("S16b Песок над плитой, смена коллизий без пробуждения плиты => "+
+                (powder && distant && bm.haloUsed==floorBoxes ? "PASS" : "FAIL"));
+            e.ops.Clear(overhead);
             plate.rb.Sleep();
             for (int z = 0; z < e.w.sz; z++)
                 for (int x = 0; x < e.w.sx; x++) e.ops.Clear(e.w.Idx(x,0,z));
@@ -97,7 +111,7 @@ public partial class BodyManager
                 probe.supBase += probe.supRes.Count + 1;
                 probe.supRes.Clear();
                 probe.supGroups.Clear();
-                probe.CheckComponent(x, y, z, e.w.Idx(x,y,z), 0);
+                probe.CheckComponent(e.w.Idx(x,y,z), y, 0);
                 return probe.supGroups.Count == 0 ? 0 : probe.supGroups[0].cells.Count;
             }
             for (int y = 0; y < 5; y++) e.ops.Create(e.w.Idx(8,y,8), fix.idStone);
@@ -112,8 +126,93 @@ public partial class BodyManager
                 for (int z = 0; z < 64; z++)
                     for (int x = 0; x < 64; x++) e.ops.Create(e.w.Idx(x,y,z), fix.idStone);
             report.AppendLine("S12 Без якоря, 65536 клеток => " + (Detached(0,16,0) == 65536 ? "PASS" : "FAIL"));
+            probe.TestCrumble(fix, e, report);
+            probe.TestSharedCrown(fix, report);
         }
         finally { UnityEngine.Object.Destroy(host); }
+    }
+
+    // Используем плиту S12. Повторные запросы идут в тот же угол, который
+    // рассыпается последним. Очередь событий живой сцены оставляем нетронутой.
+    void TestCrumble(TestFixture fix, TestFixture.Env e, StringBuilder report)
+    {
+        var savedRandom = UnityEngine.Random.state;
+        bool enabledBefore = SupportEvents.Enabled;
+        try
+        {
+            SupportEvents.Enabled = supportFromEvents = false;
+            wc = gameObject.AddComponent<WorldController>();
+            reg = fix.reg;
+            ops = e.ops;
+            maxBodies = 0;
+            supportMargin = 0;
+            supVis = null;
+            crumblePerFrame = 800;
+            fpRef = new FreeParticles(w, ops, reg, crumblePerFrame);
+            void Check(int y)
+            {
+                supReqs.Add(new SupReq { cx = 0, cy = y, cz = 0 });
+                ProcessSupport();
+            }
+            Check(16);
+            bool ok = crumbleQ.Count == 65536 && !CanShift(wc);
+            Check(16);
+            int emitted = fpRef.count;
+            supCounter = int.MaxValue;
+            Check(16); // пул полон, метки должны пережить смену счётчика обхода
+            ok &= emitted == 800 && fpRef.count == emitted && crumbleQ.Count == 65536 - emitted;
+            int extra = w.Idx(0,15,0);
+            ops.Create(extra, fix.idStone);
+            Check(15); // новая клетка примыкает к уже обрушающейся плите
+            ok &= supCrumbled == 65537 && crumbleQ.Count == 65537 - emitted;
+            ops.Clear(extra);
+            for (int tick = 0; tick < 82 && crumbleQ.Count > 0; tick++)
+            {
+                fpRef.Clear();
+                Check(16);
+                emitted += fpRef.count;
+            }
+            ok &= emitted == 65536 && supCrumbled == 65537 && CanShift(wc);
+            ops.Create(extra, fix.idStone);
+            Check(15);
+            ok &= crumbleQ.Count == 1;
+            ClearCrumble();
+            Check(15);
+            ok &= crumbleQ.Count == 1 && supCrumbled == 65539;
+            ClearCrumble();
+            report.AppendLine($"S18 Повторный обвал, полный пул и сброс очереди, частиц {emitted} => " + (ok ? "PASS" : "FAIL"));
+        }
+        finally
+        {
+            fpRef?.Dispose();
+            UnityEngine.Random.state = savedRandom;
+            SupportEvents.Enabled = enabledBefore;
+        }
+    }
+
+    void TestSharedCrown(TestFixture fix, StringBuilder report)
+    {
+        var e = fix.Make(32,16,32);
+        w = e.w;
+        ops = e.ops;
+        w.SetWindow(1,1);
+        int wood = Array.FindIndex(reg.woody, v => v);
+        int leaf = Array.IndexOf(reg.anchors, PlantAnchor.Wood);
+        if (wood < 1 || leaf < 1) throw new InvalidOperationException("Материалы дерева");
+        int Cell(int x) => w.Idx(x,8,24);
+        for (int x = 30; x <= 34; x++)
+            ops.Create(Cell(x), (byte)(x == 30 || x == 34 ? wood : leaf));
+        // На стыке кольца индекс правого корня меньше. Спорный лист уходит ему.
+        var right = new Body();
+        AttachCrown(right, new List<int> { Cell(34) });
+        bool ok = right.crown?.Count == 2 && w.g[Cell(31)] == leaf &&
+                  w.g[Cell(32)] == 0 && w.g[Cell(33)] == 0 &&
+                  right.crown[1].anchor == new Vector3Int(34,8,24);
+        ops.Clear(Cell(34));
+        var left = new Body();
+        AttachCrown(left, new List<int> { Cell(30) });
+        ok &= left.crown?.Count == 1 && w.g[Cell(31)] == 0;
+        report.AppendLine("S19 Разделение общей кроны на стыке кольца и повторный срез => " + (ok ? "PASS" : "FAIL"));
     }
 
     internal static void TestDebris(TestFixture fix, StringBuilder report)

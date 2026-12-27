@@ -497,7 +497,62 @@ MonoBehaviour:
     fragmentSize: 0.48
     fragmentSpin: 720
     fragmentExtras: 4
+  - id: 28
+    name: Acid
+    kind: 3
+    color: {r: 0.55, g: 0.94, b: 0.16, a: 1}
+    density: 3.2
+    flowRange: 5
+    size: 1
+    flowDamping: 1
+  - id: 29
+    name: Hull
+    kind: 5
+    pattern: 4
+    color: {r: 0.19, g: 0.32, b: 0.39, a: 1}
+    colorVariation: 0.09
+    density: 14
+    strength: 250
+    damageThreshold: 100
+    size: 1
+    bevel: 0.045
+  - id: 30
+    name: Steel
+    kind: 5
+    color: {r: 0.36, g: 0.42, b: 0.44, a: 1}
+    colorVariation: 0.12
+    density: 7.8
+    metallic: 0.78
+    roughness: 0.46
+    strength: 36
+    flammability: 0
+    size: 1
+    bevel: 0.045
   rules:
+  - enabled: 1
+    materialX: Acid
+    materialY: Wood
+    sets:
+    - weight: 14
+      results:
+      - {target: 0, action: 0, material: Water, chance: 1, radius: 1, stateMode: 3}
+      - {target: 1, action: 0, material: Air, mass: 3, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Acid
+    materialY: Stone
+    sets:
+    - weight: 14
+      results:
+      - {target: 0, action: 0, material: Water, chance: 1, radius: 1, stateMode: 3}
+      - {target: 1, action: 0, material: Air, mass: 3, chance: 1, radius: 1, stateMode: 3}
+  - enabled: 1
+    materialX: Acid
+    materialY: Clay
+    sets:
+    - weight: 14
+      results:
+      - {target: 0, action: 0, material: Water, chance: 1, radius: 1, stateMode: 3}
+      - {target: 1, action: 0, material: Air, mass: 3, chance: 1, radius: 1, stateMode: 3}
   - enabled: 1
     materialX: Хлопок
     materialY: Fire
@@ -530,7 +585,7 @@ MonoBehaviour:
     materialX: Wood
     materialY: Fire
     sets:
-    - weight: 8
+    - weight: 2.5
       results:
       - {target: 0, action: 0, material: BurningWood, stateMode: 2, stateMin: 60, stateMax: 150, chance: 1, radius: 1}
   - enabled: 1
@@ -590,7 +645,7 @@ MonoBehaviour:
     materialX: Wood
     materialY: BurningWood
     sets:
-    - weight: 3
+    - weight: 0.45
       results:
       - {target: 0, action: 0, material: BurningWood, stateMode: 2, stateMin: 60, stateMax: 150, chance: 1, radius: 1}
   - enabled: 1
@@ -608,20 +663,20 @@ MonoBehaviour:
     - weight: 100
       results:
       - {target: 0, action: 1, stateMin: -1, chance: 1, radius: 1}
-      - {target: 0, action: 2, function: Spawn, material: Fire, chance: 0.08, radius: 1, stateMode: 3}
+      - {target: 0, action: 2, function: Spawn, material: Fire, chance: 0.018, radius: 1, stateMode: 3}
       - {target: 0, action: 2, function: TransformAtZero, material: Ash, chance: 1, radius: 1, stateMode: 3}
   - enabled: 1
     materialX: Grass
     materialY: Fire
     sets:
-    - weight: 65
+    - weight: 12
       results:
       - {target: 0, action: 0, material: Fire, chance: 1, radius: 1, stateMode: 3}
   - enabled: 1
     materialX: Leaves
     materialY: Fire
     sets:
-    - weight: 50
+    - weight: 10
       results:
       - {target: 0, action: 0, material: Fire, chance: 1, radius: 1, stateMode: 3}
   - enabled: 1

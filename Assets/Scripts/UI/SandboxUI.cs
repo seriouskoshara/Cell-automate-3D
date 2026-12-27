@@ -188,7 +188,7 @@ public class SandboxUI
             hideRequested = GUILayout.Button("Скрыть интерфейс  (F1)");
             health?.Controls(s.selected,reg.surfaces);
         }
-        s.paused = GUILayout.Toggle(s.paused, " Пауза (Space)");
+        s.paused = GUILayout.Toggle(s.paused, " Пауза (Esc)");
         s.stepsPerSecond = Slider("Тиков в секунду", s.stepsPerSecond, 5f, 120f);
         s.brush = Mathf.RoundToInt(Slider("Радиус кисти, кл.", s.brush, 1, 10));
         if (liquidControls)

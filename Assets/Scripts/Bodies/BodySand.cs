@@ -55,26 +55,23 @@ public partial class BodyManager
         {
             if (b.go == null) continue;
 
-            int minx = int.MaxValue, minz = int.MaxValue, miny = int.MaxValue;
-            int maxx = int.MinValue, maxz = int.MinValue, maxy = int.MinValue;
-            for (int k = 0; k < b.pts.Length; k++)
-            {
-                int i = b.cellIdx[k];
-                if (i < 0) continue;
-                int x, y, z;
-                w.Coords(i, out x, out y, out z);
-                if (x < minx) minx = x; if (x > maxx) maxx = x;
-                if (y < miny) miny = y; if (y > maxy) maxy = y;
-                if (z < minz) minz = z; if (z > maxz) maxz = z;
-            }
-            if (minx == int.MaxValue) continue;
-
+            var lo=b.minCell;
+            var hi=b.maxCell;
+            if (!b.footprintValid || hi.x<0) continue;
             const int ring = 2;
-            int x0 = Mathf.Max(w.MinX, minx - ring), x1 = Mathf.Min(w.MaxX - 1, maxx + ring);
-            int z0 = Mathf.Max(w.MinZ, minz - ring), z1 = Mathf.Min(w.MaxZ - 1, maxz + ring);
+            int x0 = Mathf.Max(w.MinX, lo.x - ring), x1 = Mathf.Min(w.MaxX - 1, hi.x + ring);
+            int z0 = Mathf.Max(w.MinZ, lo.z - ring), z1 = Mathf.Min(w.MaxZ - 1, hi.z + ring);
             int nx = x1 - x0 + 1, nz = z1 - z0 + 1;
-            int yHi = Mathf.Min(w.sy - 1, maxy + 1);
-            int yLo = Mathf.Max(0, miny - 4);
+            int yHi = Mathf.Min(w.sy - 1, hi.y + 1);
+            int yLo = Mathf.Max(0, lo.y - 4);
+
+            const int bits=VoxelWorld.ChunkBits;
+            bool powder=false;
+            for (int y=yLo>>bits; y<=yHi>>bits && !powder; y++)
+            for (int z=z0>>bits; z<=z1>>bits && !powder; z++)
+            for (int x=x0>>bits; x<=x1>>bits; x++)
+                if ((w.materials.Flags(w.Slot(x,y,z)) & ChunkFlags.Powder)!=0) { powder=true; break; }
+            if (!powder) continue;
 
             if (sandCol == null || sandCol.Length < nx * nz) sandCol = new bool[nx * nz];
             System.Array.Clear(sandCol, 0, nx * nz);
@@ -220,7 +217,7 @@ public class SandRunner : MonoBehaviour
 
     void Update()
     {
-        if (WorldController.MapOpen) return;
+        if (WorldController.WorldBlocked) return;
         if (bm == null) bm = FindFirstObjectByType<BodyManager>();
         if (bm == null) return;
         bm.SandCompute();

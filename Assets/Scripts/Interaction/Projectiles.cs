@@ -60,6 +60,8 @@ public class Projectiles
         public float age, distance, wave, nextTrail;
         public byte trail, body, effect, state;
         public float nextReaction;
+        public int source;
+        public bool passed;
         public uint seed;
         public Color color;
     }
@@ -80,6 +82,9 @@ public class Projectiles
     Material mat;
     readonly Matrix4x4[] buf = new Matrix4x4[1023];
 
+    internal Shotgun owner;
+    internal System.Action<float> blocked;
+    internal System.Action hitActor;
     public int Count { get { return count; } }
 
     public Projectiles(VoxelWorld world, MaterialRegistry registry, FreeParticles particles, CellOperations operations, MaterialLibrary lib)
@@ -98,22 +103,64 @@ public class Projectiles
         mat.enableInstancing = true;
     }
 
-    internal void QueueLights(VoxelRenderer renderer)
+    const float FlashDuration = .115f;
+    struct Flash
+    {
+        public Vector3 tip;
+        public Quaternion rotation;
+        public float age;
+    }
+    readonly System.Collections.Generic.List<Flash> flashes = new();
+    internal int FlashCount => flashes.Count;
+
+    internal void MuzzleFlash(Vector3 tip, Vector3 direction)
+    {
+        flashes.Add(new Flash { tip = tip, rotation = Quaternion.LookRotation(direction) });
+    }
+
+    internal void RenderEffects(VoxelRenderer renderer, float dt)
     {
         for (int i = 0; i < count; i++)
             renderer.ProjectileLight(a[i].pos, a[i].body, a[i].effect);
+
+        // Рисуем после выстрелов обеих сторон, даже если снаряд уже попал в цель.
+        int n = 0;
+        for (int i = flashes.Count-1; i >= 0; i--)
+        {
+            var f = flashes[i];
+            float t = 1 - f.age / FlashDuration;
+            float scale = (.4f + .6f*t) * renderer.voxelSize;
+            Vector3 axis = f.rotation * Vector3.forward;
+            Vector3 tip = f.tip * renderer.voxelSize;
+            renderer.MuzzleLight(f.tip + axis,t*t);
+            if (n + 4 > buf.Length) { Draw(n,true); n = 0; }
+            void Flame(float offset,Vector3 size,Color tint)
+            {
+                colors[n] = tint;
+                buf[n++] = Matrix4x4.TRS(tip + axis * (offset*scale),f.rotation,size*scale);
+            }
+            Flame(.85f,new Vector3(1.3f,1.3f,2.5f),new Color(1,.82f,.34f,5*t));
+            var orange = new Color(1,.33f,.035f,3*t);
+            Flame(2.8f,new Vector3(.65f,.65f,1.5f),orange);
+            Flame(1.2f,new Vector3(2.6f,.5f,.7f),orange);
+            Flame(1.2f,new Vector3(.5f,2.6f,.7f),orange);
+            f.age += dt;
+            if (f.age >= FlashDuration) flashes.RemoveAt(i);
+            else flashes[i] = f;
+        }
+        if (n > 0) Draw(n,true);
     }
 
-    public void Clear() { count = 0; }
+    public void Clear() { count = 0; flashes.Clear(); }
 
     public void Dispose() { if (mat != null) Object.Destroy(mat); }
 
-    public void Spawn(Vector3 start, Vector3 velocity, Vector3 target, GunRound round, Vector3 barrel = default)
+    public void Spawn(Vector3 start, Vector3 velocity, Vector3 target, GunRound round, Vector3 barrel = default,int source=0)
     {
         if (count == a.Length) System.Array.Resize(ref a, count * 2);
         byte body = round.material != null ? round.materialId : GunMaterial.Resolve(round.body, library, reg);
         var p = new P {
-            pos = start, vel = velocity, target = target, round = round, body = body,
+            pos = start, vel = velocity, target = target, round = round, body = body, source=source,
             effect = round.effect, seed = RuleBook.Mix(++sequence),
             side = Vector3.Cross(Vector3.up, velocity).normalized,
             color = round.material?.color ?? (body == 0 ? Color.white : library.materials[body].color),
@@ -128,7 +175,7 @@ public class Projectiles
             p.pos = start + barrel * ((float)i / steps);
             var c = Vector3Int.FloorToInt(p.pos);
             if (w.In(c.x,c.y,c.z) &&
-                (!Passable(w.g[w.Idx(c.x,c.y,c.z)], p.effect) || BodyManager.IsBodyCell(c.x,c.y,c.z)))
+                Blocked(c,p.effect))
             {
                 Finish(p,GunCard.Contact);
                 return;
@@ -168,13 +215,19 @@ public class Projectiles
         var c = Vector3Int.FloorToInt(pos);
         if (!w.In(c.x,c.y,c.z) || BodyManager.IsBodyCell(c.x,c.y,c.z)) return;
         int i = w.Idx(c.x,c.y,c.z);
-        if (w.g[i] != 0) return;
+        if (w.g[i] != 0 || w.PaneAt(i)) return;
         ops.Create(i,id);
         w.state[i] = state;
         if (ops.IsLiquid(id)) ops.AddCreated(i >> VoxelWorld.ChunkShift, 1);
     }
 
-    bool Passable(byte id, byte effect)
+    bool Blocked(Vector3Int p,byte effect)
+    {
+        int i=w.Idx(p.x,p.y,p.z);
+        return !Passable(reg,w.g[i],effect) || w.PaneAt(i) || BodyManager.IsBodyCell(p.x,p.y,p.z);
+    }
+
+    internal static bool Passable(MaterialRegistry reg,byte id,byte effect)
     {
         if (id == 0) return true;
         return id < reg.n && (reg.kind[id] == MatKind.Gas || (reg.kind[id] == MatKind.Plant && !reg.blockingPlant[id]) ||
@@ -200,7 +253,7 @@ public class Projectiles
 
     bool HitActor(P p)
     {
-        if (fp?.combat == null || !fp.combat.Projectile(p.pos,p.vel,p.round,p.body,p.effect)) return false;
+        if (fp?.combat == null || !fp.combat.Projectile(p.pos,p.vel,p.round,p.body,p.effect,p.source)) return false;
         Finish(p,GunCard.Contact,true);
         return true;
     }
@@ -211,8 +264,27 @@ public class Projectiles
         bool payload = r.trigger == cause;
         var c = Vector3Int.FloorToInt(p.pos);
         if (!w.In(c.x,c.y,c.z)) return;
-        bool blast = payload && r.payload == GunCard.Blast;
-        if (blast) fp.combat?.Blast(p.pos,4,r.BlastDamage);
+        bool blast = r.Explodes(cause);
+        if (p.source == 0 && cause == GunCard.Contact && owner != null)
+        {
+            if (actor) hitActor?.Invoke();
+            int at = w.Idx(c.x,c.y,c.z);
+            byte target = actor || BodyManager.IsBodyCell(c.x,c.y,c.z) || w.IsMixed(at) ? (byte)0 :
+                w.PaneAt(at) ? reg.glass : w.g[at];
+            owner.Contact(r,p.pos,target);
+            if (fp != null && target != 0 && target == fp.hull && r.ContactEnergy < fp.HullThreshold)
+            {
+                blocked?.Invoke(fp.HullThreshold-r.ContactEnergy);
+                w.sound?.Play("Latch",SoundBus.Weapon,p.pos*w.sound.Scale,.52f,10,local:true);
+            }
+        }
+        if (blast)
+        {
+            w.sound?.Blast(p.pos*w.sound.Scale,4);
+            fp.combat?.Blast(p.pos,4,r.BlastDamage);
+        }
+        else if(cause==GunCard.Contact) w.sound?.Hit(p.pos*w.sound.Scale,actor);
+        if(!actor && cause==GunCard.Contact && fp!=null && fp.Breach(c,p.vel,r.ContactEnergy)) return;
         bool reacted = actor;
         if (!actor && cause == GunCard.Contact)
         {
@@ -231,7 +303,7 @@ public class Projectiles
             }
         }
         if ((cause == GunCard.Contact && !reacted) || blast)
-            fp.Explode(c.x,c.y,c.z, blast ? 4 : r.radius, blast ? r.power * 2 : r.power, .6f, p.vel);
+            fp.Explode(c.x,c.y,c.z, blast ? 4 : r.radius, r.Energy(cause), .6f, p.vel);
         if (payload && r.payload == GunCard.Deposit) Deposit(p.pos,p.body);
     }
 
@@ -242,21 +314,26 @@ public class Projectiles
         Vector3 to = p.target - p.pos;
         if (r.guided && Vector3.Dot(to,p.vel) > 0)
             p.vel = Vector3.RotateTowards(p.vel,to.normalized * r.speed,dt * 4,0);
-        p.vel.y -= r.gravity * dt;
-        int n = Mathf.Max(1, Mathf.CeilToInt((p.vel.magnitude + 24) * dt * 2));
+        // Заканчиваем шаг точно на таймере. Ускорение действует вдоль всей
+        // дуги, иначе при низком FPS пуля систематически проходит ниже прицела.
+        bool timer = r.trigger == GunCard.Timer && p.age + dt >= .3f - .000001f;
+        if (timer) dt = Mathf.Max(0,.3f-p.age);
+        int n = Mathf.Max(1, Mathf.CeilToInt((p.vel.magnitude + r.gravity*dt + 24) * dt * 2));
         for (int s = 0; s < n; s++)
         {
             float h = dt / n;
             p.age += h;
             float wave = r.sine ? Mathf.Sin(p.age * 24) : 0;
             Vector3 step = p.vel * h + p.side * (wave - p.wave);
+            step.y -= .5f * r.gravity * h * h;
+            p.vel.y -= r.gravity * h;
             p.wave = wave;
             p.distance += step.magnitude;
             BodyManager.ShootCloth(w, p.pos, step, p.vel.magnitude);
             p.pos += step;
             var c = Vector3Int.FloorToInt(p.pos);
             if (!w.ContainsXZ(c.x,c.z) || c.y < 0) return true;
-            if (c.y < w.sy && (!Passable(w.g[w.Idx(c.x,c.y,c.z)], p.effect) || BodyManager.IsBodyCell(c.x,c.y,c.z)))
+            if (c.y < w.sy && Blocked(c,p.effect))
             {
                 Finish(p,GunCard.Contact);
                 return true;
@@ -272,7 +349,8 @@ public class Projectiles
             }
             if (p.distance >= r.range || p.age >= r.range / r.speed) break;
         }
-        if (r.trigger == GunCard.Timer && p.age >= .3f) Finish(p,GunCard.Timer);
+        if(p.source!=0 && !p.passed) w.sound?.Pass(p.pos*w.sound.Scale,ref p.passed);
+        if (timer && p.age >= .3f - .000001f) Finish(p,GunCard.Timer);
         else if (p.distance >= r.range || p.age >= r.range / r.speed) Finish(p,GunCard.Expiry);
         else { a[k] = p; return false; }
         return true;
@@ -317,6 +395,10 @@ public class Projectiles
             if (b == BarrelBlock.Empty) continue;
             Box(tip + axis * new Vector3(0,.25f,i-2.7f) * unit, new Vector3(1.2f,.4f,.5f), BlockTint(b));
         }
+        if (gun.fastReload) Box(tip + axis * new Vector3(0,-.55f,-4f)*unit, new Vector3(.65f,.4f,.9f), Color.yellow);
+        if (gun.relic != GunRelic.None)
+            Box(tip + axis * new Vector3(.5f,.5f,-4f)*unit, new Vector3(.4f,.6f,.8f),
+                gun.relic == GunRelic.Fork ? Color.cyan : gun.relic == GunRelic.Mark ? Color.red : Color.green);
         if (gun.Shield) Box(tip - axis * Vector3.forward * (.4f * unit),new Vector3(1.5f,1,.25f),Color.cyan);
         if (n > 0) Draw(n);
     }
@@ -334,7 +416,7 @@ public class Projectiles
         int n = 0;
         var wood = new Color(.42f,.16f,.05f);
         var steel = new Color(.1f,.14f,.19f);
-        Quaternion hinge = Quaternion.Euler(gun.Remaining > 0 ? 32 : 0,0,0);
+        Quaternion hinge = Quaternion.Euler(32 * gun.OpenAmount,0,0);
         void Box(Vector3 center, Vector3 size, Color tint, bool front = false)
         {
             Quaternion rotation = front ? aim * hinge : aim;

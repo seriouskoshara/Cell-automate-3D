@@ -96,6 +96,10 @@ public class SimScheduler
 
         for (int ch = 0; ch < w.chunkCount; ch++)
         {
+            // Таймеру нужны фактические пропуски. Первый шаг Reduced может
+            // наступить раньше периода, а вернуться в Full можно между шагами.
+            w.timerTicks[ch] = w.chunkReduced[ch] && !w.chunkActive[ch] && tick > 1
+                ? (byte)Mathf.Min(255, w.timerTicks[ch] + 1) : (byte)1;
             w.chunkReduced[ch] = false;
             if (!w.chunkLoaded[ch] || (anyFrozen && colFrozen[ch % layer]))
             {

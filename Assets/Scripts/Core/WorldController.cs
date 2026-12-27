@@ -16,6 +16,12 @@ public class WorldController : MonoBehaviour
     public bool randomSeed = false;
 
     public SettlementMode settlement;
+    public bool villageEnemies;
+    public bool showEnemyPaths;
+    public EvolutionSettings evolution=new();
+    public SoundSettings sounds=new();
+    internal WorldAudio Sound => w?.sound;
+    internal VillagePopulation Population => combat?.population;
     [Range(15,85)] public int occupiedPercent = 55;
     [Range(0,3)] public int houseTurns;
     public BlockModel[] houseModels = Array.Empty<BlockModel>();
@@ -30,7 +36,7 @@ public class WorldController : MonoBehaviour
     public bool openWorld;
     [Tooltip("Продолжать изменения клеток при том же фиксированном семени и профиле генерации. Тела и ткань живут в пределах забега.")]
     public bool keepTerrain;
-    [Tooltip("При возвращении учитывать прошедшие тики для времени жизни газов и эффектов. Выключите для полной заморозки.")]
+    [Tooltip("При возвращении учитывать прошедшие тики для газов, эффектов и догорания древесины. Выключите для полной заморозки.")]
     public bool distantLifetimes = true;
     [Range(0,20)]
     [Tooltip("При запуске. Сторона квадрата равна двум радиусам. 0 — использовать размеры сетки X/Z. Радиус 1 округляется до 2. Одна колонка = 16 клеток.")]
@@ -61,11 +67,14 @@ public class WorldController : MonoBehaviour
     bool requestMap;
     static WorldController viewer;
     internal static bool MapOpen => viewer && viewer.map!=null;
+    internal static bool WorldBlocked => MapOpen || viewer && viewer.fieldWorkshop!=null;
     internal static bool HudHidden { get; private set; }
     string sessionFolder;
     bool persistentWindow, useWindow;
     Exception reportedWindowError;
 #if UNITY_EDITOR || WINDOW_BENCHMARK
+    internal FreeParticles TestParticles => fp;
+    internal void TestRestart() => pendingRegen=true;
     internal WorldMapView TestMap => map;
     internal VillagePlan TestVillage => buildings?.village;
     internal HousePlan TestHouse => buildings?.Home;
@@ -96,7 +105,8 @@ public class WorldController : MonoBehaviour
 
     public CameraController.HeightMode cameraHeightMode = CameraController.HeightMode.Damped;
     [Tooltip("90° — строго сверху. Прежний наклон — 50°.")]
-    [Range(15f, 90f)] public float cameraPitch = 80f;
+    [Range(15f, 90f)] public float cameraPitch = 90f;
+    [Range(.02f, .6f)] public float mouseSensitivity = .18f;
     [Tooltip("Время сглаживания высоты в секундах. Больше — плавнее.")]
     [Min(0.01f)] public float cameraSmoothTime = 0.4f;
     [Tooltip("В режиме фиксированной высоты высота точки обзора в клетках от дна мира. При 90° высота камеры равна этому значению плюс дистанция.")]
@@ -207,6 +217,59 @@ public class WorldController : MonoBehaviour
 
     float acc;
     internal bool paused;
+    internal FieldWorkshop fieldWorkshop;
+    float workshopScale;
+    bool workshopPaused;
+
+    internal void OpenWorkshop()
+    {
+        if(fieldWorkshop!=null || shooter==null || Population?.Run!=true || Population.Ended) return;
+        JoinSimulation();
+        shooter.StopAiming();
+        fieldWorkshop=new FieldWorkshop(Population,shooter.RunGun,fp,library,reg);
+        viewer=this;
+        workshopPaused=paused;
+        workshopScale=Time.timeScale;
+        paused=true;
+        Time.timeScale=0;
+        Listen();
+    }
+
+    void CloseWorkshop()
+    {
+        if(fieldWorkshop==null) return;
+        fieldWorkshop=null;
+        viewer=null;
+        paused=workshopPaused;
+        Time.timeScale=workshopScale;
+        GUIUtility.keyboardControl=0;
+        Listen();
+    }
+
+    bool HandleWorkshop()
+    {
+        if(Population?.Run!=true || map!=null || graphicsPanel.open || EditingRules) return false;
+#if ENABLE_INPUT_SYSTEM
+        var kb=Keyboard.current;
+        bool key=kb!=null && kb.gKey.wasPressedThisFrame;
+        bool escape=kb!=null && kb.escapeKey.wasPressedThisFrame;
+        bool reload=kb!=null && kb.lKey.wasPressedThisFrame;
+#else
+        bool key=Input.GetKeyDown(KeyCode.G);
+        bool escape=Input.GetKeyDown(KeyCode.Escape);
+        bool reload=Input.GetKeyDown(KeyCode.L);
+#endif
+        if(fieldWorkshop==null)
+        {
+            if(key && GUIUtility.keyboardControl==0) OpenWorkshop();
+            return fieldWorkshop!=null;
+        }
+        // Изменения из IMGUI применяем только в Update, пока мир ещё на паузе.
+        if(key || escape) fieldWorkshop.RequestClose();
+        if(reload) fieldWorkshop.Reload();
+        if(fieldWorkshop.Finish()) CloseWorkshop();
+        return true;
+    }
     public RenderOptions graphics = new RenderOptions();
     readonly SceneQuality quality = new SceneQuality();
     readonly GraphicsPanel graphicsPanel = new GraphicsPanel();
@@ -289,6 +352,11 @@ public class WorldController : MonoBehaviour
         vb = new VoxelBrush(w, ops, reg);
         camCtl = new CameraController();
         look = new WorldLook(camCtl.cam);
+        if (!Application.isBatchMode)
+        {
+            if (!FindAnyObjectByType<AudioListener>()) camCtl.cam.gameObject.AddComponent<AudioListener>();
+            w.sound=new WorldAudio(w,reg,library,voxelSize,sounds,transform);
+        }
         ui = new SandboxUI();
         st = new SandboxState();
 
@@ -318,7 +386,8 @@ public class WorldController : MonoBehaviour
         fp.combat = combat;
         sim.SetParticles(fp);
         fp.SetLibrary(library);   // [Э8б]
-        if (player != null && shooterEnabled) shooter = new Shooter(w, reg, fp, player, camCtl, ops, library);
+        if (player != null && shooterEnabled)
+            shooter = new Shooter(w, reg, fp, player, camCtl, ops, library) { active = true };
 
 
         if (!RenderSettings.sun && !Array.Exists(FindObjectsByType<Light>(FindObjectsSortMode.None),
@@ -337,13 +406,22 @@ public class WorldController : MonoBehaviour
     }
 
 
+    void OnApplicationFocus(bool focused)
+    {
+        if (!focused) shooter?.StopAiming();
+    }
+
     void OnDisable()
     {
+        shooter?.StopAiming();
         HudHidden = false;
+        CloseWorkshop();
         CloseMap();
         JoinSimulation();
+        Sound?.Suspend();
         ui?.CloseRules();
         quality.Dispose();
+        look?.Suspend();
         vr?.Suspend();
     }
 
@@ -359,7 +437,10 @@ public class WorldController : MonoBehaviour
         fp?.Dispose();
         look?.Dispose();
         vr?.Dispose();
+        combat?.population?.Dispose();
         combat?.Clear();
+        Sound?.Dispose();
+        if(w!=null) w.sound=null;
         player?.Dispose();
         if (equippedPlayer) Destroy(equippedPlayer);
         if (examplePlayer)
@@ -473,11 +554,18 @@ public class WorldController : MonoBehaviour
         var profile=new System.Text.StringBuilder(JsonUtility.ToJson(settings));
         string Folder() => System.IO.Path.Combine(root,"Terrain",ColumnGenerator.Version+"_"+seed+"_"+Hash128.Compute(profile.ToString()));
         var materials=library.materials;
-        bool glass=materials.Count>=28 && materials[^1].name=="Glass" && materials[^1].kind==MatKind.Solid;
-        bool clay=(materials.Count==27 || glass && materials.Count==28) && materials[26].name=="Clay" && materials[26].kind==MatKind.Solid;
-        bool cables=(materials.Count==26 || clay) && materials[PowerLineSettings.DefaultWire].kind==MatKind.Cloth;
-        bool mesh=(materials.Count==25 || cables) && materials[24].name==ChainLink.Name;
-        bool roads=(materials.Count==24 || mesh) && materials[22].name=="Gravel" && materials[23].name=="RoadPaint";
+        int legacy=materials.Count;
+        bool hasSteel=legacy>0 && materials[legacy-1].name=="Steel";
+        if(hasSteel) legacy--;
+        string beforeSteel=null;
+        if(legacy>0 && materials[legacy-1].name=="Hull") legacy--;
+        if(legacy>0 && materials[legacy-1].name=="Acid") legacy--;
+        string beforeRun=null;
+        bool glass=legacy>=28 && materials[legacy-1].name=="Glass" && materials[legacy-1].kind==MatKind.Solid;
+        bool clay=(legacy==27 || glass && legacy==28) && materials[26].name=="Clay" && materials[26].kind==MatKind.Solid;
+        bool cables=(legacy==26 || clay) && materials[PowerLineSettings.DefaultWire].kind==MatKind.Cloth;
+        bool mesh=(legacy==25 || cables) && materials[24].name==ChainLink.Name;
+        bool roads=(legacy==24 || mesh) && materials[22].name=="Gravel" && materials[23].name=="RoadPaint";
         string withClay=null,previous=null,withAsphalt=null,withRoads=null,withMesh=null,withCables=null,solidMesh=null,solidCables=null;
         for (int i=0;i<materials.Count;i++)
         {
@@ -500,12 +588,16 @@ public class WorldController : MonoBehaviour
                 profile.Length=length;
             }
             if (i==25 && cables && mesh && roads) withMesh=Folder();
-            if (glass && i==materials.Count-1 && materials[26].name=="Clay") withClay=Folder();
+            if(hasSteel && i==materials.Count-1) beforeSteel=Folder();
+            if(i==legacy) beforeRun=Folder();
+            if (glass && i==legacy-1 && materials[26].name=="Clay") withClay=Folder();
             if (i==26 && clay && cables && mesh && roads) withCables=Folder();
             profile.Append('|').Append(m.name).Append('/').Append((int)m.kind);
         }
         string current=Folder();
         if (System.IO.Directory.Exists(current)) return current;
+        if(System.IO.Directory.Exists(beforeSteel)) return beforeSteel;
+        if(System.IO.Directory.Exists(beforeRun)) return beforeRun;
         if (System.IO.Directory.Exists(withClay)) return withClay;
         if (System.IO.Directory.Exists(withCables)) return withCables;
         if (System.IO.Directory.Exists(solidCables)) return solidCables;
@@ -527,18 +619,30 @@ public class WorldController : MonoBehaviour
         var archive = new ColumnArchive(sessionFolder,terrain,currentSeed,w.ncy);
         var next = new WorldWindow(w,ops,fp,archive);
         w.SimulationTicks = 0;
-        next.Start((VoxelWorld.MapColumns-w.ncx)/2,(VoxelWorld.MapColumns-w.ncz)/2);
+        // Спальня может быть в нескольких колонках от центра карты. Если
+        // открыть окно сразу у игрока, Follow не сдвигает его в первые кадры.
+        int x=(VoxelWorld.MapColumns-w.ncx)/2, z=(VoxelWorld.MapColumns-w.ncz)/2;
+        if (player!=null && buildings?.village!=null)
+        {
+            var spawn=buildings.spawn;
+            x=Math.Clamp((spawn.x>>VoxelWorld.ChunkBits)-w.ncx/2,0,VoxelWorld.MapColumns-w.ncx);
+            z=Math.Clamp((spawn.z>>VoxelWorld.ChunkBits)-w.ncz/2,0,VoxelWorld.MapColumns-w.ncz);
+        }
+        next.Start(x,z);
         window = next;
         reportedWindowError = null;
     }
 
     void BuildWorld()
     {
+        CloseWorkshop();
         CloseWindow();
         if ((w.Windowed || buildings!=null) && BodyManager.Instance) BodyManager.Instance.ResetWindowBodies(this);
         buildings?.Dispose();
         buildings=null;
+        w.panes=null;
         shooter?.Clear();
+        Sound?.Reset();
         vr.ResetEffects();
         // Перед генерацией все колонки возвращаются в мир
         store.LoadAll();
@@ -557,18 +661,37 @@ public class WorldController : MonoBehaviour
         if (player != null)
         {
             player.houseSpawn=buildings?.spawn;
+            combat.population?.Dispose();
+            combat.population=null;
+            if(activeSettlement==SettlementMode.Impact)
+            {
+                player.life.settings=playerVitals.Copy();
+                player.walkSpeed=5;
+                player.life.impulseScale=1;
+                player.life.braced=false;
+                shooter?.ResetRun();
+                paused=false;
+            }
             combat.Respawn();
+            if(buildings?.village!=null && (activeSettlement==SettlementMode.Impact || villageEnemies))
+            {
+                combat.population=new VillagePopulation(buildings.village,voxelSize);
+                combat.population.Configure(evolution);
+                combat.population.Connect(w,reg,ops,player,equippedPlayer ? equippedPlayer : playerModel,library,shooter);
+            }
         }
     }
 
 
     internal void OpenMap()
     {
-        if (!ready || MapOpen || EditingRules || graphicsPanel.open || shooter?.Editing==true) return;
+        if (!ready || fieldWorkshop!=null || MapOpen || EditingRules || graphicsPanel.open || shooter?.Editing==true) return;
+        shooter?.StopAiming();
         JoinSimulation();
         Vector2? point=player==null ? null : new Vector2(player.pos.x,player.pos.z)/voxelSize;
         map=new WorldMapView(new WorldMapSource(currentSeed,voxelSize,library,terrain,w,store,point,buildings?.Home));
         viewer=this;
+        Sound?.Listen(player?.CameraTarget()??camCtl.cam.transform.position,camCtl.cam.transform.right,true);
         previousTimeScale=Time.timeScale;
         Time.timeScale=0;
     }
@@ -605,14 +728,24 @@ public class WorldController : MonoBehaviour
         return map!=null;
     }
 
+    void Listen()
+    {
+        if(Sound==null) return;
+        var point=player?.CameraTarget()??new Vector3(w.MinX+w.sx*.5f,w.sy*.5f,w.MinZ+w.sz*.5f)*voxelSize;
+        Sound.Listen(point,camCtl.cam.transform.right,paused && Population?.Ended!=true);
+    }
+
     void Update()
     {
-        if (!ready || HandleMap()) return;
+        if (!ready || HandleWorkshop() || HandleMap()) return;
 
 
         // Всё, что трогает мир, выполняется только когда фоновый тик закончен
         JoinSimulation();
         w.current.Configure(currents);
+        Listen();
+        fp.PlayBlasts();
+        w.panes?.CheckFrames(reg,fp);
         combat?.ResolveBlasts();
 
         if (ui.ConsumeEditorChanges(ref selected)) RebuildTables();
@@ -651,10 +784,13 @@ public class WorldController : MonoBehaviour
 
         if (player != null)
         {
-            health.Apply(combat,player,reg.surfaces);
+            bool run=Population?.Run==true;
+            if(!run) health.Apply(combat,player,reg.surfaces);
+            if(run && Population.Ended) paused=true;
             float actorDt = paused ? 0 : Time.deltaTime;
             if (!graphicsPanel.open && !EditingRules && shooter?.Editing != true)
-                player.Tick(actorDt,camCtl.yaw,voxelSize,combat.Respawn);
+                player.Tick(actorDt,camCtl.yaw,voxelSize,run ? IgnoreReset : combat.Respawn,
+                    shooter?.active==true && !pointerOverUI && Application.isFocused);
             if (!paused) combat.Step(actorDt);
             int fx, fy, fz;
             player.CellPos(voxelSize, out fx, out fy, out fz);
@@ -666,7 +802,8 @@ public class WorldController : MonoBehaviour
 
             // [Э8] Стрельба
             if (!graphicsPanel.open && shooter != null && !EditingRules) shooter.Update(actorDt, voxelSize, pointerOverUI,vr.ViewLimit);
-            if (!EditingRules && shooter == null) player.PrepareRig(Time.deltaTime, voxelSize);
+            else shooter?.StopAiming();
+            if (!EditingRules && shooter == null) player.PrepareRig(actorDt, voxelSize);
 
 
             if (window != null)
@@ -680,9 +817,9 @@ public class WorldController : MonoBehaviour
                 ViewColumns = Mathf.CeilToInt(camCtl.GroundRadiusCells(player.pos,voxelSize) / VoxelWorld.ChunkSize);
                 int required = Mathf.Max(ViewColumns + viewReserve, effRadius + ring);
                 EffectiveMargin = Mathf.Clamp(windowMargin,0,Mathf.Max(0,WindowSize/2-required-1));
-                if (window.Follow(fx,fz,ring,safe,EffectiveMargin) && manager)
+                if (window.Follow(fx,fz,ring,safe,EffectiveMargin))
                 {
-                    manager.WindowChanged(this);
+                    if(manager) manager.WindowChanged(this);
                     buildings?.InstallFixtures(this,w,manager);
                 }
                 if (window.Error != null && window.Error != reportedWindowError)
@@ -787,13 +924,15 @@ public class WorldController : MonoBehaviour
         }
         var bodyManager = BodyManager.Instance;
         if (bodyManager != null) bodyManager.PlantContacts(this);
-        if (player != null)
-            vr.PlantContact(player.pos + Vector3.up * (.5f * player.height),
-                new Vector3(player.radius, .5f * player.height, player.radius), Quaternion.identity);
+        vr.PlantActor(player);
+        vr.PlantActor(combat?.Enemy);
+        if(Population!=null)
+            foreach(var creature in Population.active)
+                if(creature.Alive) vr.PlantActor(creature.body);
         vr.PlayerView(camCtl.cam,player);
-        vr.Render(viewReserve);
+        vr.Render(viewReserve,paused ? 0 : Time.deltaTime);
         if (bodyManager != null) bodyManager.RenderBodies(this);
-        shooter?.QueueLights(vr);
+        shooter?.RenderEffects(vr,paused ? 0 : Time.deltaTime);
         vr.EndLights();
         if (fp != null)
         {
@@ -807,6 +946,9 @@ public class WorldController : MonoBehaviour
         if (graphics.counters) quality.Measure(r0,vr);
 
 
+        Listen();
+        Sound?.Update(Time.unscaledDeltaTime);
+
         // Тики запускаются в самом конце, после рендера: мир дальше меняет только фоновый поток
         if (due > 0) LaunchSimulation(due);
     }
@@ -818,6 +960,8 @@ public class WorldController : MonoBehaviour
         look.Apply(this);
     }
 
+
+    static void IgnoreReset() {}
 
     void HandleInput()
     {
@@ -833,7 +977,7 @@ public class WorldController : MonoBehaviour
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current; var ms = Mouse.current;
         if (kb != null && !EditingRules && kb.f1Key.wasPressedThisFrame) HudHidden = !HudHidden;
-        if (kb == null || ms == null) return;
+        if (kb == null) return;
         if (!typing)
         {
             if (kb.qKey.isPressed) rot -= 1;
@@ -845,13 +989,17 @@ public class WorldController : MonoBehaviour
             if (kb.xKey.wasPressedThisFrame) cyc = 1;
             if (kb.leftBracketKey.wasPressedThisFrame) br = -1;
             if (kb.rightBracketKey.wasPressedThisFrame) br = 1;
-            pause = kb.spaceKey.wasPressedThisFrame;
+            pause = kb.escapeKey.wasPressedThisFrame;
             regen = kb.rKey.wasPressedThisFrame;
         }
-        scroll = ms.scroll.ReadValue().y * 0.01f;
-        bool click = ms.leftButton.wasPressedThisFrame;
-        lmb = ms.leftButton.isPressed; rmb = ms.rightButton.isPressed;
-        mpos = ms.position.ReadValue();
+        bool click = false;
+        if (ms != null)
+        {
+            scroll = ms.scroll.ReadValue().y * 0.01f;
+            click = ms.leftButton.wasPressedThisFrame;
+            lmb = ms.leftButton.isPressed; rmb = ms.rightButton.isPressed;
+            mpos = ms.position.ReadValue();
+        }
 #else
         if (!EditingRules && Input.GetKeyDown(KeyCode.F1)) HudHidden = !HudHidden;
         if (!typing)
@@ -865,7 +1013,7 @@ public class WorldController : MonoBehaviour
             if (Input.GetKeyDown(KeyCode.X)) cyc = 1;
             if (Input.GetKeyDown(KeyCode.LeftBracket)) br = -1;
             if (Input.GetKeyDown(KeyCode.RightBracket)) br = 1;
-            pause = Input.GetKeyDown(KeyCode.Space);
+            pause = Input.GetKeyDown(KeyCode.Escape);
             regen = Input.GetKeyDown(KeyCode.R);
         }
         scroll = Input.mouseScrollDelta.y;
@@ -873,10 +1021,26 @@ public class WorldController : MonoBehaviour
         lmb = Input.GetMouseButton(0); rmb = Input.GetMouseButton(1);
         mpos = Input.mousePosition;
 #endif
-        bool over = ui.OverUI(mpos, uiScale, panelVisible: !HudHidden);
+        bool looking = shooter?.MouseLook == true;
+        bool over = !looking && Population?.Run!=true && ui.OverUI(mpos, uiScale, panelVisible: !HudHidden);
         pointerOverUI = over;   // [Э8]
-        camCtl.Rotate(rot, Time.deltaTime);
+        bool canTurn = !paused && !pause && !typing && player?.life.Dead != true && Application.isFocused;
+        if (canTurn && rot != 0) camCtl.Rotate(rot, Time.deltaTime);
+        if (canTurn && looking)
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (ms != null) camCtl.Turn(ms.delta.ReadValue().x, mouseSensitivity);
+#else
+            camCtl.Turn(Input.GetAxisRaw("Mouse X") * 10f, mouseSensitivity);
+#endif
+        }
         if (!over) camCtl.Zoom(scroll);
+        if(Population?.Run==true)
+        {
+            if(regen) BuildWorld();
+            else if(pause && !Population.Ended) paused=!paused;
+            return;
+        }
         if (sel > 0 && sel < n) selected = (byte)sel;
         if (cyc != 0 && n > 1)
         {
@@ -903,6 +1067,7 @@ public class WorldController : MonoBehaviour
 
     void OnGUI()
     {
+        if(fieldWorkshop!=null) { fieldWorkshop.Draw(); return; }
         if (map!=null)
         {
             map.Draw(new Rect(0,0,Screen.width,Screen.height),true);
@@ -911,13 +1076,26 @@ public class WorldController : MonoBehaviour
         long t0 = PerfStats.Now();
         if (ready && !EditingRules && shooter?.Editing != true)
             graphicsPanel.Draw(this, ui, buildings?.village != null ? powerLines : null);
+        if (ready && !HudHidden && !graphicsPanel.open && !EditingRules && shooter?.Editing!=true &&
+            Population?.Ended!=true)
+            player?.feedback?.Draw(player,combat,camCtl.cam,shooter?.active==true ? shooter.RunGun : null);
+        if (graphicsPanel.open || EditingRules) shooter?.StopAiming();
+        else shooter?.DrawAim();
         // Карта, настройки и мастерская открываются по своим клавишам даже при скрытой панели.
         if (!graphicsPanel.open && Event.current.type != EventType.Used)
         {
             if (shooter?.Editing == true) shooter.Draw();
+            else if(Population?.Run==true)
+            {
+                if(!HudHidden || Population.Ended) Population.DrawRun(paused,camCtl.cam);
+            }
             else if (!HudHidden) DrawGui();
             else if (ready && player != null && !EditingRules && player.life.Dead) HealthPanel.Death(player.life);
         }
+        if(!HudHidden && !graphicsPanel.open && shooter?.Editing!=true) Population?.Draw();
+        if(!HudHidden && !graphicsPanel.open && Population?.Run==true && shooter?.Editing!=true) Population.Markers(camCtl.cam);
+        if(showEnemyPaths && Population?.Run==false && !HudHidden && !graphicsPanel.open && shooter?.Editing!=true)
+            Population.DrawBehaviour(camCtl.cam);
         if (!HudHidden && graphics.counters && !graphicsPanel.open) quality.Draw();
         PerfStats.guiTicks += PerfStats.Now() - t0;
     }

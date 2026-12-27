@@ -49,6 +49,31 @@ namespace CellRules
         internal RuleCond x, y;
         internal float[] thresholds;
         internal CompiledResult[][] sets;
+        internal CompiledResult pulse;
+        internal byte residue;
+
+        // Безусловный таймер горения. Любая другая структура карточки
+        // остаётся у общего интерпретатора, включая условия и перенос массы.
+        internal void CompileCountdown(MaterialRegistry reg)
+        {
+            if (reg.kind[mx] != MatKind.Solid || reg.stateKind[mx] != StateKind.Timer ||
+                x.minMass != 0 || x.maxMass != 0 || x.stateOp != CmpOp.Any || x.spaces.Count != 0 ||
+                sets.Length != 1 || thresholds[0] != 1 || sets[0].Length != 3) return;
+            var rows = sets[0];
+            var step = rows[0].src;
+            var spawn = rows[1].src;
+            var end = rows[2].src;
+            if (step.target != ResultTarget.X || step.action != ResultAction.AddState ||
+                step.stateMin != -1 || step.chance != 1 ||
+                spawn.target != ResultTarget.X || spawn.action != ResultAction.Call ||
+                spawn.function != "Spawn" || spawn.args[0] != 1 || spawn.args[1] != 0 || spawn.args[2] != 1 ||
+                spawn.mass != MassMode.Keep || reg.kind[rows[1].mat] != MatKind.Effect ||
+                end.target != ResultTarget.X || end.action != ResultAction.Call ||
+                end.function != "TransformAtZero" || end.chance != 1 || end.mass != MassMode.Keep ||
+                reg.kind[rows[2].mat] != MatKind.Powder || reg.stateKind[rows[2].mat] != StateKind.None) return;
+            pulse = rows[1];
+            residue = rows[2].mat;
+        }
     }
 
     // Реестр функций общий, но таблицы, seed, тик и очереди принадлежат конкретному миру.
@@ -282,7 +307,11 @@ namespace CellRules
                 }
                 if (sum == 0) continue;
                 reg.hasRule[x] = true;
-                if (r.trigger == RuleTrigger.Tick) reg.tickRules[x] = cr;
+                if (r.trigger == RuleTrigger.Tick)
+                {
+                    cr.CompileCountdown(reg);
+                    reg.tickRules[x] = cr;
+                }
                 else
                 {
                     int y = ids[r.materialY];

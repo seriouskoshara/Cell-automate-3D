@@ -16,10 +16,21 @@ internal sealed partial class HousePlan
         internal readonly Role role;
         internal readonly int variant, turns;
         internal readonly Vector3Int origin;
-        internal Item(Room room, BlockModel model, Vector3Int origin, int turns)
+        readonly Vector3Int local;
+        readonly Finish[,,] paint;
+        internal Item(Room room, BlockModel model, Vector3Int origin, int turns,
+            Vector3Int local=default,Finish[,,] paint=null)
         {
             this.room=room; role=model.houseRole; variant=model.houseVariant;
             this.origin=origin; this.turns=turns;
+            this.local=local; this.paint=paint;
+        }
+        internal Finish FinishAt(Vector3Int cell,int houseTurns)
+        {
+            if(paint==null) return Finish.Raw;
+            var p=Rotate(cell-local,houseTurns-turns);
+            return (uint)p.x<paint.GetLength(0) && (uint)p.y<paint.GetLength(1) &&
+                (uint)p.z<paint.GetLength(2) ? paint[p.x,p.y,p.z] : Finish.Raw;
         }
     }
 
@@ -33,6 +44,7 @@ internal sealed partial class HousePlan
     internal readonly int turns, seed;
     internal readonly Condition condition;
     internal readonly List<Item> items = new();
+    internal readonly List<BoundsInt> panes = new();
     internal readonly List<(Vector3Int anchor,Vector3Int inward,Room room)> curtains = new();
     internal readonly BlockModel door;
     internal readonly int halfX, halfZ;
@@ -110,13 +122,17 @@ internal sealed partial class HousePlan
                 {
                     // Один переплёт на всю толщину проёма, за ним свободный откос.
                     if (layer!=0) continue;
-                    bool bar=y==15 || window==0;
-                    if (!bar && condition==Condition.Abandoned)
+                    if (y==15 || window==0) Set(x,y,z,wood);
+                    else if (Math.Abs(window)==1 && (y==9 || y==16))
                     {
-                        int along=Math.Abs(x)==X ? v-window : u-window;
-                        if (y<15 || VoxelRenderer.Hash(along,seed,Math.Sign(window))<.55f) continue;
+                        bool side=Math.Abs(x)==X;
+                        int along=(side ? v : u)-window;
+                        if (condition==Condition.Abandoned &&
+                            (y<15 || VoxelRenderer.Hash(along,seed,Math.Sign(window))<.55f)) continue;
+                        var a=World(x,y,z);
+                        var b=World(x+(side?0:4*layout.sign*window),y==9?14:19,z+(side?4*window:0));
+                        panes.Add(WindowPanes.Rect(a,b));
                     }
-                    Set(x,y,z,bar ? wood : catalog.glass);
                 }
                 else Set(x,y,z,core);
             }
@@ -158,7 +174,7 @@ internal sealed partial class HousePlan
                 if (At(p.x,p.y,p.z)!=0) throw new InvalidOperationException("Пересечение мебели " + role);
                 Set(p.x,p.y,p.z,(byte)b.materialId);
             }
-            items.Add(new Item(room,model,World(origin.x,origin.y,origin.z),(rot+turns)&3));
+            items.Add(new Item(room,model,World(origin.x,origin.y,origin.z),(rot+turns)&3,origin,catalog.Paint(model)));
             return origin+min;
         }
 

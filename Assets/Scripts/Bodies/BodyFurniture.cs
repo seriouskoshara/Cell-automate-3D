@@ -62,7 +62,6 @@ public partial class BodyManager
         var offset=-Vector3.Scale(bounds.center,scale);
         MountDoor(body,gate.anchor,Vector3Int.right,model.door,bounds,gate.center+rotation*offset,
             rotation,gate.strike,scale.x,gate.swing);
-        DoorVisual(body,model,offset*vs,Quaternion.identity,scale*vs);
         RefreshDoorCells();
         return true;
     }
@@ -153,20 +152,7 @@ public partial class BodyManager
             center, Quaternion.identity, Vector3.zero, Vector3.zero, null, lo);
         if (body == null) return false;
         MountDoor(body, anchor, direction, door, bounds, origin, rotation);
-        DoorVisual(body,model,origin*vs-center,rotation,Vector3.one*vs);
         return true;
-    }
-
-    void DoorVisual(Body body,BlockModel model,Vector3 position,Quaternion rotation,Vector3 scale)
-    {
-        var visualGo = new GameObject("Створка");
-        visualGo.transform.SetParent(body.go.transform, false);
-        visualGo.transform.localPosition = position;
-        visualGo.transform.localRotation = rotation;
-        visualGo.transform.localScale = scale;
-        var visual = visualGo.AddComponent<FurnitureDoorVisual>();
-        if (visual.Build(model)) body.furnitureVisual = visual;
-        else Destroy(visualGo);
     }
 
     public bool TryHangClothModel(BlockModel model, Vector3Int centerCell, Vector3Int outward, MatDef overrideFabric = null)

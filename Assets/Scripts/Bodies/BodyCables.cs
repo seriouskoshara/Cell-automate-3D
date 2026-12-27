@@ -55,7 +55,7 @@ public partial class BodyManager
 
     bool ClothContact(ClothSheet sheet)
     {
-        var bounds=sheet.mesh.bounds;
+        var bounds=sheet.bounds;
         // Неподвижные занавески должны проснуться и от воды или огня
         // без удара. Проверяем клетки вокруг полотна, не каждый узел ткани.
         if (sheet.curtain.HasValue && (++sheet.contactCheck&3)==0)
@@ -74,14 +74,20 @@ public partial class BodyManager
             }
         }
         var player=wc.Player;
-        if (player!=null)
+        bounds.center+=sheet.origin;
+        if (player!=null && bounds.Intersects(player.Bounds) &&
+            (!sheet.Fixture || NetTouches(sheet.simulation,player.Bounds))) return true;
+        for (int k=0;k<clothBodyCount;k++)
         {
-            var size=new Vector3(player.radius*2,player.height,player.radius*2);
-            if (bounds.Intersects(new Bounds(player.pos-sheet.origin+Vector3.up*(player.height*.5f),size))) return true;
+            ref var item=ref clothBodies[k];
+            if (item.sleeping || !bounds.Intersects(item.bounds)) continue;
+            // У длинной створки сфера захватывает соседние шторы и секции.
+            // Проверяем габариты в мировых осях, затем сами сегменты.
+            if (!sheet.Fixture) return true;
+            var b=item.body;
+            var box=new Bounds(Vector3.zero,new Vector3(b.nx,b.ny,b.nz)*b.vs);
+            if (NetTouches(sheet.simulation,box,b)) return true;
         }
-        foreach (var b in bodies)
-            if (b.go && !b.rb.IsSleeping() && bounds.SqrDistance(b.rb.position-sheet.origin)<=b.radius*b.radius)
-                return true;
         return false;
     }
 }

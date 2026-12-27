@@ -5,7 +5,6 @@ using Condition = HousePlan.Condition;
 // Неизменяемый план одного забега. Рабочие потоки читают только числа и готовые клетки.
 internal sealed partial class VillagePlan
 {
-    const int GateHalf=HouseFurniture.GateWidth/2;
     internal const int Ground=32, Middle=VoxelWorld.MapSide/2, Road=Middle-72;
     readonly int playerWidth,laneWidth;
     internal readonly int laneCount,bridgeZ;
@@ -16,11 +15,12 @@ internal sealed partial class VillagePlan
     internal readonly HousePlan home;
     internal readonly Vector3Int spawn;
     internal readonly Vector3Int impact;
-    internal readonly Vector3Int[] gates;
-    static readonly int[] Radii={350,940,1800};
+    internal const int ShellWidth=8, ExitMargin=64;
+    internal readonly int outerRadius;
+    internal int InsideRadius => outerRadius-ShellWidth;
     readonly int seed, pondX, pondZ;
     readonly bool after;
-    readonly byte rock,dirt,wood,glass,grass,leaves,water,metal,asphalt,paint,gravel,sand,clay;
+    readonly byte rock,dirt,wood,grass,leaves,water,steel,metal,foundation,asphalt,paint,gravel,sand,clay;
     readonly float noise;
 
     internal VillagePlan(HouseCatalog catalog, MaterialLibrary library, int seed, bool after, int occupied, float playerDiameterCells=5,
@@ -28,14 +28,15 @@ internal sealed partial class VillagePlan
     {
         this.seed=seed;
         this.after=after;
-        rock=catalog.stone; wood=catalog.wood; glass=catalog.glass; dirt=catalog.dirt;
+        rock=catalog.stone; wood=catalog.wood; dirt=catalog.dirt;
         byte Id(string name)
         {
             int id=library.materials.FindIndex(m=>m.name==name);
             if (id<=0 || id>=255) throw new ArgumentException("Для деревни нужен материал "+name);
             return (byte)id;
         }
-        grass=Id("Grass"); leaves=Id("Leaves"); water=Id("Water"); metal=Id("Bedrock"); asphalt=Id("Asphalt");
+        steel=Id("Steel");
+        grass=Id("Grass"); leaves=Id("Leaves"); water=Id("Water"); metal=after?Id("Hull"):(byte)0; foundation=after?Id("Bedrock"):(byte)0; asphalt=Id("Asphalt");
         paint=Id("RoadPaint"); gravel=Id("Gravel"); sand=Id("Sand"); clay=Id("Clay");
         playerWidth=Mathf.CeilToInt(Mathf.Clamp(playerDiameterCells,4,6));
         // Два места, по клетке на борта и ещё ширина человека на боковые зазоры.
@@ -79,43 +80,21 @@ internal sealed partial class VillagePlan
             plot.PlanBuildings();
             plot.PlanBorder(lanes[0]);
         }
+        PlanStock();
         PlanTracks();
         home=houses[heroLot];
         impact=home.bed;
+        int closest=Math.Min(Math.Min(impact.x,impact.z),Size-1-Math.Max(impact.x,impact.z));
+        outerRadius=closest-ExitMargin;
         lines=(powerLines ?? new PowerLineSettings()).Snapshot(library);
         if (lines.enabled) PlanCables();
         PlanFences();
+        PlanWindows();
         var start=home.layout.Target(HousePlan.Room.Bedroom);
         spawn=home.World(start.x,1,start.y);
-        gates=new Vector3Int[after ? Radii.Length*2 : 0];
-        for (int i=0;i<gates.Length;i++)
-        {
-            int radius=Radii[i/2]-7;
-            // Поиск косяка на внутренней оболочке кольца в месте пересечения улицы.
-            float best=float.MaxValue;
-            for (int d=radius/2;d<=radius;d++)
-            {
-                int x=impact.x+(i%2==0 ? d : -d);
-                int z=lanes[1].axis[x]-GateHalf-1;
-                float error=Math.Abs(Mathf.Sqrt(d*d+(z-impact.z)*(z-impact.z))-radius);
-                if (error>=best) continue;
-                best=error;
-                gates[i]=new Vector3Int(x,Ground+1,z);
-            }
-        }
     }
 
-    // Короткий прямой участок в толще стены нужен для створки на петле.
-    internal int RouteZ(int x)
-    {
-        int street=lanes[1].axis[x];
-        foreach (var gate in gates)
-        {
-            int dx=Math.Abs(gate.x-x);
-            if (dx<=40) return Mathf.RoundToInt(Mathf.Lerp(gate.z+GateHalf+1,street,(dx-22)/18f));
-        }
-        return street;
-    }
+    internal int RouteZ(int x) => lanes[1].axis[Math.Clamp(x,lanes[1].start,lanes[1].end)];
 
     // Вызывается после очистки буферов ColumnGenerator. Координата Y идёт с шагом 256.
     internal void Fill(WorldColumn column)
@@ -183,6 +162,7 @@ internal sealed partial class VillagePlan
             if (house.condition!=Condition.Vacant && x0<=house.center.x+house.halfX && x0+15>=house.center.x-house.halfX &&
                 z0<=house.center.z+house.halfZ && z0+15>=house.center.z-house.halfZ)
                 house.Write(column);
+        WriteRails(column);
         Trees(column);
         if (after) Walls(column);
         for (int i=0;i<count;i++)
@@ -253,6 +233,8 @@ internal sealed partial class VillagePlan
             else neglect=1;
             return;
         }
+        if(StockYard(plot,local,ids,at)) return;
+        if(plot.StockPath(u,d)) { Path(); return; }
         var bath=plot.bath;
         if (bath.Contains(local))
         {
@@ -279,7 +261,7 @@ internal sealed partial class VillagePlan
                 for (int y=13;y<=38;y++) Put(y,rock);
             // Высокое узкое окошко над полком.
             if (u<bath.xMin+HouseLayout.Timber && Math.Abs(d-bath.yMin-18)<=4 && !worn)
-                for (int y=17;y<=19;y++) Put(y,u==bath.xMin ? glass : (byte)0);
+                for (int y=17;y<=19;y++) Put(y,0);
             return;
         }
         var shed=plot.shed;
@@ -361,11 +343,6 @@ internal sealed partial class VillagePlan
         int fenceDistance=Math.Min(Math.Min(u,width-1-u),Math.Min(v,plot.Back(s)-v));
         float margin=Mathf.Clamp01(1-fenceDistance/12f);
         float backLot=Mathf.Clamp01((v-160)/65f);
-        if (tended && margin==0 && backLot==0)
-        {
-            if (GrassAt(x,z,.23f)) Put(1,grass);
-            return;
-        }
         float idle=house.condition switch
         {
             Condition.InUse=>.08f, Condition.Empty=>.46f, Condition.Abandoned=>.78f, _=>.91f
@@ -413,52 +390,17 @@ internal sealed partial class VillagePlan
         }
     }
 
-    static float RingDistance(float radius) => Math.Min(Math.Abs(radius-Radii[0]),
-        Math.Min(Math.Abs(radius-Radii[1]),Math.Abs(radius-Radii[2])));
+    internal bool Shell(float radius) => after && radius>=InsideRadius && radius<outerRadius;
 
-    static bool Spoke(int sector,float radius) => radius>Radii[0] && radius<Radii[2] && sector<=10;
-
-    // Падение происходит последним, до применения архива изменений забега.
-    void Walls(WorldColumn c)
+    void Walls(WorldColumn column)
     {
-        for (int at=0;at<256;at++)
+        for(int at=0;at<256;at++)
         {
-            int x=c.x*16+(at&15)-impact.x,z=c.z*16+(at>>4)-impact.z;
-            float radius=Mathf.Sqrt(x*x+z*z);
-            float ring=RingDistance(radius);
-            int sector=Math.Abs(Math.Abs(x)-Math.Abs(z));
-            bool spoke=Spoke(sector,radius);
-            bool street=ring<=20 && Math.Abs(z+impact.z-RouteZ(x+impact.x))<=GateHalf;
-            if (street && ring>8)
-            {
-                // У порога ворот плавно снимаем насыпь до уровня прохода.
-                int lift=Math.Min(HighwayY-Ground,Math.Max(0,(int)(ring-8)/4));
-                byte pavement=c.ids[at+(HighwayY<<8)];
-                for (int y=lift+1;y<=HighwayY-Ground+1;y++) c.ids[at+((Ground+y)<<8)]=0;
-                if (pavement==asphalt || pavement==paint) c.ids[at+((Ground+lift)<<8)]=pavement;
-            }
-            if (ring>8 && !spoke) continue;
-            // Ось прохода совпадает с уже проложенной улицей.
-            bool opening=ring<=8 ? ring<6 || street :
-                sector<=7 || Math.Abs(radius-650)<10 || Math.Abs(radius-1380)<10;
-            for (int y=0;y<=Ground+72;y++)
-                c.ids[at+(y<<8)]=opening && y>Ground && y<=Ground+16 ? (byte)0 : metal;
-        }
-        // Кольцо толще стены дома. Рядом с косяком освобождаем ход
-        // ближнего угла створки при открывании в обе стороны.
-        foreach (var gate in gates)
-        {
-            int x=gate.x-c.x*16,z=gate.z-c.z*16;
-            if ((uint)z<16)
-                for (int dx=-1;dx<=1;dx+=2)
-                    if ((uint)(x+dx)<16)
-                        for (int y=gate.y;y<gate.y+HouseFurniture.GateHeight;y++) c.ids[(y<<8)+z*16+x+dx]=0;
-            // Над полотном проём закрыт перемычкой, сам тоннель остаётся высоким.
-            if ((uint)x>=16) continue;
-            for (int dz=1;dz<=HouseFurniture.GateWidth;dz++)
-                if ((uint)(z+dz)<16)
-                    for (int y=gate.y+HouseFurniture.GateHeight;y<=Ground+16;y++)
-                        c.ids[(y<<8)+(z+dz)*16+x]=metal;
+            int dx=column.x*16+(at&15)-impact.x;
+            int dz=column.z*16+(at>>4)-impact.z;
+            if(!Shell(Mathf.Sqrt(dx*dx+dz*dz))) continue;
+            column.ids[at]=foundation;
+            for(int y=1;y<=Ground+72;y++) column.ids[at+(y<<8)]=metal;
         }
     }
 }

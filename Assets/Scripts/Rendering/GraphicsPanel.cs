@@ -4,7 +4,7 @@ using UnityEngine;
 internal sealed class GraphicsPanel
 {
     internal bool open;
-    static readonly string[] tabs = { "Графика", "Свет", "Эффекты", "Мир", "Вода", "Физика" };
+    static readonly string[] tabs = { "Графика", "Свет", "Эффекты", "Мир", "Вода", "Физика", "Звук" };
     readonly Vector2[] scroll = new Vector2[tabs.Length];
     int tab;
     GUIStyle heading, note, number;
@@ -67,6 +67,7 @@ internal sealed class GraphicsPanel
         if (e.type == EventType.KeyDown && (e.keyCode == KeyCode.F4 || (open && e.keyCode == KeyCode.Escape)))
         {
             open = !open;
+            if(!open) GUIUtility.keyboardControl=0;
             e.Use();
         }
         if (!open) return;
@@ -88,9 +89,9 @@ internal sealed class GraphicsPanel
         GUILayout.BeginArea(panel, GUI.skin.box);
         GUILayout.BeginHorizontal();
         GUILayout.Label("Настройки сеанса", heading);
-        if (GUILayout.Button("Закрыть  ·  F4", GUILayout.Width(112))) open = false;
+        if (GUILayout.Button("Закрыть  ·  F4", GUILayout.Width(112))) { open=false; GUIUtility.keyboardControl=0; }
         GUILayout.EndHorizontal();
-        tab = GUILayout.SelectionGrid(tab, tabs, 3, GUILayout.Height(52));
+        tab = GUILayout.SelectionGrid(tab, tabs, 3, GUILayout.Height(75));
         scroll[tab] = GUILayout.BeginScrollView(scroll[tab]);
         switch (tab)
         {
@@ -100,11 +101,64 @@ internal sealed class GraphicsPanel
             case 3: World(w, ui, lines); break;
             case 4: Water(w, ui); break;
             case 5: Physics(w); break;
+            case 6: Sound(w); break;
         }
         GUILayout.EndScrollView();
         GUILayout.EndArea();
         GUI.depth = previous;
         if (ui.RulesOpen) open = false;
+    }
+
+    static readonly string[] animals={"Пёс","Кот","Курица","Петух","Цыплёнок","Утка","Гусь","Кролик",
+        "Свинья","Поросёнок","Коза","Козёл","Козлёнок","Овца","Баран","Ягнёнок","Корова","Телёнок",
+        "Бык","Лошадь","Волк","Кабан","Лиса","Ворона"};
+    int animal;
+    string phrase="Эй, сюда!";
+    bool phraseError;
+    void Sound(WorldController w)
+    {
+        var s=w.sounds;
+        Section("Громкость");
+        s.master=Slider("Общая",s.master,0,1);
+        s.weapons=Slider("Оружие",s.weapons,0,1);
+        s.steps=Slider("Шаги",s.steps,0,1);
+        s.impacts=Slider("Удары и взрывы",s.impacts,0,1);
+        s.animals=Slider("Животные",s.animals,0,1);
+        s.speech=Slider("Речь жителей",s.speech,0,1);
+        s.ambience=Slider("Окружение",s.ambience,0,1);
+        s.effects=Slider("Сигналы",s.effects,0,1);
+        s.occlusion=GUILayout.Toggle(s.occlusion,"Приглушать звуки за стенами");
+        Section("Прослушать");
+        void Test(string title,SoundBus bus)
+        {
+            if(GUILayout.Button(title)) w.Sound?.Preview(bus);
+        }
+        GUILayout.BeginHorizontal();
+        Test("Выстрел",SoundBus.Weapon);
+        Test("Взрыв",SoundBus.Impact);
+        Test("Шаг",SoundBus.Step);
+        GUILayout.EndHorizontal();
+        GUILayout.BeginHorizontal();
+        Test("Лай",SoundBus.Animal);
+        Test("Окрик",SoundBus.Speech);
+        Test("Импульс",SoundBus.Effect);
+        GUILayout.EndHorizontal();
+        GUILayout.Label("«Окрик» переключает реплики. Проба звука не тревожит жителей.",note);
+        GUILayout.BeginHorizontal();
+        if(GUILayout.Button("‹",GUILayout.Width(34))) animal=(animal+animals.Length-1)%animals.Length;
+        if(GUILayout.Button("Послушать · "+animals[animal])) w.Sound?.PreviewAnimal((Species)(animal+1));
+        if(GUILayout.Button("›",GUILayout.Width(34))) animal=(animal+1)%animals.Length;
+        GUILayout.EndHorizontal();
+        Section("Синтез речи");
+        GUILayout.BeginHorizontal();
+        phrase=GUILayout.TextField(phrase,32);
+        if(GUILayout.Button("Произнести",GUILayout.Width(116)))
+        {
+            phraseError=w.Sound?.SpeakText(phrase)!=true;
+            GUI.FocusControl(null);
+        }
+        GUILayout.EndHorizontal();
+        GUILayout.Label(phraseError?"Введите текст кириллицей.":"До 32 знаков. Лучше всего звучат короткие русские слова.",note);
     }
 
     void Graphics(WorldController w)
@@ -122,6 +176,7 @@ internal sealed class GraphicsPanel
         o.frustumCulling = GUILayout.Toggle(o.frustumCulling, "Отсекать чанки вне камеры");
         Section("Поверхности");
         o.surfaceDetail = GUILayout.Toggle(o.surfaceDetail, "Рисунок поверхностей");
+        o.grassRecovery = Slider("Подъём травы, с",o.grassRecovery,0,4);
         o.refraction = GUILayout.Toggle(o.refraction, "Преломление света");
         o.volumeSamples = Count("Шагов для дыма и пара", o.volumeSamples, 2, 8);
         o.rounded = GUILayout.Toggle(o.rounded, "Скруглять рёбра");
@@ -174,6 +229,7 @@ internal sealed class GraphicsPanel
         if (w.visualFilters)
         {
             w.smoothEdges = GUILayout.Toggle(w.smoothEdges, "Сглаживание SMAA");
+            o.depthOutline = Slider("Обводка по глубине",o.depthOutline,0,1);
             w.hazeDensity = Slider("Плотность тумана", w.hazeDensity, 0, .1f);
             w.bloomIntensity = Slider("Свечение", w.bloomIntensity, 0, 1);
             w.contrast = Slider("Контраст", w.contrast, -30, 30);
@@ -199,6 +255,7 @@ internal sealed class GraphicsPanel
         Section("Камера и интерфейс");
         w.uiScale = Slider("Масштаб боковой панели", w.uiScale, .5f, 2);
         w.cameraPitch = Slider("Наклон, °", w.cameraPitch, 15, 90);
+        w.mouseSensitivity = Slider("Чувствительность мыши", w.mouseSensitivity, .02f, .6f);
         w.lockCameraDist = Slider("Фикс. дистанция, кл.", w.lockCameraDist, 0, Mathf.Max(w.lockCameraDist, Mathf.Max(w.maxCameraDist, 20)));
         GUILayout.Label("При нулевой дистанции масштаб меняется колесом мыши.", note);
         if (w.WindowSize > 0)

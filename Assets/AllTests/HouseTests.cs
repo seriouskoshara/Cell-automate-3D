@@ -39,7 +39,9 @@ public static class HouseTests
         float vs=owner.voxelSize;
         player.Step(Time.deltaTime,90*home.turns,vs,0,1,false);
         Check(Mathf.Abs(player.pos.y/vs-home.entry.y)<.5f,"Створка вытолкнула персонажа вверх");
-        return home.Local(Vector3Int.FloorToInt(player.pos/vs)).z>=-home.Z+18;
+        bool through=home.Local(Vector3Int.FloorToInt(player.pos/vs)).z>=-home.Z+18;
+        player.scriptedWalk=!through;
+        return through;
     }
 
     public static void StandInDoorway(WorldController owner,HingeJoint door)
@@ -243,8 +245,17 @@ public static class HouseTests
         int window=layout.X(layout.kitchen.x+layout.kitchen.width/2);
         Check(h.At(window,12,-h.Z)==catalog.wood && h.At(window+2,15,-h.Z)==catalog.wood,
             "Переплёт окна");
-        Check(h.At(window+2,12,-h.Z)==catalog.glass &&
-            h.Coating(window+2,12,-h.Z,catalog.glass)==0,"Стекло перекрашено или отсутствует");
+        int sheets=0;
+        foreach(var pane in h.panes)
+        {
+            if(!pane.Contains(h.World(window+2,12,-h.Z))) continue;
+            sheets++;
+            Check(pane.size.x*pane.size.y*pane.size.z==30,"Размер листа стекла");
+        }
+        Check(sheets==1,"Перекрытие или отсутствие листа стекла");
+        for(int dx=-5;dx<=5;dx++)
+        for(int y=9;y<=19;y++)
+            Check(h.At(window+dx,y,-h.Z)==(dx==0 || y==15 ? catalog.wood : 0),"Лишние клетки в переплёте");
         Check(h.curtains.Exists(c=>c.anchor==h.World(window,20,-h.Z+layout.shell-1) &&
             c.room==Room.Kitchen && c.inward==HousePlan.Rotate(Vector3Int.forward,h.turns)),
             "Штора не смотрит в кухню");
@@ -256,6 +267,22 @@ public static class HouseTests
         int inward=(h.Coating(x,13,innerZ,h.At(x,13,innerZ))>>(6*h.turns))&63;
         Check(faces>0 && outward!=0 && outward!=inward && inward==(int)Finish.Mint,"Отделка двух сторон стены");
         Check(h.Coating(x,13,-h.Z,catalog.dirt)==0,"Покраска замены стены");
+        int Paint(Role role,int dx,int dy,int dz)
+        {
+            var item=h.items.Find(i=>i.role==role);
+            var pos=h.Local(item.origin+HousePlan.Rotate(new Vector3Int(dx,dy,dz),item.turns));
+            byte material=h.At(pos.x,pos.y,pos.z);
+            Check(material!=0,"Нет детали "+role);
+            return h.Coating(pos.x,pos.y,pos.z,material);
+        }
+        Check(Paint(Role.Bed,2,5,2)==-(int)Finish.Cream &&
+            Paint(Role.Bed,8,4,2)==-(int)Finish.Quilt,"Подушка и одеяло сверху");
+        Check(Paint(Role.Stove,2,6,2)==-(int)Finish.CastIron &&
+            Paint(Role.Stove,3,5,3)==-(int)Finish.Enamel,"Конфорка и эмаль");
+        Check(Paint(Role.Sofa,2,4,2)==-(int)Finish.Ochre &&
+            Paint(Role.Sofa,6,4,2)==-(int)Finish.Upholstery,"Подушка и обивка дивана");
+        Check(Paint(Role.Table,1,7,3)==-(int)Finish.Brick,"Кант скатерти");
+        Check(Paint(Role.Crate,0,5,0)==-(int)Finish.Umber,"Ящик на чердаке");
         var p=h.World(layout.X(layout.axis),0,-h.Z-6);
         Check(h.Porch(p.x,p.z,out int roof) && roof>=16,"Козырёк над входом");
         var ledge=h.World(window,8,-h.Z-1);
@@ -280,7 +307,7 @@ public static class HouseTests
             var abandoned=new HousePlan(catalog,seed,center,0,HousePlan.Condition.Abandoned,true);
             CheckWalls(catalog,abandoned,true);
             int window=abandoned.layout.X(abandoned.layout.kitchen.x+abandoned.layout.kitchen.width/2);
-            Check(abandoned.curtains.Count==0 && abandoned.At(window+2,11,-abandoned.Z)==0 &&
+            Check(abandoned.curtains.Count==0 && !abandoned.panes.Exists(p=>p.Contains(abandoned.World(window+2,11,-abandoned.Z))) &&
                 abandoned.At(window,11,-abandoned.Z)==catalog.wood,"Разбитое окно каменного дома");
             sizes.Add(new Vector2Int(a.X,a.Z));
             Check(a.X==b.X && a.Z==b.Z,"Поворот изменил габариты дома");

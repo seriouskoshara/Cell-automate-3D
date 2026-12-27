@@ -24,7 +24,11 @@ public sealed class ClothSimulation
     readonly Vector3[] rest, contacts;
     readonly List<int>[] neighbors;
     internal float MaxSize { get; }
-    struct StepNode { public float inverseMass, stiffness, stretch; public Vector3 tip; }
+    struct StepNode
+    {
+        public float inverseMass, stiffness, stretch, resistance, freeSquared;
+        public Vector3 tip, forceStep, start;
+    }
     StepNode[] stepNodes;
     bool supportDirty, hasDetached;
     bool[] supported;
@@ -181,16 +185,32 @@ public sealed class ClothSimulation
         return false;
     }
 
-    ClothSimulation(int n)
+    ClothSimulation(int n, ClothSimulation pattern = null)
     {
         materials = new MatDef[n];
-        volumes = new float[n];
-        sizes = new float[n];
+        volumes = pattern?.volumes ?? new float[n];
+        sizes = pattern?.sizes ?? new float[n];
         contacts = new Vector3[n];
-        positions = new Vector3[n]; previous = new Vector3[n]; pins = new Vector3[n]; rest = new Vector3[n];
+        positions = new Vector3[n]; previous = new Vector3[n]; pins = new Vector3[n]; rest = pattern?.rest ?? new Vector3[n];
         pinned = new bool[n]; torn = new bool[n]; loads = new float[n];
         current = new Vector3[n]; buoyancy = new float[n]; drag = new float[n];
-        neighbors = new List<int>[n];
+        neighbors = pattern?.neighbors ?? new List<int>[n];
+    }
+
+    // Копируем только из нетронутого шаблона. Соседство и размеры неизменны,
+    // но натяжение связей, разрывы, крепления и материалы принадлежат секции.
+    internal ClothSimulation(ClothSimulation pattern, Vector3 offset) : this(pattern.Count, pattern)
+    {
+        origin = offset;
+        initialRotation = pattern.initialRotation;
+        MaxSize = pattern.MaxSize;
+        dimensions = pattern.dimensions;
+        links = (Link[])pattern.links.Clone();
+        pattern.materials.CopyTo(materials,0);
+        pattern.pinned.CopyTo(pinned,0);
+        rest.CopyTo(positions,0);
+        rest.CopyTo(previous,0);
+        rest.CopyTo(pins,0);
     }
 
     // Один ряд с двумя креплениями. Соседи известны заранее, поэтому
@@ -364,6 +384,31 @@ public sealed class ClothSimulation
         size = dimensions[i];
     }
 
+    // Только для исходной формы. Убираем полностью закрытые торцы.
+    // Боковая грань длинного сегмента может быть закрыта лишь частично.
+    internal int CoveredFaces(int i)
+    {
+        int mask = 0;
+        var inverse = Quaternion.Inverse(initialRotation);
+        foreach (int edge in neighbors[i])
+        {
+            ref var link = ref links[edge];
+            int j = link.a == i ? link.b : link.a;
+            var delta = inverse * (rest[j]-rest[i]);
+            var reach = (dimensions[i]+dimensions[j])*.5f;
+            float tolerance = sizes[i]*.001f;
+            for (int axis=0; axis<3; axis++)
+            {
+                if (Mathf.Abs(Mathf.Abs(delta[axis])-reach[axis]) > tolerance) continue;
+                int u = (axis+1)%3, v = (axis+2)%3;
+                if (Mathf.Abs(delta[u])+dimensions[i][u] > reach[u]+tolerance ||
+                    Mathf.Abs(delta[v])+dimensions[i][v] > reach[v]+tolerance) continue;
+                mask |= 1 << (axis*2 + (delta[axis] < 0 ? 1 : 0));
+            }
+        }
+        return mask;
+    }
+
     internal void Sever(int i)
     {
         if (!IsCable) { Tear(i); return; }
@@ -525,38 +570,50 @@ public sealed class ClothSimulation
 
     // collision возвращает исправленную позицию частицы.
     public void Step(float dt, Vector3 acceleration, int iterations,
-        Func<Vector3, Vector3, Vector3> collision = null, Vector3 wind = default, Func<int, Vector3, Vector3, Vector3> voxelCollision = null)
+        Func<Vector3, Vector3, Vector3> collision = null, Vector3 wind = default, Func<int, Vector3, Vector3, Vector3> voxelCollision = null,
+        Func<Vector3, float, float> freeRadius = null)
     {
         if (dt <= 0f) return;
         // Сначала развести складки, чтобы в конце шага земля осталась
         // последним ограничением и кубы не выталкивались сквозь пол.
         ResolveContacts();
         // Масса и материал постоянны на всех подшагах и общие для всех связей узла.
+        int steps = Mathf.Clamp(iterations,1,16);
+        float h = dt / steps;
         stepNodes ??= new StepNode[Count];
         for (int i=0; i<Count; i++)
         {
             stepNodes[i].inverseMass = Fixed(i) || torn[i] ? 0 : 1/Mass(i);
             stepNodes[i].stiffness = Stiffness(i);
             stepNodes[i].stretch = Stretch(i);
+            float sail = materials[i]?.kind == MatKind.Cloth ? Mathf.Max(0,materials[i].clothSail) : 1;
+            Vector3 force = acceleration * (1f - buoyancy[i]) + wind * (sail / Density(i));
+            stepNodes[i].forceStep = (force + current[i] * drag[i]) * (h*h);
+            stepNodes[i].resistance = 1f + drag[i] * h;
+            stepNodes[i].freeSquared = 0;
             // У длинного элемента проверяем края, чтобы нижний конец не уходил в пол.
             if (!IsCable && voxelCollision != null && stepNodes[i].inverseMass > 0)
             {
                 var axis = dimensions[i] - Vector3.one*sizes[i];
                 stepNodes[i].tip = axis.sqrMagnitude > sizes[i]*sizes[i]*.01f ? Rotation(i)*axis*.5f : default;
+                if (freeRadius != null)
+                {
+                    stepNodes[i].start = positions[i];
+                    float radius = freeRadius(Position(i),stepNodes[i].tip.magnitude + sizes[i]*.5f);
+                    stepNodes[i].freeSquared = radius*radius;
+                }
             }
         }
         // Делим шаг по времени, чтобы вес длинной шторы не рвал верхние связи
         // до того, как ограничения успеют передать нагрузку соседям.
-        int steps = Mathf.Clamp(iterations,1,16);
-        float h = dt / steps;
         float damping = Mathf.Pow(IsCable ? .96f : materials[0]?.clothHole>0 ? .95f : .995f,1f/steps);
         for (int pass = 0; pass < steps; pass++)
         {
-            Integrate(h, acceleration, wind, damping, pass == 0 ? 1f/steps : 1);
+            Integrate(damping, pass == 0 ? 1f/steps : 1);
             if (IsCable) SolveCable(h);
             for (int k = IsCable ? Count-1 : 0; k < links.Length; k++)
             {
-                var link = links[k];
+                ref var link = ref links[k];
                 int a = link.a, b = link.b;
                 if (Cut(k) || (link.parentA >= 0 && (Cut(link.parentA) || Cut(link.parentB)))) continue;
                 float wa = stepNodes[a].inverseMass;
@@ -574,6 +631,14 @@ public sealed class ClothSimulation
             for (int i = 0; i < Count; i++)
             {
                 if (torn[i] || Fixed(i)) continue;
+                // Начало отрезка уже проверено на предыдущем подшаге. Как только
+                // центр вышел из свободной области, проверяем и весь дальнейший путь.
+                ref var node = ref stepNodes[i];
+                if (node.freeSquared > 0)
+                {
+                    if ((positions[i]-node.start).sqrMagnitude < node.freeSquared) continue;
+                    node.freeSquared = 0;
+                }
                 Vector3 p = Position(i), old = previous[i]+origin;
                 Vector3 projected;
                 var tip = stepNodes[i].tip;
@@ -597,18 +662,17 @@ public sealed class ClothSimulation
             previous[i] = positions[i] - (positions[i] - previous[i])*steps;
     }
 
-    void Integrate(float dt, Vector3 acceleration, Vector3 wind, float damping, float velocityScale)
+    void Integrate(float damping, float velocityScale)
     {
-        float dt2 = dt*dt;
         for (int i = 0; i < Count; i++)
         {
             if (torn[i]) continue;
             if (Frozen(i)) continue;
             if (pinned[i]) { positions[i] = previous[i] = pins[i]; continue; }
             Vector3 p = positions[i];
-            float sail = materials[i]?.kind == MatKind.Cloth ? Mathf.Max(0,materials[i].clothSail) : 1;
-            Vector3 force = acceleration * (1f - buoyancy[i]) + wind * (sail / Density(i));
-            positions[i] += ((p - previous[i]) * (damping * velocityScale) + (force + current[i] * drag[i]) * dt2) / (1f + drag[i] * dt);
+            // Сохраняем исходный порядок операций при масштабировании скорости:
+            // малые различия в округлении накапливаются при провисании сетки.
+            positions[i] += ((p - previous[i]) * (damping * velocityScale) + stepNodes[i].forceStep) / stepNodes[i].resistance;
             previous[i] = p;
         }
     }

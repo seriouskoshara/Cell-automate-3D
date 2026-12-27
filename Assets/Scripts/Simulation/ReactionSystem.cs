@@ -67,7 +67,7 @@ internal sealed class ReactionSystem
         // Даже при пропуске контактов посещение выше обязательно.
         int mask = w.materials.ContactMask(w,i,m,reg.n);
         bool mixed = w.IsMixed(i);
-        bool contact = mask != 0 && (mixed || w.materials.CanContact(w,i,m,reg.n));
+        bool contact = mask != 0;
         // Внутри чанка шесть адресов известны без пересчёта координат.
         // Shuffle6 использует хеш клетки и не сдвигает генератор воркера.
         if (contact && mask != -1 && Interior(i))
@@ -79,6 +79,7 @@ internal sealed class ReactionSystem
                            (1 << g[i-yStep]) | (1 << g[i+yStep]);
             contact = (mask & adjacent) != 0;
         }
+        else if (contact && !mixed) contact = w.materials.CanContact(w,i,m,reg.n);
         if (!contact && !mixed && reg.tickRules[m] == null) return false;
         Span<int> order = stackalloc int[6];
         if (contact) Shuffle6(Hash(Context.rnd.WorldSeed, tick, i, 0), order);
@@ -109,6 +110,11 @@ internal sealed class ReactionSystem
                 }
             }
         }
+        if (!mixed && reg.tickRules[m]?.pulse != null)
+        {
+            Burn(reg.tickRules[m], i, owner, tick);
+            return true;
+        }
         for (int a = 0; a < here.Count; a++)
         {
             if (!here.TryGet(a, out m) || m >= reg.n) continue;
@@ -117,6 +123,27 @@ internal sealed class ReactionSystem
             if (w.moved[i]) break;
         }
         return done;
+    }
+
+    // Контакты уже отработали, в том числе тушение. В Reduced списываем
+    // сразу прошедшие тики, но выпускаем не более одной клетки пламени.
+    void Burn(CompiledRule card, int i, int owner, int tick)
+    {
+        int life = w.state[i];
+        int elapsed = Math.Min(life, w.timerTicks[owner]);
+        w.state[i] = (byte)(life - elapsed);
+        Mark(i, owner);
+        float chance = card.pulse.src.chance;
+        if (elapsed > 1) chance = 1f - (float)Math.Pow(1.0 - chance, elapsed);
+        // Тот же хеш второй строки первого набора, что и в Run.
+        uint h = Hash(Context.rnd.WorldSeed, tick, i, card.id);
+        uint hash = Mix(Mix(h ^ 0x9E3779B9u) + 1u);
+        if (Roll(hash) < chance)
+        {
+            partX = partY = default;
+            Spawn(new RuleEnv(this, card.pulse, i, i, -1, owner, hash));
+        }
+        if (w.state[i] == 0) ops.TransformExact(i, card.residue, owner, w.mass[i]);
     }
 
     Part Select(int cell, byte id) => cell >= 0 && w.IsMixed(cell)
@@ -383,7 +410,7 @@ internal sealed class ReactionSystem
         return true;
     }
 
-    internal bool Free(int j) => w.g[j] == 0 || (w.g[j] < reg.n && reg.kind[w.g[j]] == MatKind.Gas);
+    internal bool Free(int j) => w.g[j] == 0 ? !w.PaneAt(j) : w.g[j] < reg.n && reg.kind[w.g[j]] == MatKind.Gas;
 
     internal bool CanPlace(RuleEnv e, int j, bool displace)
     {

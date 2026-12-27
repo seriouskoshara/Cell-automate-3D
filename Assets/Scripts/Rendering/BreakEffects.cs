@@ -4,17 +4,20 @@ using UnityEngine;
 public partial class FreeParticles
 {
     readonly Vector3[] broken = new Vector3[512];
+    readonly byte[] brokenMaterials=new byte[512];
     int breaks;
 
-    internal void RecordBreak(Vector3 cell)
+    internal void RecordBreak(Vector3 cell,byte material)
     {
-        if (breaks < broken.Length) broken[breaks++] = cell;
+        if (breaks>=broken.Length) return;
+        brokenMaterials[breaks]=material;
+        broken[breaks++]=cell;
     }
 
-    internal void RecordBreak(int index)
+    internal void RecordBreak(int index,byte previous=0)
     {
         w.Coords(index,out int x,out int y,out int z);
-        RecordBreak(new Vector3(x+.5f,y+.5f,z+.5f));
+        RecordBreak(new Vector3(x+.5f,y+.5f,z+.5f),previous!=0?previous:w.g[index]);
         for (int d=0;d<6;d++)
         {
             int a=x+Dirs.NX[d], b=y+Dirs.NY[d], c=z+Dirs.NZ[d];
@@ -35,6 +38,7 @@ public partial class FreeParticles
 
     internal void DrainDust(BreakDust dust)
     {
+        w.sound?.Debris(broken,brokenMaterials,breaks);
         for (int i=0;i<breaks;i++) dust.Add(broken[i]);
         breaks=0;
     }

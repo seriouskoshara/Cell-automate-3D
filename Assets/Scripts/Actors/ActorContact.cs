@@ -45,8 +45,7 @@ internal sealed class ActorContact
         var eye = Vector3Int.FloorToInt(head/vs);
         bool submerged = false, smoke = false;
         int ignite = -1, oil = -1;
-        float speed = 0;
-        Vector3 velocity = default;
+        ActorHit impact = default;
         igniteDelay -= dt;
         dripDelay -= dt;
         for (int y = lo.y; y <= hi.y; y++)
@@ -56,9 +55,10 @@ internal sealed class ActorContact
             if (!w.In(x,y,z)) continue;
             int k = w.Idx(x,y,z);
             byte id = w.g[k];
-            if (id == 0 && BodyManager.ContactMaterial(w,k,out byte body, out var motion))
+            if (id == 0 && BodyManager.ContactMaterial(w,k,out byte body,out var motion,out float mass))
             {
-                if (motion.sqrMagnitude > speed) { velocity = motion; speed = motion.sqrMagnitude; }
+                var hit=DebrisHit(body==reg.glass,mass,motion,box.center);
+                if (hit.amount>impact.amount) impact=hit;
                 layer.Touch(body);
                 continue;
             }
@@ -82,11 +82,7 @@ internal sealed class ActorContact
             }
         }
         life.Breathe(dt,submerged,smoke,head);
-        if (speed > 16 && life.impactDelay <= 0)
-        {
-            life.Hit(new ActorHit((velocity.magnitude-4)*5,DamageType.Physical,"Удар предмета",box.center,velocity*.5f));
-            life.impactDelay = .5f;
-        }
+        ApplyImpact(life,impact);
         layer.Tick(life,c,dt,box.center);
         if (life.Dead) return;
         if (ignite >= 0 && igniteDelay <= 0 && layer[c.fire] > .2f)
@@ -117,5 +113,27 @@ internal sealed class ActorContact
                 dripDelay = .4f;
             }
         }
+    }
+
+    // В единицах массы Rigidbody одиночный куб камня весит около 16.
+    // Мелкие свободные частицы опасны только режущей кромкой.
+    internal static ActorHit DebrisHit(bool sharp,float mass,Vector3 velocity,Vector3 point)
+    {
+        if (mass>=25 && velocity.sqrMagnitude>25)
+        {
+            float loss=(velocity.magnitude-5)*Mathf.Lerp(1,2.5f,Mathf.InverseLerp(25,150,mass));
+            return new ActorHit(Mathf.Min(25,loss),DamageType.Physical,"Удар предмета",point,velocity*.3f);
+        }
+        if (sharp && velocity.sqrMagnitude>36)
+            return new ActorHit(Mathf.Min(6,(velocity.magnitude-6)*.6f),DamageType.Physical,
+                "Осколок стекла",point,velocity.normalized);
+        return default;
+    }
+
+    internal static void ApplyImpact(ActorLife life,ActorHit hit)
+    {
+        if (hit.amount<=0 || life.impactDelay>0) return;
+        life.Hit(hit);
+        life.impactDelay=.5f;
     }
 }

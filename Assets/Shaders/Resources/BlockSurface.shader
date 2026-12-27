@@ -46,5 +46,7 @@ Shader "CellAutomate/BlockSurface"
             ENDHLSL
         }
         UsePass "CellAutomate/VoxelLit/SHADOWCASTER"
+        UsePass "CellAutomate/VoxelLit/DEPTHONLY"
+        UsePass "CellAutomate/VoxelLit/DEPTHNORMALS"
     }
 }

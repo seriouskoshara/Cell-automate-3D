@@ -61,8 +61,40 @@ internal static class WindowTests
         }
     }
 
+    static void CameraTurn()
+    {
+        var planes = new VoxelRenderer.ChunkPlane[6];
+        var camera = new Vector3(1024,35,1024);
+        var clip = Matrix4x4.Perspective(57,1.78f,.1f,80) * Matrix4x4.Scale(new Vector3(1,1,-1));
+        int direct=0, shadow=0, hidden=0;
+        foreach (var sweep in new[]{Vector3.zero, new Vector3(.65f,-1,-.38f)})
+        for (int yaw=0; yaw<360; yaw+=15)
+        {
+            var rotation=Quaternion.Euler(yaw%2==0 ? 90 : 65,yaw,0);
+            var frustum=GeometryUtility.CalculateFrustumPlanes(clip * Matrix4x4.TRS(camera,rotation,Vector3.one).inverse);
+            for (int i=0; i<planes.Length; i++) planes[i]=new VoxelRenderer.ChunkPlane(frustum[i],sweep);
+            for (int x=-10;x<=10;x+=2)
+            for (int z=-10;z<=10;z+=2)
+            for (int y=0;y<12;y+=3)
+            {
+                var b=new Bounds(new Vector3(1026+4*x,2+4*y,1026+4*z),Vector3.one*4.5f);
+                bool visible=VoxelRenderer.InView(planes,frustum,b,sweep,.25f,out bool onlyShadow);
+                bool onScreen=GeometryUtility.TestPlanesAABB(frustum,b);
+                b.Encapsulate(new Bounds(b.center+sweep*(b.max.y+.25f),b.size));
+                bool needed=onScreen || GeometryUtility.TestPlanesAABB(frustum,b);
+                Check(visible==needed && (!visible || onlyShadow!=onScreen),"Отсечение чанка или тени при повороте");
+                if (!visible) hidden++;
+                else if (onlyShadow) shadow++;
+                else direct++;
+            }
+        }
+        Check(direct>0 && shadow>0 && hidden>0,"Не проверены все режимы видимости");
+    }
+
     internal static void Run(StringBuilder log,TestFixture fix,MaterialLibrary library)
     {
+        CameraTurn();
+        log.AppendLine("PASS Поворот камеры, видимые чанки и тени за экраном совпадают с проверкой Unity");
         Trees(fix);
         log.AppendLine("PASS Масштаб деревьев, связность веток и крон, совпадение на стыках колонок");
         Check(VoxelWorld.FitsMassArray(384,VoxelWorld.MapHeight,384),"Рабочее окно 384 × 384");
@@ -140,6 +172,11 @@ internal static class WindowTests
             var clay=Path.Combine(dir,"Terrain",ColumnGenerator.Version+"_"+fix.seed+"_"+Hash128.Compute(profile.ToString()));
             Directory.CreateDirectory(clay);
             Check(current!=clay && WorldController.TerrainFolder(dir,fix.seed,settings,library)==clay,"Архив до добавления стекла");
+            for (int id=27;id<30;id++)
+                profile.Append('|').Append(library.materials[id].name).Append('/').Append((int)library.materials[id].kind);
+            var beforeSteel=Path.Combine(dir,"Terrain",ColumnGenerator.Version+"_"+fix.seed+"_"+Hash128.Compute(profile.ToString()));
+            Directory.CreateDirectory(beforeSteel);
+            Check(current!=beforeSteel && WorldController.TerrainFolder(dir,fix.seed,settings,library)==beforeSteel,"Архив до стальных стоек");
             Directory.CreateDirectory(current);
             Check(WorldController.TerrainFolder(dir,fix.seed,settings,library)==current,"Приоритет текущего архива");
             log.AppendLine("PASS OM6 Выбор старого архива после добавления асфальта");
@@ -227,17 +264,25 @@ internal static class WindowTests
 
             window.Lifetimes=fix.reg;
             int fire=w.Idx(496,29,497), steam=w.Idx(497,29,497);
+            int wood=w.Idx(498,29,497);
+            e.ops.Create(wood,15);
+            w.state[wood]=90;
+            Move(32,31);
+            w.SimulationTicks+=35;
+            Move(31,31);
+            Check(w.g[wood]==15 && w.state[wood]==55 && w.newState[wood]==55,"Таймер древесины за окном");
             e.ops.Create(fire,10);
             e.ops.Create(steam,12);
             w.mass[steam]=.5f;
             Move(32,31);
             w.SimulationTicks+=100000;
             Move(31,31);
+            Check(w.g[wood]==16 && w.state[wood]==0 && w.newState[wood]==0,"Догорание за окном");
             Check(w.g[fire]==0 && w.g[steam]==fix.idWater && w.mass[steam]==.5f,"Время жизни за окном");
             Move(32,31);
             Move(31,31);
             Check(w.g[steam]==fix.idWater && w.mass[steam]==.5f,"Повтор события");
-            log.AppendLine("PASS OM9 Распад огня и дыма, конденсация пара с сохранением массы без повтора");
+            log.AppendLine("PASS OM9 Догорание древесины, распад огня и дыма, конденсация пара с сохранением массы без повтора");
 
             // Квадратная предзагрузка выполняется даже на неподвижном игроке.
             window.Prefetch=2;

@@ -46,6 +46,7 @@ internal sealed class HouseWorld : IDisposable
                 wicket=catalog.CreateWicket(owner.library);
                 spawn=village.spawn;
             }
+            w.panes=new WindowPanes(w,village?.panes ?? Home.panes);
         }
         catch { catalog.Dispose(); throw; }
     }
@@ -87,6 +88,7 @@ internal sealed class HouseWorld : IDisposable
 
     internal void InstallFixtures(WorldController owner, VoxelWorld w, BodyManager manager)
     {
+        w.panes.Refresh();
         if (!manager) return;
         void Install(BlockModel door,Vector3Int p,Vector3Int across)
         {
@@ -108,20 +110,25 @@ internal sealed class HouseWorld : IDisposable
             }
         }
         if (village==null) return;
-        foreach (var gate in village.gates) Install(catalog.Gate(Home.door),gate,Vector3Int.forward);
-        foreach (var gate in village.wickets)
+        InstallYardGates(village.wickets);
+        InstallYardGates(village.stockGates);
+        void InstallYardGates(List<VillagePlan.Wicket> gates)
+        {
+        foreach (var gate in gates)
         {
             var a=gate.anchor;
             if (placed.Contains(a) || !w.ContainsXZ(a.x-19,a.z-19) || !w.ContainsXZ(a.x+19,a.z+19) ||
                 !w.ContainsXZ(gate.strike.x,gate.strike.z)) continue;
             if (manager.InstallWicket(owner,wicket,gate,catalog.wood)) placed.Add(a);
         }
+        }
         for (int i=0;i<village.nets.Count;i++)
         {
-            var (a,b)=village.nets[i];
+            var frame=village.nets[i];
+            var a=frame.a; var b=frame.b;
             if (!w.ContainsXZ(a.x,a.z) || !w.ContainsXZ(b.x,b.z) || placedNets.Contains(i)) continue;
             int index=i;
-            if (manager.InstallNet(owner,a,b,()=>placedNets.Remove(index))) placedNets.Add(i);
+            if (manager.InstallNet(owner,frame,()=>placedNets.Remove(index))) placedNets.Add(i);
         }
         // У длинного пролёта обе опоры могут лежать вне окна.
         for (int i=0;i<village.cables.Count;i++)

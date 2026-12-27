@@ -22,6 +22,8 @@ public partial class BodyManager
     public bool supportFromEvents = true;
     [Tooltip("Сколько потерянных клеток разбирать за кадр. Остальные ждут в очереди")]
     public int supportEventsPerFrame = 3000;
+    [Min(1), Tooltip("После скольких новых тел от потери опоры отложить следующие события до нового кадра. Соседи одной клетки проверяются вместе")]
+    public int supportBodiesPerFrame = 2;
 
     struct SupReq
     {
@@ -39,7 +41,7 @@ public partial class BodyManager
     struct Crumble
     {
         public int cell;
-        public Vector3 v;
+        public Vector3 kick;
     }
 
     readonly List<SupReq> supReqs = new List<SupReq>();
@@ -48,9 +50,10 @@ public partial class BodyManager
     readonly List<bool> supRes = new List<bool>();
     readonly List<int> supStack = new List<int>();
     readonly List<int> supComp = new List<int>();
-    readonly List<int> evtCells = new List<int>();
 
-    // Посещения нужны только чанкам, в которые действительно зашёл поиск.
+    // Положительные метки действуют один проход. Отрицательная живёт до выдачи
+    // частицы: ещё видимая клетка уже не опора и не часть следующего обрушения.
+    const int QueuedForCrumble = -1;
     CellPages<int> supVis;
     int supCounter;
     int supBase;
@@ -104,6 +107,12 @@ public partial class BodyManager
         }
     }
 
+    bool SeenOrQueued(int i)
+    {
+        int mark = supVis[i];
+        return mark == QueuedForCrumble || mark >= supBase;
+    }
+
     bool IsAnchorCell(int i, int y)
     {
         return y == 0 || anchorMat[w.g[i]];
@@ -122,7 +131,7 @@ public partial class BodyManager
 
 
     // Поиск в глубину от клетки si (сначала вниз). Опёрта ли связная область
-    void CheckComponent(int sx, int sy, int sz, int si, int reqIndex)
+    void CheckComponent(int si, int sy, int reqIndex)
     {
         int id = supBase + supRes.Count;
         supRes.Add(false);
@@ -144,9 +153,10 @@ public partial class BodyManager
 
             for (int d = 0; d < 6; d++)
             {
-                int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-                if (!w.In(nx, ny, nz))
+                int j = NeighborCell(p, x, y, z, d);
+                if (j < 0)
                 {
+                    int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
                     if (w.Windowed && (uint)nx < VoxelWorld.MapSide && (uint)nz < VoxelWorld.MapSide && (uint)ny < w.sy)
                     {
                         postponed.Add(VoxelWorld.WorldKey(x,y,z));
@@ -155,20 +165,19 @@ public partial class BodyManager
                     }
                     continue;
                 }
-                int j = w.Idx(nx, ny, nz);
-
                 // Выгруженный чанк считаем опорой
                 if (!w.chunkLoaded[j >> VoxelWorld.ChunkShift]) { supported = true; break; }
                 if (!isSol[w.g[j]]) continue;
 
                 int v = supVis[j];
+                if (v == QueuedForCrumble) continue;
                 if (v >= supBase)
                 {
                     if (v != id && supRes[v - supBase]) { supported = true; break; }
                     continue;
                 }
 
-                if (IsAnchorCell(j, ny)) { supported = true; break; }
+                if (IsAnchorCell(j, y + DY[d])) { supported = true; break; }
 
                 supVis[j] = id;
                 supComp.Add(j);
@@ -185,6 +194,8 @@ public partial class BodyManager
         supGroups.Add(new SupGroup { cells = new List<int>(supComp), req = reqIndex });
     }
 
+    bool FitsBody(int n) => n > wc.tinyPieceCells && n <= maxCutCells;
+
     void ProcessSupport()
     {
         RunCrumble();
@@ -198,16 +209,14 @@ public partial class BodyManager
             return;
         }
 
-        evtCells.Clear();
-        if (supportFromEvents && w != null)
-            SupportEvents.Drain(evtCells, supportEventsPerFrame);
-
-        if (supReqs.Count == 0 && evtCells.Count == 0) return;
+        int events = supportFromEvents ? Mathf.Min(SupportEvents.Pending, supportEventsPerFrame) : 0;
+        if (supReqs.Count == 0 && events <= 0) return;
 
         BuildAnchors();
         if (supVis == null || supVis.Length != w.Length || supCounter > int.MaxValue - w.Length - 1)
         {
             supVis = new CellPages<int>(w.chunkCount);
+            foreach (var c in crumbleQ) supVis[c.cell] = QueuedForCrumble;
             supCounter = 0;
         }
         supBase = supCounter + 1;
@@ -230,41 +239,44 @@ public partial class BodyManager
                         if (!w.In(x, y, z)) continue;
                         int i = w.Idx(x, y, z);
                         if (!isSol[w.g[i]]) continue;
-                        if (supVis[i] >= supBase) continue;
+                        if (SeenOrQueued(i)) continue;
                         if (!TouchesOpen(x, y, z)) continue;
                         suspects++;
-                        CheckComponent(x, y, z, i, ri);
+                        CheckComponent(i, y, ri);
                     }
         }
 
-        // События: твёрдые соседи потерянных клеток. Импульса нет (power = 0)
-        if (evtCells.Count > 0)
+        // У события нет импульса. Пока не закончили всех шестерых соседей,
+        // не прерываемся, иначе можно потерять одну из ветвей обрушения.
+        if (events > 0)
         {
-            int ex, ey, ez;
-            w.Coords(evtCells[0], out ex, out ey, out ez);
             int evtIdx = supReqs.Count;
-            supReqs.Add(new SupReq { cx = ex, cy = ey, cz = ez, radius = 0f, power = 0f, dir = Vector3.zero });
+            supReqs.Add(default);
+            int candidates = 0;
+            int budget = Mathf.Max(1, supportBodiesPerFrame);
 
-            for (int e = 0; e < evtCells.Count && suspects <= maxSupportSuspects; e++)
+            for (int e = 0; e < events && suspects <= maxSupportSuspects && candidates < budget; e++)
             {
-                int ci = evtCells[e];
+                if (!SupportEvents.TryTake(out int ci)) break;
                 if (ci < 0 || ci >= w.Length) continue;
                 if (!w.chunkLoaded[ci >> VoxelWorld.ChunkShift]) continue;
                 if (isSol[w.g[ci]]) continue;          // клетка снова твёрдая
 
                 int x, y, z;
                 w.Coords(ci, out x, out y, out z);
+                int firstGroup = supGroups.Count;
                 for (int d = 0; d < 6; d++)
                 {
-                    int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-                    if (!w.In(nx, ny, nz)) continue;
-                    int j = w.Idx(nx, ny, nz);
+                    int j = NeighborCell(ci, x, y, z, d);
+                    if (j < 0) continue;
                     if (!w.chunkLoaded[j >> VoxelWorld.ChunkShift]) continue;
                     if (!isSol[w.g[j]]) continue;
-                    if (supVis[j] >= supBase) continue;
+                    if (SeenOrQueued(j)) continue;
                     suspects++;
-                    CheckComponent(nx, ny, nz, j, evtIdx);
+                    CheckComponent(j, y + DY[d], evtIdx);
                 }
+                for (int g = firstGroup; g < supGroups.Count && bodies.Count + candidates < maxBodies; g++)
+                    if (FitsBody(supGroups[g].cells.Count)) candidates++;
             }
         }
 
@@ -275,12 +287,14 @@ public partial class BodyManager
             int n = grp.cells.Count;
             bool done = false;
 
-            if (n > wc.tinyPieceCells && n <= maxCutCells && bodies.Count < maxBodies)
+            if (FitsBody(n) && bodies.Count < maxBodies)
             {
-                if (Detach(grp.cells))
+                if (Detach(grp.cells, wholeComponent: true))
                 {
                     var nb = bodies[bodies.Count - 1];
                     ApplySupportImpulse(nb, rq);
+                    if(w.sound!=null && nb.ptsMat.Length>0)
+                        w.sound.Fragment(nb.rb.worldCenterOfMass,nb.ptsMat[0],Mathf.Sqrt(n)*.055f);
                     supDetached++;
                     done = true;
                 }
@@ -336,43 +350,53 @@ public partial class BodyManager
     // Клетки неопёртой области ставятся в очередь на рассыпание частицами
     void QueueCrumble(List<int> cells, SupReq rq)
     {
-        Vector3 c = new Vector3(rq.cx + 0.5f, rq.cy + 0.5f, rq.cz + 0.5f);
         Vector3 dn = rq.dir.sqrMagnitude > 1e-6f ? rq.dir.normalized : Vector3.zero;
         float sp = Mathf.Min(rq.power * 0.3f, 20f);
 
         for (int q = 0; q < cells.Count; q++)
         {
             int i = cells[q];
-            int x, y, z;
-            w.Coords(i, out x, out y, out z);
-            Vector3 radial = new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) - c;
-            radial = radial.sqrMagnitude > 1e-6f ? radial.normalized : Vector3.up;
-            Vector3 v = (radial * 0.5f + dn * 0.5f) * sp * Random.Range(0.5f, 1.2f);
-            v.x += Random.Range(-1f, 1f) * 2f;
-            v.y += Random.Range(0f, 1f);
-            v.z += Random.Range(-1f, 1f) * 2f;
-            crumbleQ.Add(new Crumble { cell = i, v = v });
+            Vector3 kick = Vector3.zero;
+            if (sp > 0f)
+            {
+                w.Coords(i, out int x, out int y, out int z);
+                Vector3 radial = new Vector3(x - rq.cx, y - rq.cy, z - rq.cz);
+                radial = radial.sqrMagnitude > 1e-6f ? radial.normalized : Vector3.up;
+                kick = (radial * 0.5f + dn * 0.5f) * sp * Random.Range(0.5f, 1.2f);
+            }
+            supVis[i] = QueuedForCrumble;
+            crumbleQ.Add(new Crumble { cell = i, kick = kick });
         }
         supCrumbled += cells.Count;
+    }
+
+    void ClearCrumble()
+    {
+        foreach (var c in crumbleQ) supVis[c.cell] = 0;
+        crumbleQ.Clear();
     }
 
     void RunCrumble()
     {
         if (crumbleQ.Count == 0) return;
         var fpr = GetFp();
-        if (fpr == null) { crumbleQ.Clear(); return; }
+        if (fpr == null) { ClearCrumble(); return; }
 
         int n = Mathf.Min(crumblePerFrame, crumbleQ.Count);
         for (int q = 0; q < n; q++)
         {
             var c = crumbleQ[crumbleQ.Count - 1];
-            crumbleQ.RemoveAt(crumbleQ.Count - 1);
-            if (!isSol[w.g[c.cell]]) continue;
-            if (!fpr.Emit(c.cell, c.v))
+            if (isSol[w.g[c.cell]])
             {
-                crumbleQ.Add(c);   // частицам нет места, повторим в следующем кадре
-                break;
+                if (fpr.count >= fpr.cap) break;
+                Vector3 v = c.kick;
+                v.x += Random.Range(-2f, 2f);
+                v.y += Random.Range(0f, 1f);
+                v.z += Random.Range(-2f, 2f);
+                if (!fpr.Emit(c.cell, v)) break;
             }
+            supVis[c.cell] = 0;
+            crumbleQ.RemoveAt(crumbleQ.Count - 1);
         }
     }
 }

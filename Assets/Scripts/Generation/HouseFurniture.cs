@@ -152,6 +152,8 @@ internal sealed class HouseCatalog : IDisposable
     readonly Dictionary<Role,List<BlockModel>> choices = new();
     readonly List<BlockModel> generated = new();
     readonly Dictionary<BlockModel,BlockModel> gateModels = new();
+    readonly Dictionary<BlockModel,Finish[,,]> finishes = new();
+    internal Finish[,,] Paint(BlockModel model) => finishes.TryGetValue(model,out var paint) ? paint : null;
     internal readonly byte wood, stone, dirt, glass;
 
     internal HouseCatalog(MaterialLibrary library, BlockModel[] models)
@@ -177,7 +179,8 @@ internal sealed class HouseCatalog : IDisposable
         foreach (var pair in choices)
         {
             var list=pair.Value;
-            if (list.Count==0)
+            bool builtIn=list.Count==0;
+            if (builtIn)
             for (int i=0;i<2;i++)
             {
                 var m=HouseFurniture.Create(library,pair.Key,i);
@@ -191,6 +194,7 @@ internal sealed class HouseCatalog : IDisposable
                 var enlarged=ScaleModel(source);
                 generated.Add(enlarged);
                 list[i]=enlarged;
+                if (builtIn && pair.Key!=Role.Door) finishes.Add(enlarged,FurnitureFinish.Build(enlarged));
                 if (pair.Key==Role.Door)
                 {
                     var gate=ScaleModel(source,HouseFurniture.GateWidth,HouseFurniture.GateHeight);

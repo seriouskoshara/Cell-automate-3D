@@ -42,6 +42,8 @@ public sealed class RenderOptions
     public bool chunkShadows = true;
     [Range(3,120)] public float shadowDistance = 36;
     public bool surfaceDetail = true;
+    [Range(0,1)] public float depthOutline = .78f;
+    [Range(0,4)] public float grassRecovery = 1.2f;
     public bool refraction = true;
     [Range(2,8)] public int volumeSamples = 6;
     public bool counters;

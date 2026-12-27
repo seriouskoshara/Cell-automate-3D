@@ -92,6 +92,8 @@ public class AllTests : MonoBehaviour
         sb.Append(captured.ToString());
         sb.AppendLine();
         sb.AppendLine("=== Состояние и карточки реакций ===");
+        try { AudioTests.Run(fix,library); sb.AppendLine("PASS Звуки, окрики, препятствия, панорама, пауза и пул"); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { ActorTests.Run(sb); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { ShotgunTests.Run(); sb.AppendLine("PASS ТОЗ-БМ, очередь, блоки и перки"); }

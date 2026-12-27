@@ -31,7 +31,7 @@ public class VoxelBrush
             int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y), z = Mathf.FloorToInt(p.z);
             if (y>=viewLimit || !w.In(x, y, z)) { px = -1; continue; }
             byte id = w.g[w.Idx(x, y, z)];
-            if (id != 0 && id < reg.n && (Heavy(id) || (mat == 0 && reg.kind[id] == MatKind.Plant)))
+            if (w.PaneAt(w.Idx(x,y,z)) || id != 0 && id < reg.n && (Heavy(id) || (mat == 0 && reg.kind[id] == MatKind.Plant)))
             {
                 int cx = x, cy = y, cz = z;
                 if (mat != 0) { if (px < 0) return; cx = px; cy = py; cz = pz; }
@@ -52,6 +52,11 @@ public class VoxelBrush
                     int nx = cx + x, ny = cy + y, nz = cz + z;
                     if (ny>=viewLimit || !w.In(nx, ny, nz)) continue;
                     int i = w.Idx(nx, ny, nz);
+                    if (w.panes?.At(i) is WindowPanes.Pane pane)
+                    {
+                        if(mat==0) w.panes.Break(pane,null,default);
+                        continue;
+                    }
                     if (mat == 0)
                     {
                         if (ny > 0) ops.Clear(i);

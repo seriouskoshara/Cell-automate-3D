@@ -45,7 +45,7 @@ public class SimContext
     public bool Pass(byte me, int j)
     {
         byte t = w.g[j];
-        return reg.kind[t] != MatKind.Solid && reg.kind[t] != MatKind.Plant && CellMass(j) < reg.dens[me];
+        return reg.kind[t] != MatKind.Solid && reg.kind[t] != MatKind.Plant && !w.PaneAt(j) && CellMass(j) < reg.dens[me];
     }
 
     public bool Disp(byte me, int j)

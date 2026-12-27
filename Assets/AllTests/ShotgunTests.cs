@@ -7,8 +7,36 @@ public static class ShotgunTests
         if (!result) throw new Exception("ТОЗ-БМ: " + feature);
     }
 
+    static void Timing()
+    {
+        var g = new Shotgun();
+        Check(g.Trigger(true,1) && g.Fire(out _),"первое нажатие");
+        Check(!g.Trigger(true,1),"слишком ранний клик");
+        g.Tick(.15f);
+        Check(!g.Trigger(false,1) && !g.Trigger(true,1) && !g.Fire(out _),"задержка второго ствола");
+        g.Tick(.071f);
+        Check(g.Trigger(false,1) && !g.Trigger(false,1) && g.Fire(out _),"одно отложенное нажатие");
+        Check(g.OpenAmount==0 && g.ReloadProgress==0,"стволы закрыты при отдаче");
+        g.Tick(.8f);
+        Check(g.OpenAmount==1 && g.ReloadProgress==.5f,"стволы раскрыты");
+        g.Tick(.8f,0);
+        Check(g.ReloadProgress==.5f && !g.Trigger(true,0),"остановка перезарядки");
+        g.Tick(.74f);
+        Check(!g.Trigger(true,1),"ожидание закрытия");
+        g.CancelTrigger();
+        g.Tick(.07f);
+        Check(!g.Trigger(false,1) && g.OpenAmount==0,"отмена при потере управления");
+        g.fastReload = true;
+        g.Reload();
+        g.Tick(.72f);
+        Check(!g.Trigger(true,.5f),"ускоренная зарядка с замедлением");
+        g.Tick(.07f,.5f);
+        Check(g.Trigger(false,.5f) && g.Fire(out _),"выстрел после закрытия");
+    }
+
     public static void Run()
     {
+        Timing();
         var g = new Shotgun();
         var start = g.Build(0);
         Check(start.Count == 1 && start.round.body == GunCard.Stone && start.round.size == .5f, "старт");

@@ -62,6 +62,31 @@ public static class WaterSurfaceTests
                 if (!local.AsSpan().SequenceEqual(Read(steps+.75f)))
                     throw new InvalidOperationException($"Локальный свет воды отличается, шагов {steps}");
             }
+
+            // У воды и LeafWater совпадает оптика. Шахматный порядок
+            // преобладающего ID не должен создавать внутренние грани на швах.
+            for (int z=0;z<side;z++)
+            for (int x=0;x<side;x++)
+            for (int y=1;y<=depth;y++)
+            {
+                float share = ((x+y+z)&1) == 0 ? .25f : .75f;
+                var mix = LiquidMix.Pure(6,share);
+                mix.Add(19,1-share);
+                w.SetMixture(Cell(x,y,z),mix);
+            }
+            w.MarkAllDirty();
+            renderer.Render();
+            if (renderer.drawn != shell)
+                throw new InvalidOperationException($"Оболочка смеси воды: {renderer.drawn} вместо {shell}");
+
+            int inside = Cell(48,depth-1,16);
+            var oil = LiquidMix.Pure(6,.75f);
+            oil.Add(7,.25f);
+            w.SetMixture(inside,oil);
+            w.MarkDirty(inside);
+            renderer.Render();
+            if (renderer.drawn != shell+1)
+                throw new InvalidOperationException("Скрылась примесь с другой оптикой");
         }
         finally { light.Dispose(); renderer.Dispose(); }
         Debug.Log("WATER RENDER PASS");

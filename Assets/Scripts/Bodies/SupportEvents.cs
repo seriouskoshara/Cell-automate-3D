@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Threading;
 using UnityEngine;
@@ -35,18 +34,12 @@ public static class SupportEvents
         q.Enqueue(cell);
     }
 
-    // Забрать не больше max клеток (главный поток)
-    public static int Drain(List<int> dst, int max)
+    // Забираем только те события, которые успеем проверить в этом проходе.
+    public static bool TryTake(out int cell)
     {
-        int n = 0;
-        int v;
-        while (n < max && q.TryDequeue(out v))
-        {
-            dst.Add(v);
-            Interlocked.Decrement(ref count);
-            n++;
-        }
-        return n;
+        if (!q.TryDequeue(out cell)) return false;
+        Interlocked.Decrement(ref count);
+        return true;
     }
 
     public static int Pending { get { return Volatile.Read(ref count); } }

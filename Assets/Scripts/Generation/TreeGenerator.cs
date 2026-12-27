@@ -12,6 +12,10 @@ internal sealed class TreeGenerator
     readonly VoxelWorld world;
     readonly CellOperations ops;
     readonly SimRandom rnd;
+    // У обычной древесины и листвы нет таймера. Признак побега хранится
+    // с самой клеткой и уходит вместе с ней при расчистке куста.
+    internal const byte ShrubState = 1;
+    bool shrub;
 
     TreeGenerator(int seed,byte wood,byte leaves,byte grass)
     {
@@ -47,8 +51,16 @@ internal sealed class TreeGenerator
         int i=column!=null ? (y<<8)+(z-z0)*16+x-x0 : world.Idx(x,y,z);
         byte old=column!=null ? column.ids[i] : world.g[i];
         if (old!=0 && old!=grass && !(id==wood && old==leaves)) return;
-        if (column!=null) column.ids[i]=id;
-        else ops.Create(i,id);
+        if (column!=null)
+        {
+            column.ids[i]=id;
+            column.state[i]=shrub ? ShrubState : (byte)0;
+        }
+        else
+        {
+            ops.Create(i,id);
+            if (shrub) world.state[i]=world.newState[i]=ShrubState;
+        }
     }
 
     // На стенде число попыток задано на весь мир, в открытом мире — на 256 × 256.
@@ -151,6 +163,7 @@ internal sealed class TreeGenerator
     // Куст даёт несколько побегов от земли. Нижний край листвы не уходит в грунт.
     internal void Shrub(Vector3Int root,int height)
     {
+        shrub=true;
         rnd.Seed(root.x,root.z);
         int r=height>=8 ? 3 : 2;
         var basePoint=root+Vector3Int.up;
@@ -167,6 +180,7 @@ internal sealed class TreeGenerator
             Line(basePoint,end);
             Cluster(end,2,2,2);
         }
+        shrub=false;
     }
 
     void Spruce(Vector3Int root,int trunk,int cap,int branches,int length,float angle)

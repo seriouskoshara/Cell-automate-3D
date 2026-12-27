@@ -32,6 +32,7 @@ public static class ReactionTests
             SimulationManager.ParallelEnabled = false;
             lib.FillDefaults();
             lib.materials.RemoveRange(21,lib.materials.Count-21);
+            lib.rules.RemoveAll(r=>r.materialX=="Acid");
             var oldJson = lib.ExportJson();
             lib.FillDefaults();
             lib.ImportJson(oldJson);
@@ -41,6 +42,11 @@ public static class ReactionTests
                 lib.materials[25].name == "Провод" && lib.materials[25].id == 25 &&
                 lib.materials[26].name == "Clay" && lib.materials[26].id == 26 &&
                 lib.materials[27].name == "Glass" && lib.materials[27].id == 27, "Старые ID после добавления стекла");
+            Check(lib.materials[28].name=="Acid" && lib.materials[29].name=="Hull" &&
+                lib.materials[30].name=="Steel","Миграция состава деревни");
+            // В старой базе после пользовательского клона не было материалов забега.
+            lib.materials.RemoveRange(28,3);
+            lib.rules.RemoveAll(r=>r.materialX=="Acid");
             lib.materials[27].name="Старый клон";
             var withClone=lib.ExportJson();
             lib.FillDefaults();
@@ -56,7 +62,7 @@ public static class ReactionTests
             var json = lib.ExportJson();
             lib.rules.Clear();
             lib.ImportJson(json);
-            Check(lib.rules.Count == 18 && lib.materials[15].stateKind == StateKind.Timer, "Библиотека JSON");
+            Check(lib.rules.Count == 21 && lib.rules.FindAll(r=>r.materialX=="Acid").Count==3 && lib.materials[15].stateKind == StateKind.Timer, "Библиотека JSON");
             var cotton = lib.materials[20];
             var fire = lib.rules.Find(r => r.materialX == cotton.name && r.materialY == "Fire");
             var water = lib.rules.Find(r => r.materialX == cotton.name && r.materialY == "Water");
@@ -66,6 +72,7 @@ public static class ReactionTests
                 water.sets[0].results[0].material == cotton.name, "Хлопок и реакции после JSON");
             StepRate(lib);
             Plants(lib);
+            DistantBurning(lib);
             Burning(lib);
             Mass(lib);
             ContactVolume(lib);
@@ -150,6 +157,57 @@ public static class ReactionTests
         Check(particles.DetailCount > 0, "Щепки древесины остались");
         particles.Dispose();
         Check(tree.w.g[grass] == 0 && tree.w.g[leaf] == 0, "Растения без опоры");
+    }
+
+    static void DistantBurning(MaterialLibrary lib)
+    {
+        var fix = Fixture(lib);
+        var e = fix.Make(48, 1, 1);
+        e.sim.useLevels = e.sim.useSleep = true;
+        e.sim.fullRadius = 0;
+        e.sim.reducedPeriod = 32;
+        e.sim.SetFocus(0, 0, 0);
+        int i = e.w.Idx(40, 0, 0);
+        e.ops.Create(i, 15);
+        e.w.state[i] = 65;
+        for (int t = 1; t <= 62; t++)
+        {
+            e.sim.Step();
+            if (t == 30 || t == 62)
+                Check(e.w.state[i] == 65 - t, "Дальний очаг учитывает прошедшие тики");
+        }
+        e.sim.Step();
+        e.sim.Step();
+        e.sim.SetFocus(40, 0, 0);
+        e.sim.Step();
+        Check(e.w.g[i] == 16 && e.w.state[i] == 0, "Догорание при переходе из Reduced в Full");
+
+        e.sim.SetFocus(0, 0, 0);
+        e.ops.Create(i, 15);
+        e.w.state[i] = 60;
+        for (int t = 66; t <= 126; t++) e.sim.Step();
+        Check(e.w.g[i] == 16 && e.w.state[i] == 0, "Пепел без возвращения игрока");
+
+        // Сравниваем с обычным исполнителем тех же строк, включая выбор места для пламени.
+        var reference = Fixture(lib);
+        reference.reg.tickRules[15].pulse = null;
+        var a = fix.Make(18, 5, 6);
+        var b = reference.Make(18, 5, 6);
+        foreach (var scene in new[] { a, b })
+            for (int x = 1; x < 18; x++)
+            {
+                int cell = scene.w.Idx(x, 1, 2);
+                scene.ops.Create(cell, 15);
+                scene.w.state[cell] = (byte)(50 + x);
+            }
+        for (int t = 0; t < 70; t++)
+        {
+            a.sim.Step();
+            b.sim.Step();
+            for (int j = 0; j < a.w.Length; j++)
+                if (a.w.g[j] != b.w.g[j] || a.w.state[j] != b.w.state[j] || a.w.moved[j] != b.w.moved[j])
+                    throw new InvalidOperationException($"Горение и карточка разошлись на тике {t}, клетка {j}");
+        }
     }
 
     static void Burning(MaterialLibrary lib)

@@ -15,7 +15,9 @@ internal sealed partial class VillagePlan
         float patch=Mathf.PerlinNoise(noise+x*.031f,z*.031f)-.5f;
         float tuft=Mathf.PerlinNoise(x*.139f,noise+z*.139f)-.5f;
         float growth=Mathf.Clamp01(.43f+1.6f*patch+tuft);
-        float cover=.13f+.42f*neglect+.62f*growth;
+        // На скошенном участке остаётся низкий дёрн. Запущенность в первую
+        // очередь меняет высоту, проплешины сохраняются на сухих пятнах.
+        float cover=.68f+.12f*neglect+.36f*growth;
         if (VoxelRenderer.Hash(x,seed,z)>=cover) return;
 
         float stem=VoxelRenderer.Hash(x,seed+113,z);
@@ -37,8 +39,8 @@ internal sealed partial class VillagePlan
         var plot=FindPlot(x,z,ref clearance,out _);
         float dry=plot?.house.condition switch
         {
-            Condition.InUse=>.02f, Condition.Empty=>.16f,
-            Condition.Abandoned=>.29f, Condition.Ruin or Condition.Vacant=>.37f, _=>.12f
+            Condition.InUse=>.02f, Condition.Empty=>.10f,
+            Condition.Abandoned=>.18f, Condition.Ruin or Condition.Vacant=>.23f, _=>.07f
         };
         if (Math.Abs(z-channel[x])-banks[x]<24 || PondRadiusSquared(x,z)<1.2f) dry*=.25f;
         float weather=Mathf.PerlinNoise(x*.058f+noise,z*.058f)-.5f;

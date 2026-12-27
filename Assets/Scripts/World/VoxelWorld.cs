@@ -14,6 +14,8 @@ public partial class VoxelWorld
     public readonly int chunkCount;
     public readonly ChunkMaterials materials;
     internal readonly LiquidCurrent current;
+    internal WindowPanes panes;
+    internal bool PaneAt(int cell) => panes?.At(cell)!=null;
 
     public readonly byte[] g;
     // У жидкости mass — суммарное заполнение, g — преобладающий материал.
@@ -54,6 +56,7 @@ public partial class VoxelWorld
     // Замороженное кольцо и выгруженные колонки сюда не входят.
     public readonly bool[] chunkReduced;
     public readonly byte[] chunkMul;
+    internal readonly byte[] timerTicks;
     // Сон чанка: спит, счётчик тихих тиков, было ли изменение в текущем тике
     public readonly bool[] chunkSleep;
     public readonly int[] chunkQuiet;
@@ -124,6 +127,7 @@ public partial class VoxelWorld
         chunkActive = new bool[chunkCount];
         chunkReduced = new bool[chunkCount];
         chunkMul = new byte[chunkCount];
+        timerTicks = new byte[chunkCount];
         chunkSleep = new bool[chunkCount];
         chunkQuiet = new int[chunkCount];
         chunkEvent = new bool[chunkCount];
@@ -188,7 +192,7 @@ public partial class VoxelWorld
     public bool IsMixed(int i)
     {
         var page = mixtures[i >> ChunkShift];
-        return page != null && page[i & (ChunkVolume - 1)].Count > 1;
+        return page != null && page[i & (ChunkVolume - 1)].Mixed;
     }
 
     // Внутри потока объём чистой жидкости уже находится в рабочем буфере.
@@ -204,18 +208,48 @@ public partial class VoxelWorld
         return LiquidMix.Pure(g[i],volume);
     }
 
+    // Две пары всегда помещаются в четыре слота. Полные составы нужны
+    // только если хотя бы в одной клетке есть третья примесь.
+    internal bool CanMix(int i, int j)
+    {
+        var a = mixtures[i >> ChunkShift];
+        var b = mixtures[j >> ChunkShift];
+        if ((a == null || !a[i & (ChunkVolume-1)].HasThird) &&
+            (b == null || !b[j & (ChunkVolume-1)].HasThird)) return true;
+        return Mixture(i).CanCombine(Mixture(j));
+    }
+
+    // В серийной фазе ссылки на уже созданные страницы стабильны.
+    // При появлении или исчезновении компонента нужен обычный SetMixture.
+    internal bool TryDiffusePairs(int i, int j, float vi, float vj)
+    {
+        var a = mixtures[i >> ChunkShift];
+        var b = mixtures[j >> ChunkShift];
+        if (a == null || b == null) return false;
+        ref var x = ref a[i & (ChunkVolume-1)];
+        ref var y = ref b[j & (ChunkVolume-1)];
+        if (!x.IsPair || !y.IsPair ||
+            !LiquidMix.DiffusePair(ref x, ref y, vi, vj, out bool changed)) return false;
+        if (!changed) return true;
+        CommitPair(i, x.Dominant, x.Total);
+        CommitPair(j, y.Dominant, y.Total);
+        return true;
+    }
+
     // Состав пары не изменился. Оба ID уже зарегистрированы при первом
     // SetMixture или нормализации, меняются только доли и преобладающий ID.
-    internal void UpdatePair(int i, LiquidMix value)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    void CommitPair(int i, byte id, float volume)
     {
         int ch = i >> ChunkShift;
-        byte id = value.Dominant;
-        float volume = value.Total;
-        bool tintOnly = g[i] == id && mass[i] == volume;
-        mixtures[ch][i & (ChunkVolume-1)] = value;
-        g[i] = id;
-        mass[i] = newMass[i] = volume;
-        if (!tintOnly) { MarkDirty(i); return; }
+        newMass[i] = volume;
+        if (g[i] != id || mass[i] != volume)
+        {
+            g[i] = id;
+            mass[i] = volume;
+            MarkDirty(i);
+            return;
+        }
 
         // Та же смесь с другими долями. Геометрия, тени и свет неизменны.
         // Соседей всё равно будим в той же фазе, что и при полном обновлении.

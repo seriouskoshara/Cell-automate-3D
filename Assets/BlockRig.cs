@@ -37,6 +37,9 @@ public class BlockRig
     public struct Input
     {
         public float time, phase, speed, pitch, recoil, aim, leftGround, rightGround, releaseWeight;
+        public float kickWeight, climb, stepLength, landing, air, rise, reload, insert;
+        public float windup, thrust;
+        public Vector3 dodge, flinch;
         public Vector3 direction;
         public bool grounded, release, weaponHidden;
     }
@@ -49,7 +52,16 @@ public class BlockRig
         float t = phase * 2;
         float forward = t < 1 ? .5f-t : Mathf.SmoothStep(-.5f,.5f,t-1);
         float height = t < 1 ? 0 : Mathf.Sin((t-1)*Mathf.PI);
-        return (input.direction * (forward * stride) + Vector3.up*(lift*height)) * input.speed;
+        float length = input.stepLength > 0 ? input.stepLength : stride;
+        var step = input.direction * (forward * length);
+        // При приставном шаге внутренняя стопа возвращается под бедро,
+        // не заходя на место второй. Вперёд и назад сохраняем полный мах.
+        if (input.stepLength > 0)
+        {
+            float outside = (left ? -1 : 1) * Mathf.Abs(input.direction.x) * length * .5f;
+            step.x = (step.x + outside) * .58f;
+        }
+        return (step + Vector3.up*(lift*height)) * input.speed;
     }
 
     static Vector3 Signed(Vector3 a) => new Vector3(Mathf.DeltaAngle(0,a.x), Mathf.DeltaAngle(0,a.y), Mathf.DeltaAngle(0,a.z));
@@ -119,7 +131,7 @@ public class BlockRig
         if (!enabled) return 0;
         float breathing=Mathf.Sin(input.time*2*Mathf.PI/3.6f)*breath;
         float swing=Mathf.Sin(input.phase*2*Mathf.PI)*sway*input.speed;
-        float pitch=Mathf.Clamp(input.pitch,-75,75)*input.aim;
+        float pitch=Mathf.Lerp(Mathf.Clamp(input.pitch,-75,75)*input.aim,-14,input.reload);
         Add(m,pose,spine,new Vector3(breathing-pitch*.22f-input.recoil*kick*.35f,swing,-swing*.6f));
         Add(m,pose,head,new Vector3(-pitch*.65f-breathing*.5f,0,0));
         float drop=0;
@@ -130,13 +142,65 @@ public class BlockRig
             Vector3 left=l ? Step(input,true)+Vector3.up*input.leftGround : Vector3.zero;
             Vector3 right=r ? Step(input,false)+Vector3.up*input.rightGround : Vector3.zero;
             drop=Mathf.Min(l ? Drop(m,leftLeg,left) : 0,r ? Drop(m,rightLeg,right) : 0)*footWeight;
+            // Сгибаем колени при контакте, не сдвигая стопы с опоры.
+            if (l || r) drop-=(.58f*input.landing+.75f*input.dodge.magnitude+.3f*input.windup)*footWeight;
             if (l) Solve(m,pose,leftLeg,m.GetPart(leftLeg.end).pivot+left-Vector3.up*drop,
                 Vector3.forward,Quaternion.identity,footWeight);
             if (r) Solve(m,pose,rightLeg,m.GetPart(rightLeg.end).pivot+right-Vector3.up*drop,
                 Vector3.forward,Quaternion.identity,footWeight);
         }
-        ApplyHands(m,pose,input,pitch,breathing,swing);
+        else if (input.air > 0 && input.climb <= 0)
+        {
+            float t=input.rise;
+            Bend(m,pose,leftLeg,-12-37*t,26+42*t,-12,input.air);
+            Bend(m,pose,rightLeg,-20+32*t,25+38*t,-8,input.air);
+        }
+        if (input.climb > 0) ClimbPose(m,pose,input.climb);
+        else
+        {
+            // Сначала наклон корпуса, затем решение хвата. Прицел остаётся
+            // независимым от движения плеч при попадании и уклонении.
+            Vector3 lean = (input.dodge*13 + input.flinch*11);
+            float forward = lean.z + 24*input.thrust - 14*input.windup;
+            Add(m,pose,spine,new Vector3(forward,0,-lean.x));
+            Add(m,pose,head,new Vector3(-forward*.55f,0,lean.x*.5f));
+            ApplyHands(m,pose,input,pitch,breathing,swing,forward,lean.x);
+            if (input.weaponHidden && (input.windup>0 || input.thrust>0))
+            {
+                Add(m,pose,spine,Vector3.up*(36*input.windup-38*input.thrust));
+                Bend(m,pose,rightArm,-30,-90,0,input.windup);
+                Bend(m,pose,rightArm,-63,-12,0,input.thrust);
+                Bend(m,pose,leftArm,-32,-86,0,Mathf.Clamp01(input.windup+input.thrust));
+            }
+        }
+        if (input.kickWeight > 0 && rightLeg.Valid(m))
+        {
+            float t = input.kickWeight;
+            Bend(m,pose,rightLeg,-100,16 + 56 * (1-t),40,t);
+        }
         return drop;
+    }
+
+    static void Bend(BlockModel m, Dictionary<int,Vector3> pose, Chain limb,
+        float upper, float middle, float end, float weight)
+    {
+        if (!limb.Valid(m)) return;
+        Set(m.GetPart(limb.upper),pose,Quaternion.Euler(upper,0,0),weight);
+        Set(m.GetPart(limb.middle),pose,Quaternion.Euler(middle,0,0),weight);
+        Set(m.GetPart(limb.end),pose,Quaternion.Euler(end,0,0),weight);
+    }
+
+    void ClimbPose(BlockModel m, Dictionary<int,Vector3> pose, float t)
+    {
+        float weight = Mathf.SmoothStep(0,1,Mathf.Min(t/.12f,(1-t)/.25f));
+        float pull = Mathf.SmoothStep(0,1,t/.65f);
+        var torso = m.GetPart(spine);
+        if (torso != null) Set(torso,pose,Quaternion.Euler(32*pull,0,0),weight);
+        float shoulder = -145 + 110*pull;
+        Bend(m,pose,leftArm,shoulder,-28,0,weight);
+        Bend(m,pose,rightArm,shoulder,-28,0,weight);
+        Bend(m,pose,leftLeg,-35-80*pull,95,0,weight);
+        Bend(m,pose,rightLeg,-10-55*pull,75,0,weight);
     }
 
     public BlockModel.Attachment MainPoint(BlockModel m)
@@ -166,7 +230,8 @@ public class BlockRig
         return origin+Vector3.ClampMagnitude(target-origin,length*.985f);
     }
 
-    void ApplyHands(BlockModel m, Dictionary<int,Vector3> pose, Input input,float pitch,float breathing,float swing)
+    void ApplyHands(BlockModel m, Dictionary<int,Vector3> pose, Input input,float pitch,float breathing,float swing,
+        float forward,float side)
     {
         if (!rightArm.Valid(m) || handWeight<=0) return;
         var host=MainPoint(m);
@@ -176,7 +241,9 @@ public class BlockRig
         float weight=handWeight*(equipped ? 1 : input.aim);
         if (weight<=0) return;
         var shoulder=m.GetPart(rightArm.upper);
-        var direction=Quaternion.Euler(-pitch-input.recoil*kick+breathing*.25f,swing*.25f,0);
+        float swayWeight = (1-input.aim)*.25f;
+        var direction=Quaternion.Euler(-pitch-input.recoil*kick+breathing*swayWeight,
+            swing*swayWeight-22*input.reload,-12*input.reload);
         float relativePitch=0;
         // Share elevation between torso and arms while preserving the barrel direction.
         if (butt != null)
@@ -185,8 +252,9 @@ public class BlockRig
             var torso = m.GetPart(spine);
             if (torso != null)
             {
-                relativePitch=(pitch+input.recoil*kick)*.4f+breathing*.5f;
-                var lean = direction*Quaternion.Euler(relativePitch,0,0);
+                relativePitch=(pitch+input.recoil*kick)*.4f+breathing*.5f
+                    +input.speed*input.direction.z*4+input.landing*7+forward;
+                var lean = direction*Quaternion.Euler(relativePitch,0,-input.speed*input.direction.x*5-side);
                 Set(torso,pose,lean*Quaternion.Euler(0,stance,0),1);
                 var neck = m.GetPart(head);
                 if (neck != null)
@@ -228,9 +296,18 @@ public class BlockRig
         }
         Solve(m,pose,rightArm,target,new Vector3(.55f,-1,-.35f),rotation,weight);
         if (input.release || fore==null) return;
-        var frame=host.Mount(m.JointPose(host.partId,pose),grip)*fore.Rest;
-        Solve(m,pose,leftArm,frame.MultiplyPoint3x4(Vector3.zero),new Vector3(-.6f,-1,-.35f),frame.rotation,
-            weight*(1-input.releaseWeight));
+        var weapon=host.Mount(m.JointPose(host.partId,pose),grip);
+        var frame=weapon*fore.Rest;
+        var support=frame.MultiplyPoint3x4(Vector3.zero);
+        float contact=1-input.releaseWeight;
+        var hinge=host.mounted.GetPart(fore.partId);
+        if (input.insert>0 && hinge!=null)
+        {
+            // Поднести патрон к открытой казённой части, затем вернуться к цевью.
+            support=weapon.MultiplyPoint3x4(hinge.pivot+new Vector3(-.75f,.45f,-.5f));
+            contact=input.insert;
+        }
+        Solve(m,pose,leftArm,support,new Vector3(-.6f,-1,-.35f),frame.rotation,weight*contact);
     }
 }
 

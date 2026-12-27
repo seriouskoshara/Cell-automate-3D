@@ -29,6 +29,7 @@ public partial class BodyManager
         public int lockVoxel = -1;
         public Vector3Int? strike;
         public bool locked;
+        public bool soundedOpen;
 
         public float Angle(Quaternion rotation) =>
             Vector3.SignedAngle(closedRotation * localReference, rotation * localReference, axis);
@@ -142,6 +143,7 @@ public partial class BodyManager
             // чтобы угол створки не входил в косяк при повороте в любую сторону.
             var side = hinge.across;
             var sizeAxis = new Vector3(Mathf.Abs(side.x), 0, Mathf.Abs(side.z));
+            body.trimmedShape = true;
             foreach (var box in body.go.GetComponents<BoxCollider>())
             {
                 float edge = Vector3.Dot(box.center - joint.anchor, side) - Vector3.Dot(box.size, sizeAxis) * .5f;
@@ -239,6 +241,7 @@ public partial class BodyManager
             h.lockType == BlockModel.DoorLock.Key && h.keyId != keyId) return false;
         if (h.locked == locked) return true;
         if (locked && !BlockModel.DoorDefinition.CanLock(h.Angle(b.rb.rotation), h.joint.velocity)) return false;
+        w?.sound?.Play("Latch",SoundBus.Impact,h.pivot,.48f,11,locked?.87f:1.13f);
         h.locked = locked;
         SetHingeReference(b, h.referenceAngle);
         return true;
@@ -258,10 +261,25 @@ public partial class BodyManager
             var h = b.hinge;
             if (h == null || b.go == null) continue;
             if (h.joint == null) { b.hinge = null; continue; }
+            if(w.sound!=null && h.across!=Vector3.zero && !h.locked)
+            {
+                float angle=Mathf.Abs(h.Angle(b.rb.rotation));
+                if(!h.soundedOpen && angle>9)
+                {
+                    h.soundedOpen=true;
+                    w.sound.Play("Door",SoundBus.Impact,h.pivot,.38f,16);
+                }
+                else if(h.soundedOpen && angle<2.5f)
+                {
+                    h.soundedOpen=false;
+                    w.sound.Play("Shut",SoundBus.Impact,h.pivot,.51f,18);
+                }
+            }
             for (int i = h.mounts.Count - 1; i >= 0; i--)
                 if (SupportLost(h.mounts[i].cell)) h.mounts.RemoveAt(i);
             if (h.mounts.Count == 0)
             {
+                w.sound?.Play("Gate",SoundBus.Impact,h.pivot,.59f,21);
                 Destroy(h.joint);
                 b.hinge = null;
                 b.rb.WakeUp();
@@ -350,9 +368,24 @@ public partial class BodyManager
             : new Vector3Int(0, 0, v.z >= 0f ? 1 : -1);
     }
 
-    Body NearestDoor(bool lockOnly)
+    internal static bool ResidentPassage(VoxelWorld world,int index)
     {
-        var player = wc.Player;
+        var manager=Instance;
+        if(!manager || manager.w!=world || !manager.cellMap.TryGetValue(index,out var hit)) return false;
+        var h=hit.b.hinge;
+        return h!=null && h.joint && !h.locked && h.across!=Vector3.zero && Mathf.Abs(h.Angle(hit.b.rb.rotation))<40;
+    }
+
+    internal void OpenForResident(PlayerController resident,Vector3 direction)
+    {
+        if(!wc) return;
+        var door=NearestDoor(false,resident,direction);
+        if(door!=null && !door.hinge.locked) PushDoorOpen(door,resident.CameraTarget());
+    }
+
+    Body NearestDoor(bool lockOnly,PlayerController resident=null,Vector3 direction=default)
+    {
+        var player = resident ?? wc.Player;
         if (player == null) return null;
         Vector3 hand = player.CameraTarget();
         float reach = player.radius + 6 * wc.voxelSize;
@@ -368,6 +401,7 @@ public partial class BodyManager
             if (k < 0) continue;
             Vector3 delta = b.go.transform.TransformPoint(b.pts[k]) - hand;
             float distance = delta.magnitude;
+            if(resident!=null && (h.locked || Vector3.Dot(delta,direction)<=0)) continue;
             if (distance > reach) continue;
             bool blocked = false;
             for (float t = 0; t < distance; t += wc.voxelSize * .5f)
@@ -392,7 +426,12 @@ public partial class BodyManager
     bool PushDoorOpen(Body body, Vector3 hand)
     {
         var h = body.hinge;
-        if (h.locked) { mechanicsStatus = "Заперто. K у замка"; return false; }
+        if (h.locked)
+        {
+            w.sound?.Play("Lock",SoundBus.Impact,h.pivot,.49f,9);
+            mechanicsStatus = "Заперто. K у замка";
+            return false;
+        }
         if (h.buttonSpeed <= 0) { mechanicsStatus = "Эту дверь можно толкнуть при ходьбе"; return false; }
 
         float angle = h.Angle(body.rb.rotation);
@@ -472,7 +511,7 @@ public partial class BodyManager
 #endif
         if (useLock) TryUseNearestLock();
         if (openDoor) TryOpenNearestDoor();
-        if (!door && !cloth) return;
+        if (wc.Population?.Run==true || !door && !cloth) return;
         Camera cam = Camera.main;
         if (cam == null && Camera.allCamerasCount > 0) cam = Camera.allCameras[0];
         if (cam == null) return;

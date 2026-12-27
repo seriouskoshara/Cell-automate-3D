@@ -11,11 +11,12 @@ public partial class BodyManager
         public float noise;
     }
 
-    readonly HashSet<int> cutWood = new HashSet<int>();
-    readonly HashSet<int> crownCells = new HashSet<int>();
+    // На время обхода: 0 — не видели, положительное значение — индекс
+    // ближайшей древесины плюс один (индекс ноль тоже бывает опорой).
+    const int CutWood = -1, UnassignedLeaf = -2, UnloadedRoot = -3;
+    CellPages<int> crownOwner;
     readonly List<int> crownWalk = new List<int>();
     readonly List<int> roots = new List<int>();
-    readonly Dictionary<int, int> nearest = new Dictionary<int, int>();
 
     Vector3Int GridPoint(int i)
     {
@@ -25,16 +26,16 @@ public partial class BodyManager
 
     void AttachCrown(Body body, List<int> cells)
     {
-        cutWood.Clear();
-        foreach (int i in cells) if (reg.woody[w.g[i]]) cutWood.Add(i);
-        if (cutWood.Count == 0) return;
-        crownCells.Clear();
         crownWalk.Clear();
+        foreach (int i in cells) if (reg.woody[w.g[i]]) crownWalk.Add(i);
+        int woodCount = crownWalk.Count;
+        if (woodCount == 0) return;
+        if (crownOwner == null || crownOwner.Length != w.Length)
+            crownOwner = new CellPages<int>(w.chunkCount);
+        foreach (int i in crownWalk) crownOwner[i] = CutWood;
         roots.Clear();
-        nearest.Clear();
 
         // Собираем связанные кроны и все опоры, включая древесину оставшихся деревьев.
-        crownWalk.AddRange(cutWood);
         for (int h = 0; h < crownWalk.Count; h++)
         {
             int i = crownWalk[h];
@@ -42,42 +43,43 @@ public partial class BodyManager
             int root = int.MaxValue;
             for (int d = 0; d < 6; d++)
             {
-                int x = p.x + DX[d], y = p.y + DY[d], z = p.z + DZ[d];
-                if (!w.In(x,y,z)) continue;
-                int j = w.Idx(x,y,z);
-                if (!w.chunkLoaded[w.ChunkOf(j)]) { root = -1; continue; }
+                int j = NeighborCell(i, p.x, p.y, p.z, d);
+                if (j < 0) continue;
+                if (!w.chunkLoaded[w.ChunkOf(j)]) { root = UnloadedRoot; continue; }
                 byte id = w.g[j];
                 if (id >= reg.n) continue;
-                if (reg.woody[id]) root = Mathf.Min(root,j);
-                if (reg.anchors[id] == PlantAnchor.Wood && crownCells.Add(j)) crownWalk.Add(j);
+                if (reg.woody[id]) root = Mathf.Min(root, j + 1);
+                if (reg.anchors[id] != PlantAnchor.Wood || crownOwner[j] != 0) continue;
+                crownOwner[j] = UnassignedLeaf;
+                crownWalk.Add(j);
             }
-            if (!cutWood.Contains(i) && root != int.MaxValue)
+            if (h >= woodCount && root != int.MaxValue)
             {
                 roots.Add(i);
-                nearest[i] = root;
+                crownOwner[i] = root;
             }
         }
         // Общую крону делим по кратчайшему пути до древесины, при равенстве порядок стабилен.
         roots.Sort();
         for (int h = 0; h < roots.Count; h++)
         {
-            int i = roots[h], anchor = nearest[i];
+            int i = roots[h], owner = crownOwner[i];
             var p = GridPoint(i);
             for (int d = 0; d < 6; d++)
             {
-                int x = p.x + DX[d], y = p.y + DY[d], z = p.z + DZ[d];
-                if (!w.In(x,y,z)) continue;
-                int j = w.Idx(x,y,z);
-                if (!crownCells.Contains(j) || nearest.ContainsKey(j)) continue;
-                nearest[j] = anchor;
+                int j = NeighborCell(i, p.x, p.y, p.z, d);
+                if (j < 0) continue;
+                if (crownOwner[j] != UnassignedLeaf) continue;
+                crownOwner[j] = owner;
                 roots.Add(j);
             }
-            if (!cutWood.Contains(anchor)) continue;
+            if (owner == UnloadedRoot || crownOwner[owner - 1] != CutWood) continue;
             body.crown ??= new List<AttachedLeaf>();
-            body.crown.Add(new AttachedLeaf { cell = p, anchor = GridPoint(anchor), material = w.g[i],
+            body.crown.Add(new AttachedLeaf { cell = p, anchor = GridPoint(owner - 1), material = w.g[i],
                 noise = VoxelRenderer.Hash(p.x,p.y,p.z) });
             ops.Clear(i);
         }
+        foreach (int i in crownWalk) crownOwner[i] = 0;
     }
 
     static Vector3 LeafCenter(Body b, Vector3Int cell) =>

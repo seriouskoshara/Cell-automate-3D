@@ -22,24 +22,30 @@ public readonly struct ActorHit
 [Serializable]
 public class VitalSettings
 {
+    internal VitalSettings Copy() => (VitalSettings)MemberwiseClone();
     [Min(1)] public float maxHP = 100;
-    [Range(0,1)] public float physical, blast, fire, electric, chemical, suffocation;
-    public float Resistance(DamageType type) => Mathf.Clamp01(type switch
+    [Range(-1,1)] public float physical, blast, fire, electric, chemical, suffocation;
+    public float Resistance(DamageType type) => Mathf.Clamp(type switch
     {
         DamageType.Physical => physical, DamageType.Blast => blast, DamageType.Fire => fire,
         DamageType.Electric => electric, DamageType.Chemical => chemical, _ => suffocation
-    });
+    },-1,1);
 }
 
 public sealed class ActorLife
 {
-    public readonly VitalSettings settings;
+    public VitalSettings settings { get; internal set; }
     public float Max => Mathf.Max(1,settings.maxHP);
     public float HP { get; private set; }
     public bool Dead => HP <= 0;
     public ActorHit Last { get; private set; }
+    internal float LastLoss { get; private set; }
+    internal event Action<DamageType> Damaged;
+    internal void SetFraction(float fraction) => HP=Max*Mathf.Clamp01(fraction);
     public event Action<ActorHit> Died;
     public Vector3 impulse;
+    internal float impulseScale = 1;
+    internal bool braced;
     public float breath, impactDelay;
     public const float BreathTime = 8;
     public readonly ActorSurface surface = new ActorSurface();
@@ -54,6 +60,7 @@ public sealed class ActorLife
     {
         HP = Max;
         Last = default;
+        LastLoss = 0;
         breath = BreathTime;
         impactDelay = 0;
         impulse = default;
@@ -71,8 +78,10 @@ public sealed class ActorLife
         float loss = hit.amount * (1 - settings.Resistance(hit.type));
         if (!(loss > 0)) return;
         Last = hit;
+        LastLoss = Mathf.Min(HP,loss);
+        Damaged?.Invoke(hit.type);
         HP = Mathf.Clamp(HP - loss,0,Max);
-        impulse = Vector3.ClampMagnitude(impulse + hit.impulse,12);
+        impulse = Vector3.ClampMagnitude(impulse + hit.impulse * (braced ? .5f : 1) * impulseScale,12);
         if (Dead) Died?.Invoke(hit);
     }
 
@@ -110,6 +119,7 @@ public struct Exposure
         return name switch
         {
             "Water" or "LeafWater" => Profile(SurfaceRole.Water,1,.1f,.2f,.1f,0,.2f),
+            "Acid" => new Exposure {role=SurfaceRole.Coating,gain=2,dry=.32f,dps=18,type=DamageType.Chemical},
             "Oil" => Profile(SurfaceRole.Fuel,.6f,.025f,.2f,.1f,.1f,.35f),
             "Fire" => Profile(SurfaceRole.Fire,4,.4f,0,0,0,1.5f,14),
             "BurningWood" => Profile(SurfaceRole.Heat,3,3),

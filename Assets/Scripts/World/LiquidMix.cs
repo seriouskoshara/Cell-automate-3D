@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.CompilerServices;
 
 // Объёмы в единицах клетки, не доли от суммы. Нет ссылок: снимки потока
 // и частицы копируют состав по значению. ID 0 зарезервирован для воздуха.
@@ -9,6 +8,9 @@ public struct LiquidMix
     byte a, b, c, d;
     float va, vb, vc, vd;
 
+    internal bool Mixed => b != 0;
+    internal bool IsPair => b != 0 && c == 0;
+    internal bool HasThird => c != 0;
     public int Count => d != 0 ? 4 : c != 0 ? 3 : b != 0 ? 2 : a != 0 ? 1 : 0;
     public float Total => va + vb + vc + vd;
     public byte Id(int k) => k switch { 0 => a, 1 => b, 2 => c, 3 => d, _ => throw new ArgumentOutOfRangeException() };
@@ -77,10 +79,8 @@ public struct LiquidMix
 
     // В потоке чаще всего встречаются две одинаковые пары, иногда в
     // обратном порядке. Сохраняем порядок левой клетки, как в TryCombine.
-    internal static bool DiffusePair(in LiquidMix x, in LiquidMix y, float vx, float vy,
-                                     out LiquidMix left, out LiquidMix right, out bool changed)
+    internal static bool DiffusePair(ref LiquidMix x, ref LiquidMix y, float vx, float vy, out bool changed)
     {
-        left = right = default;
         changed = false;
         if (x.c != 0 || y.c != 0 || x.a == 0 || y.a == 0) return false;
         byte first = x.a, second = x.b;
@@ -99,18 +99,18 @@ public struct LiquidMix
         double sumA = (double)x.va + u, sumB = (double)x.vb + v;
         float a1 = (float)(0.5 * (x.va + sumA * vx / total));
         float b1 = (float)(0.5 * (x.vb + sumB * vx / total));
-        left = Pair(first,a1,second,b1);
-        right = Pair(first,(float)(sumA-a1),second,(float)(sumB-b1));
+        float a2 = (float)(sumA-a1), b2 = (float)(sumB-b1);
+        // Если доля исчезает при округлении, общий путь заново соберёт
+        // состав и очистит запись смеси. До этого обе клетки неизменны.
+        if (a1 <= 0 || b1 <= 0 || a2 <= 0 || b2 <= 0) return false;
+        y.a = first;
+        x.b = y.b = second;
+        x.va = a1;
+        x.vb = b1;
+        y.va = a2;
+        y.vb = b2;
         changed = true;
         return true;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    static LiquidMix Pair(byte first, float u, byte second, float v)
-    {
-        if (u <= 0) return Pure(second,v);
-        if (v <= 0) return Pure(first,u);
-        return new LiquidMix { a=first, b=second, va=u, vb=v };
     }
 
     public bool CanCombine(LiquidMix other)

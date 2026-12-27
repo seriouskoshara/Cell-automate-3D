@@ -8,6 +8,7 @@ Shader "CellAutomate/VoxelLiquid"
         [HideInInspector] _ThinPane("Thin glass", Float) = 0
         _Bevel("Bevel", Range(0,.2)) = 0
         _WriteDepth("Depth", Float) = 1
+        [HideInInspector] _GrassStencil("Grass mask", Float) = 0
         _CustomMap("Use custom texture", Float) = 0
         _CellVariant("Variant", Float) = 0
         _BaseColor("Tint", Color) = (1,1,1,1)
@@ -66,6 +67,7 @@ Shader "CellAutomate/VoxelLiquid"
         Pass
         {
             Name "ForwardLit"
+            Stencil { Ref 1 WriteMask [_GrassStencil] Comp Always Pass Replace }
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite [_WriteDepth]
             Tags { "LightMode" = "UniversalForwardOnly" }
@@ -170,6 +172,7 @@ Shader "CellAutomate/VoxelLiquid"
                 return color;
             }
 
+            static half3 cellAlbedo;
             void InitializeVoxelSurface(float2 uv, float3 world, float3 normalWS, out SurfaceData surface)
             {
                 float2 voxel = _Fabric.x > 0 ? floor((uv + .5) * .5) : 0;
@@ -182,6 +185,7 @@ Shader "CellAutomate/VoxelLiquid"
                 #else
                 float4 condition = UNITY_ACCESS_INSTANCED_PROP(Liquid, _Wear);
                 float4 tint = float4(FinishColor(condition.w, normalWS, world, _BaseColor.rgb), _Pattern.w);
+                tint.rgb *= 1 + .48 * min(0,condition.z);
                 #endif
                 surface = (SurfaceData)0;
                 surface.albedo = tint.rgb;
@@ -248,6 +252,7 @@ Shader "CellAutomate/VoxelLiquid"
                 #else
                 surface.normalTS = half3(0, 0, 1);
                 #endif
+                cellAlbedo=surface.albedo;
                 surface.occlusion = 1;
                 surface.alpha = 1;
             }
@@ -309,7 +314,7 @@ Shader "CellAutomate/VoxelLiquid"
                     #else
                         float4 dye = float4(_BaseColor.rgb,_Pattern.w);
                     #endif
-                    lit.rgb = WorldLight(lit.rgb,dye.rgb,dye.rgb*dye.w,input.positionWS,normalize(input.normalWS));
+                    lit.rgb = WorldLight(lit.rgb,cellAlbedo,dye.rgb*dye.w,input.positionWS,normalize(input.normalWS));
                     lit.rgb = CellHaze(lit.rgb,input.positionWS);
                     #if defined(_CELL_CLEAR)
                         float2 uv = GetNormalizedScreenSpaceUV(input.positionCS);

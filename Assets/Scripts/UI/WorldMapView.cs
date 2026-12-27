@@ -320,9 +320,6 @@ public sealed class WorldMapView : IDisposable
             if (detail && view.zoom>1 && Covers(detailArea,view.Visible()))
                 GUI.DrawTexture(view.ScreenRect(detailArea),detail);
             if (source.generator!=null && source.loaded.width>0) Outline(view.ScreenRect(source.loaded),Cyan);
-            if (source.Village!=null)
-                foreach (var gate in source.Village.gates)
-                    Marker(XZ(gate+Vector3Int.forward*5),Gold,view.Scale>1 ? "Ворота" : null);
             bool together=source.home!=null && source.player.HasValue &&
                 Vector2.Distance(XZ(source.home.center),source.player.Value)*view.Scale<16;
             if (source.home!=null && !together) Marker(XZ(source.home.center),Gold,"Дом",-14);
@@ -361,13 +358,13 @@ public sealed class WorldMapView : IDisposable
         }
         else if (source.Village!=null)
         {
-            Key(Gold,source.Village.gates.Length>0 ? "Дом и ворота" : "Дом героя");
+            Key(Gold,"Дом героя");
             Key(MapColors.Roof,"Обжитой дом");
             Key(MapColors.Empty,"Пустующий дом");
             Key(MapColors.Ruin,"Прочие постройки");
             Key(MapColors.Asphalt,"Асфальт");
             Key(MapColors.Road,"Просёлок");
-            if (source.Village.gates.Length>0) Key(MapColors.Wall,"Стены");
+            if (source.Village.ImpactMode) Key(MapColors.Wall,"Стены");
             Key(MapColors.Forest,"Лес");
         }
         else

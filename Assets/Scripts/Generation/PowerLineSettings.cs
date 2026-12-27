@@ -9,7 +9,7 @@ public sealed class PowerLineSettings
     public const float MaxSag=10;
 
     public bool enabled=true;
-    [Range(MinHeight,MaxHeight)] public int height=24;
+    [Range(MinHeight,MaxHeight)] public int height=48;
     public bool followPlots=true;
     [Tooltip("При отключённой привязке к участкам. Шаг вдоль улицы подстраивается под длину ряда и въезды.")]
     [Range(MinStep,MaxStep)] public int step=128;

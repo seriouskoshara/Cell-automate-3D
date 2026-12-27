@@ -243,6 +243,11 @@ internal sealed class RuleEditor : MonoBehaviour
         // При перетаскивании меняется образец, но таблицы и меши мира
         // перестраиваются один раз при отпускании бегунка.
         if (materialDirty && (Mouse.current == null || !Mouse.current.leftButton.isPressed)) FlushMaterial();
+    }
+
+    // Пока мир читает ввод в Update, редактор ещё открыт и Esc не переключит паузу.
+    void LateUpdate()
+    {
         if (Keyboard.current == null || !Keyboard.current.escapeKey.wasPressedThisFrame) return;
         var focus = EventSystem.current?.currentSelectedGameObject;
         if (focus != null && focus.TryGetComponent<TMP_InputField>(out var field))

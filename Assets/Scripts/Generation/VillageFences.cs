@@ -82,7 +82,55 @@ internal sealed partial class VillagePlan
         }
     }
 
-    internal readonly List<(Vector3Int a,Vector3Int b)> nets=new();
+    internal readonly List<ChainLink.Frame> nets=new();
+    readonly Dictionary<Vector2Int,List<(int frame,int step,Vector3Int cell)>> rails=new();
+
+    void PlanNet(Vector3Int a, Vector3Int b)
+    {
+        int index=nets.Count;
+        int rise=VoxelRenderer.Hash(a.x,seed+81,a.z)<.42f ? 1 : 0;
+        var frame=new ChainLink.Frame(a,b,rise);
+        nets.Add(frame);
+        for (int step=1;step<frame.steps;step++)
+        {
+            var p=frame.Cell(step,frame.bottom);
+            var column=new Vector2Int(p.x>>4,p.z>>4);
+            if (!rails.TryGetValue(column,out var cells)) rails.Add(column,cells=new());
+            cells.Add((index,step,p));
+        }
+    }
+
+    void WriteRails(WorldColumn column)
+    {
+        if (!rails.TryGetValue(new Vector2Int(column.x,column.z),out var cells)) return;
+        foreach (var (index,step,p) in cells)
+        {
+            var frame=nets[index];
+            int at=((p.z&15)<<4)+(p.x&15);
+            column.ids[at+(frame.bottom<<8)]=steel;
+            column.ids[at+(frame.Top<<8)]=steel;
+            if (step!=1 && step!=frame.steps-1) continue;
+            for (int y=frame.bottom+1;y<frame.Top;y++) column.ids[at+(y<<8)]=steel;
+        }
+    }
+
+    // В сетке каждая часть рамы разрушается отдельно. Внешний профиль
+    // следует прямой между опорами, в том числе на изгибах улицы.
+    internal bool FrameAt(int x,int y,int z,byte id,out ChainLink.Frame frame,out int step)
+    {
+        frame=default; step=0;
+        if (id!=steel || !rails.TryGetValue(new Vector2Int(x>>4,z>>4),out var cells)) return false;
+        foreach (var part in cells)
+        {
+            if (part.cell.x!=x || part.cell.z!=z) continue;
+            frame=nets[part.frame];
+            step=part.step;
+            if (y==frame.Top || y==frame.bottom ||
+                (step==1 || step==frame.steps-1) && y>frame.bottom && y<frame.Top) return true;
+        }
+        return false;
+    }
+
     // Створка идёт по хорде между настоящими столбами, даже на повороте.
     internal readonly struct Wicket
     {
@@ -107,28 +155,48 @@ internal sealed partial class VillagePlan
     }
 
     internal readonly List<Wicket> wickets=new();
+    internal readonly List<Wicket> stockGates=new();
 
-    // Одинаковые точки задают и деревянные стойки, и границы полотен.
+    // Одинаковые точки задают и стальные стойки, и границы полотен.
     void PlanFences()
     {
         foreach (var plot in plots)
         {
             var lane=plot.lane;
             int last=plot.end-1;
+            foreach(var pen in plot.farm.pens)
+            {
+                if(pen.Disused) continue;
+                var span=(lane.vertical ? Vector3Int.forward : Vector3Int.right)*7;
+                var a=pen.Gate-span;
+                var b=pen.Gate+span;
+                if(!after || !CrossesWall(a,b))
+                    stockGates.Add(new Wicket(a,b,lane.vertical));
+            }
             Vector3Int Point(int s,int v) => lane.Point(s,lane.axis[s]+plot.side*(lane.front+v));
             void Row(int from,int to,Func<int,Vector3Int> point,bool front=false)
             {
-                Vector3Int? previous=null;
-                for (int i=from;i<=to;i++)
+                // Делим целый отрезок между углами и воротами, чтобы у
+                // косяков не оставалось обрезков шириной в одну клетку.
+                void Section(int first,int lastPoint)
                 {
-                    if (front && plot.Opening(i)) { previous=null; continue; }
-                    if (i!=from && i!=to && (i-from)%14!=0 && !(front && plot.Jamb(i))) continue;
-                    var p=point(i);
-                    plot.netPosts.Add(p);
-                    if (previous is Vector3Int a && (p-a).sqrMagnitude>=4 &&
-                        (!after || !CrossesWall(a,p)))
-                        nets.Add((a,p));
-                    previous=p;
+                    if (lastPoint<first) return;
+                    int count=Math.Max(1,Mathf.RoundToInt((lastPoint-first)/14f));
+                    var a=point(first);
+                    plot.netPosts.Add(a);
+                    for (int i=1;i<=count;i++)
+                    {
+                        var b=point(first+Mathf.RoundToInt((float)(lastPoint-first)*i/count));
+                        plot.netPosts.Add(b);
+                        if ((b-a).sqrMagnitude>=25 && (!after || !CrossesWall(a,b))) PlanNet(a,b);
+                        a=b;
+                    }
+                }
+                if (!front) Section(from,to);
+                else
+                {
+                    Section(from,plot.start+Plot.LeftPost);
+                    Section(plot.start+Plot.RightPost,to);
                 }
             }
             var left=plot.Front(plot.start+Plot.LeftPost)+Vector3Int.up;
@@ -170,9 +238,10 @@ internal sealed partial class VillagePlan
         }
         bool mesh=front ? plot.wireFront : plot.wireSide;
         var p=plot.lane.Point(s,plot.lane.axis[s]+plot.side*(plot.lane.front+v));
-        if (front && plot.Jamb(s) || plot.netPosts.Contains(p))
+        bool netPost=plot.netPosts.Contains(p);
+        if (front && plot.Jamb(s) || netPost)
         {
-            for (int y=1;y<=ChainLink.Height+1;y++) c.ids[index+(y<<8)]=wood;
+            for (int y=1;y<=ChainLink.PostHeight;y++) c.ids[index+(y<<8)]=netPost ? steel : wood;
             return true;
         }
         if (mesh) return true;

@@ -64,6 +64,15 @@ public sealed class WeaponMount
         return third ? third.position : (Left.position + Right.position) * .5f - Left.up * (.5f * Scale);
     }
 
+    public void SyncReload(float progress)
+    {
+        float open=Shotgun.OpenAt(progress);
+        Hinge(32*open);
+        if (!actor) return;
+        float insert=Mathf.SmoothStep(1,0,Mathf.Abs(progress-Shotgun.InsertAt)/.17f);
+        actor.SyncReload(progress,open,insert);
+    }
+
     public void Hinge(float angle)
     {
         if (Ready && left.partId != 0 && left.partId == right.partId)

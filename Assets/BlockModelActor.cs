@@ -11,10 +11,25 @@ public class BlockModelActor : MonoBehaviour
     [Min(.00001f)] public float cellSize = .25f;
     public string startClip;
     public bool fitPlayer;
-    internal bool cameraTarget;
+    internal bool cameraTarget, controlled;
     public event Action<string> Marker;
     public string CurrentClip => motion?.name;
     public bool Running { get; private set; }
+    bool frozen;
+
+    // Сохраняем последнюю позу шага или выстрела и плавно расслабляем суставы.
+    internal void FallPose(float progress)
+    {
+        frozen = true;
+        Running = false;
+        if (!geometry) return;
+        float relax = Mathf.SmoothStep(0,1,progress);
+        geometry.localRotation = Quaternion.identity;
+        geometry.localPosition = restOffset + Vector3.up*(BodyDrop*geometry.localScale.x*(1-relax));
+        foreach (var pair in joints)
+            if (angles.TryGetValue(pair.Key,out var a))
+                pair.Value.localRotation = Quaternion.Slerp(Quaternion.Euler(a),Quaternion.identity,relax);
+    }
 
     Transform geometry;
     Material material;
@@ -34,6 +49,8 @@ public class BlockModelActor : MonoBehaviour
     float gaitTime;
     bool layered;
     bool releaseTarget;
+    bool timedReload;
+    float playerDelta;
     BlockRig.Input input;
     readonly Dictionary<int,Vector3> secondary = new Dictionary<int,Vector3>();
     public float BodyDrop { get; private set; }
@@ -78,7 +95,8 @@ public class BlockModelActor : MonoBehaviour
         frames.Clear();
         motion = null;
         input = default;
-        releaseTarget = false;
+        releaseTarget = timedReload = false;
+        playerDelta = 0;
         layered = false;
         locomotion = null;
         BodyDrop = 0;
@@ -160,8 +178,9 @@ public class BlockModelActor : MonoBehaviour
 
     public void Play(string clip)
     {
+        frozen = false;
         layered = false;
-        releaseTarget = false;
+        releaseTarget = timedReload = false;
         motion = model && !string.IsNullOrEmpty(clip) ? model.motions.Find(m => m.name == clip) : null;
         elapsed = 0;
         Running = motion != null;
@@ -208,21 +227,93 @@ public class BlockModelActor : MonoBehaviour
 
     public void Recoil() { input.recoil = 1; }
 
+    internal void React(Vector3 impulse)
+    {
+        impulse.y=0;
+        input.flinch=Vector3.ClampMagnitude(input.flinch + transform.InverseTransformDirection(impulse)/3,1);
+    }
+
+    internal void CombatPose(Vector3 dodge,float windup,float thrust)
+    {
+        input.dodge=transform.InverseTransformDirection(dodge);
+        input.windup=windup;
+        input.thrust=thrust;
+    }
+
+    // В момент нажатия уже нужен новый угол, даже если Shift и выстрел
+    // пришли одним кадром. Фаза ног при этом не продвигается второй раз.
+    internal void PoseForShot(Vector3 direction)
+    {
+        input.pitch = Mathf.Asin(Mathf.Clamp(direction.y,-1,1))*Mathf.Rad2Deg;
+        input.aim = 1;
+        input.reload = input.insert = input.releaseWeight = input.recoil = 0;
+        Apply();
+    }
+
+    // Перелом, клип и маркеры руки следуют за таймером оружия, в том числе
+    // при смене скорости зарядки. Первые 7% цикла оставляем для отдачи.
+    internal void SyncReload(float progress, float opening, float insert)
+    {
+        if (!UsesRig) return;
+        input.reload = opening;
+        input.insert = insert;
+        if (!timedReload)
+        {
+            if (progress <= .07f || progress >= 1) return;
+            var clip = model.motions.Find(m => m.name == model.reloadClip);
+            if (clip == null || clip.loop) return;
+            PlayUpper(clip.name);
+            timedReload = true;
+        }
+        float target = Mathf.InverseLerp(.07f,1,progress) * motion.duration;
+        float delta = Mathf.Max(0,target-elapsed);
+        elapsed = motion.Advance(elapsed,delta,Emit);
+        input.releaseWeight = Mathf.MoveTowards(input.releaseWeight,releaseTarget ? 1 : 0,delta*8);
+        if (progress >= 1)
+        {
+            timedReload = Running = releaseTarget = false;
+            input.releaseWeight = 0;
+        }
+    }
+
+    internal float StepLength => Mathf.Max(.1f, model.rig.stride) * (cameraTarget ? 1.55f : 1);
+
     // Called while WorldController owns the world, before the next background simulation step.
     public void PrepareRig(float dt, Vector3 movement, bool grounded, bool aiming, float pitch,
-        System.Func<Vector3,float> groundHeight)
+        System.Func<Vector3,float> groundHeight, float kickWeight = 0, float climb = 0,
+        float impact = 0, float verticalSpeed = 0, bool swimming = false)
     {
+        playerDelta = dt;
+        if (!UsesRig && geometry)
+        {
+            // У животных цельная модель. Смещаем только геометрию, сохраняя
+            // физические границы и отталкивание от других существ.
+            float reach = input.thrust - .48f*input.windup;
+            var shift = Vector3.forward*(1.9f*reach) + input.flinch*.85f;
+            shift.y = Mathf.Abs(reach)*.65f;
+            geometry.localPosition = restOffset + shift*ModelUnit;
+            geometry.localRotation = Quaternion.Euler(7*reach,0,-8*input.flinch.x);
+        }
         if (!UsesRig || !geometry) return;
         var rig = model.rig;
+        input.kickWeight = kickWeight;
+        input.climb = climb;
         input.grounded = grounded;
         input.pitch = pitch;
         input.aim = Mathf.MoveTowards(input.aim, aiming ? 1 : 0, dt * 8);
+        input.landing = Mathf.Max(impact, Mathf.MoveTowards(input.landing,0,dt*4.5f));
+        input.air = Mathf.MoveTowards(input.air, !grounded && !swimming && climb<=0 ? 1 : 0,dt*10);
+        input.rise = Mathf.InverseLerp(-5,5,verticalSpeed);
         var local = transform.InverseTransformDirection(movement);
         local.y = 0;
         float distance = local.magnitude / geometry.localScale.x;
-        if (distance > .0001f) input.direction = local.normalized;
-        input.speed = Mathf.MoveTowards(input.speed, grounded && distance > .0001f ? 1 : 0, dt * 9);
-        if (grounded) input.phase = Mathf.Repeat(input.phase + distance / (2 * Mathf.Max(.1f, rig.stride)),1);
+        // Через ноль при развороте, чтобы стопы не менялись местами за один кадр.
+        var gait = Vector3.MoveTowards(input.direction * input.speed,
+            grounded && distance > .0001f ? local.normalized : Vector3.zero, dt * 14);
+        input.speed = gait.magnitude;
+        input.direction = gait.normalized;
+        input.stepLength = StepLength;
+        if (grounded) input.phase = Mathf.Repeat(input.phase + distance / (2 * input.stepLength),1);
         input.leftGround = SampleFoot(rig.leftLeg,true,groundHeight);
         input.rightGround = SampleFoot(rig.rightLeg,false,groundHeight);
     }
@@ -271,10 +362,10 @@ public class BlockModelActor : MonoBehaviour
 
     public void Advance(float dt)
     {
-        input.releaseWeight = Mathf.MoveTowards(input.releaseWeight,releaseTarget ? 1 : 0,dt*7);
+        if (!timedReload) input.releaseWeight = Mathf.MoveTowards(input.releaseWeight,releaseTarget ? 1 : 0,dt*7);
         if (!Running) { if (UsesRig) Apply(); return; }
         var current = motion;
-        var next = current.Advance(elapsed, dt, Emit);
+        var next = timedReload ? elapsed : current.Advance(elapsed, dt, Emit);
         if (layered && locomotion != null) gaitTime = locomotion.Advance(gaitTime,dt,Emit);
         if (motion != current) return;
         elapsed = next;
@@ -289,10 +380,13 @@ public class BlockModelActor : MonoBehaviour
 
     void LateUpdate()
     {
-        if (!Application.isPlaying || !geometry) return;
-        input.time += Time.deltaTime;
-        Advance(Time.deltaTime);
+        if (!Application.isPlaying || !geometry || frozen) return;
+        float dt = controlled ? playerDelta : Time.deltaTime;
+        playerDelta = 0;
+        input.time += dt;
+        if (dt > 0) Advance(dt);
         Posed?.Invoke();
-        if (UsesRig) input.recoil *= Mathf.Exp(-Time.deltaTime * 4 / Mathf.Max(.03f, model.rig.recovery));
+        input.flinch = Vector3.MoveTowards(input.flinch,Vector3.zero,dt*4.8f);
+        if (UsesRig) input.recoil *= Mathf.Exp(-dt * 3 / Mathf.Max(.03f, model.rig.recovery));
     }
 }

@@ -56,7 +56,7 @@ internal static class WorldMapTests
         e.ops.Create(w.Idx(4096,25,4096),fix.idWater);
         var local=source.Raster(new RectInt(4096,4096,16,16),1,CancellationToken.None);
         Check(local[0].Equals(MapColors.Rock),"Снимок привязан к слоту вместо координат");
-        var gate=village.gates[0];
+        var gate=village.impact+Vector3Int.right*(village.outerRadius-2);
         var remote=new RectInt(gate.x&~15,gate.z&~15,16,16);
         var detail=source.Raster(remote,1,CancellationToken.None);
         Check(detail[(gate.z&15)*16+(gate.x&15)].Equals(MapColors.Tint(MapColors.Wall,24)),"Удалённая стена");

@@ -4,12 +4,16 @@ using UnityEngine;
 public class MaterialRegistry
 {
     internal SurfaceCatalog surfaces;
+    internal byte glass;
     public int n;
     public float StepsPerSecond { get; private set; }
     public MatKind[] kind;
     public PlantAnchor[] anchors;
     public bool[] blockingPlant;
     public bool Walkable(int id) => kind[id] == MatKind.Solid || kind[id] == MatKind.Powder || blockingPlant[id];
+    internal bool IsShrub(byte id, byte state) => state == TreeGenerator.ShrubState &&
+        stateKind[id] == StateKind.None && (woody[id] || anchors[id] == PlantAnchor.Wood);
+    internal bool BlocksActor(byte id, byte state) => Walkable(id) && !IsShrub(id,state);
     public bool[] woody;
     public float[] dens, visc, buoy, lifeCh, size, vari;
     public float[] minMassOf, dampOf, brushVolume;
@@ -113,6 +117,7 @@ public class MaterialRegistry
         }
 
         // [прочность] значения из MatDef перекрывают таблицу по умолчанию
+        glass=ids.TryGetValue("Glass",out int pane) && mt[pane].kind==MatKind.Solid ? (byte)pane : (byte)0;
         MaterialStrength.ClearCustom();
 
         for (int i = 0; i < n; i++)

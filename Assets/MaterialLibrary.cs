@@ -104,6 +104,7 @@ public class MatDef
     [Range(0, 3)] public float erodibility;
     // 0 — прочность по умолчанию для материала.
     public float strength = 0f;
+    [Min(0)] public float damageThreshold;
     // Неразрушаем: взрывы и выстрелы не повреждают клетку
     public bool indestructible = false;
     public StateKind stateKind;
@@ -172,6 +173,16 @@ public class MaterialLibrary : ScriptableObject
             var glass=materials[27].Copy();
             glass.id=data.materials.Count;
             data.materials.Add(glass);
+        }
+        foreach(var name in new[]{"Acid","Hull","Steel"})
+        {
+            var extra=materials.Find(m=>m.name==name);
+            if(extra==null || data.materials.Count<28 || data.materials.Exists(m=>m?.name==name)) continue;
+            var copy=extra.Copy();
+            copy.id=data.materials.Count;
+            data.materials.Add(copy);
+            if(name=="Acid" && !data.rules.Exists(r=>r?.materialX==name))
+                data.rules.AddRange(rules.FindAll(r=>r.materialX==name));
         }
         if (data.materials.Count>24 && data.materials[24]?.name==ChainLink.Name && data.materials[24].kind==MatKind.Solid)
             ChainLink.Configure(data.materials[24]);
@@ -321,7 +332,7 @@ public class MaterialLibrary : ScriptableObject
 
         Card("Sand", "Water", 25, Change("WetSand", ResultTarget.X, MassMode.Move));
         Card("Dirt", "Water", 4, Change("Mud", ResultTarget.X, MassMode.Move));
-        Card("Wood", "Fire", 8, Ignite());
+        Card("Wood", "Fire", 2.5f, Ignite());
         Card("Oil", "Fire", 30, Change("Fire", ResultTarget.X, MassMode.Destroy));
         Card("Fire", "Water", 60, Change("Air", ResultTarget.X, MassMode.Destroy), Change("Steam", ResultTarget.Y));
         Card("WetSand", "Fire", 20, Change("Steam", ResultTarget.Y, MassMode.Move), Change("Sand"));
@@ -329,14 +340,14 @@ public class MaterialLibrary : ScriptableObject
         Card("Ice", "Fire", 30, Change("Water"), Change("Air", ResultTarget.Y, MassMode.Destroy));
         Card("Water", "Ice", 15, Change("FrozenWater"));
         Card("Steam", "Ice", 30, Change("Water"));
-        Card("Wood", "BurningWood", 3, Ignite());
+        Card("Wood", "BurningWood", 0.45f, Ignite());
         Card("BurningWood", "Water", 100, Change("Wood"), Change("Steam", ResultTarget.Y));
         Card("BurningWood", null, 100,
             new RuleResult { action = ResultAction.AddState, stateMin = -1 },
-            new RuleResult { action = ResultAction.Call, function = "Spawn", material = "Fire", chance = 0.08f },
+            new RuleResult { action = ResultAction.Call, function = "Spawn", material = "Fire", chance = 0.018f },
             new RuleResult { action = ResultAction.Call, function = "TransformAtZero", material = "Ash" });
-        Card("Grass", "Fire", 65, Change("Fire"));
-        Card("Leaves", "Fire", 50, Change("Fire"));
+        Card("Grass", "Fire", 12, Change("Fire"));
+        Card("Leaves", "Fire", 10, Change("Fire"));
         M("Хлопок", MatKind.Cloth, new Color(.78f, .32f, .21f), .5f);
         materials[20].strength = 8f;
         materials[20].size = .25f;
@@ -380,6 +391,17 @@ public class MaterialLibrary : ScriptableObject
         glass.fragmentSize=.48f;
         glass.fragmentSpin=720;
         glass.fragmentExtras=4;
+        M("Acid",MatKind.Liquid,new Color(.55f,.94f,.16f),3.2f,flow:5);
+        M("Hull",MatKind.Solid,new Color(.19f,.32f,.39f),14,vari:.09f);
+        materials[29].strength=250;
+        materials[29].damageThreshold=100;
+        M("Steel",MatKind.Solid,new Color(.36f,.42f,.44f),7.8f,vari:.12f);
+        materials[30].metallic=.78f;
+        materials[30].roughness=.46f;
+        materials[30].strength=36;
+        materials[30].flammability=0;
+        foreach(var target in new[]{"Wood","Stone","Clay"})
+            Card("Acid",target,14,Change("Water"),Change("Air",ResultTarget.Y,MassMode.Destroy));
         Card("Хлопок", "Fire", 100, Change("Fire"));
         Card("Хлопок", "Water", 100, Change("Хлопок", ResultTarget.X, MassMode.Move));
         Card("Leaves", "Water", 100, Change("Air", ResultTarget.X, MassMode.Destroy), Change("LeafWater", ResultTarget.Y));

@@ -517,13 +517,44 @@ MonoBehaviour:
   voxelSize: 0.25
   seed: 0
   randomSeed: 1
-  settlement: 2
+  settlement: 3
+  villageEnemies: 0
+  showEnemyPaths: 0
+  evolution:
+    minutes:
+    - 1
+    - 2
+    - 4
+    - 8
+    warningSeconds: 12
+    substances:
+    - Water
+    - Sand
+    - Oil
+    - Fire
+    - Acid
+    rate: 3
+    refill: 2
+    pool: 000000000100000002000000030000000400000005000000060000000700000008000000090000000a0000000b0000000c0000000d0000000e000000i
+    division: 0.05
+    perLevel: 0.05
+    adaptation: 0.3
+  sounds:
+    master: 0.8
+    weapons: 0.85
+    steps: 0.78
+    impacts: 0.75
+    animals: 0.78
+    speech: 0.9
+    ambience: 0.55
+    effects: 0.7
+    occlusion: 1
   occupiedPercent: 55
   houseTurns: 0
   houseModels: []
   powerLines:
     enabled: 1
-    height: 24
+    height: 48
     followPlots: 1
     step: 128
     count: 2
@@ -572,6 +603,7 @@ MonoBehaviour:
   maxFullRadius: 6
   cameraHeightMode: 0
   cameraPitch: 90
+  mouseSensitivity: 0.18
   cameraSmoothTime: 0.4
   cameraBaseLevel: 60
   maxCameraDist: 120
@@ -641,17 +673,17 @@ MonoBehaviour:
   visualFilters: 1
   smoothEdges: 1
   bloomIntensity: 0.32
-  contrast: 6
-  saturation: 5
+  contrast: 3
+  saturation: -8
   edgeShade: 0.13
   graphics:
     cellLight: 1
     maxLightCells: 37748736
     lightSteps: 7
     updatesPerSecond: 10
-    caveBrightness: 0.13
+    caveBrightness: 0.46
     bounce: 0.85
-    rounded: 1
+    rounded: 0
     radius: 0.075
     roundDistance: 24
     frustumCulling: 1
@@ -664,19 +696,21 @@ MonoBehaviour:
     dustDensity: 0.48
     dustColor: {r: 0.56, g: 0.48, b: 0.39, a: 1}
     cycle: 1
-    hour: 24
+    hour: 19.75
     daySeconds: 600
     freezeTime: 1
     daylight: 1
-    moonlight: 1
+    moonlight: 0.74
     azimuth: 145
-    moonColor: {r: 0.990566, g: 0.9608697, b: 0.3224012, a: 1}
+    moonColor: {r: 0.75, g: 0.84, b: 1, a: 1}
     renderScale: 1
     softShadows: 1
     simpleRoundedShadows: 1
     chunkShadows: 1
     shadowDistance: 36
     surfaceDetail: 1
+    depthOutline: 0.78
+    grassRecovery: 1.2
     refraction: 1
     volumeSamples: 6
     counters: 1
@@ -964,6 +998,7 @@ MonoBehaviour:
   maxSupportSuspects: 20000
   supportFromEvents: 1
   supportEventsPerFrame: 3000
+  supportBodiesPerFrame: 3
   buoyancyScale: 1
   waterDrag: 4
   waterAngDrag: 4

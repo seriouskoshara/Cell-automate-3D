@@ -87,6 +87,127 @@ public static class PlayerTests
             sb.AppendLine("P6 Ступенька 2 вокселя с прыжком: клетка X " + (p.pos.x / vs).ToString("F1") + " (> 45), высота " + p.pos.y.ToString("F3") + " (>= " + (6f * vs).ToString("F3") + ") => " + (ok ? "PASS" : "FAIL"));
             p.Dispose();
         }
+        ClimbTests(sb,fix,vs);
+        Controls(sb,fix,vs);
+        {
+            var e=FlatWorld(fix,0,0);
+            var trees=new TreeGenerator(fix.seed,8,18,17,e.w,e.ops);
+            trees.Shrub(new Vector3Int(32,3,32),9);
+            trees.Grow(new Vector3Int(46,3,32),TreeGenerator.Kind.Orchard,24,3,6,5);
+            e.sim.Step();
+            var p=new PlayerController(e.w,fix.reg) { pos=new Vector3(32.5f,4,32.5f)*vs };
+            float start=p.pos.x;
+            Walk(p,vs,1,1,false);
+            bool slow=Mathf.Abs(p.pos.x-start-p.walkSpeed*.55f/60)<.001f;
+            Walk(p,vs,39,1,false);
+            bool crossed = p.pos.y==4*vs && p.pos.x>39*vs;
+            Walk(p,vs,60,1,false);
+            sb.AppendLine("Куст пропускает с замедлением, ствол дерева останавливает => "+
+                (slow && crossed && p.pos.x>42*vs && p.pos.x<46*vs ? "PASS":"FAIL"));
+            p.Dispose();
+        }
+    }
+
+    static void Controls(StringBuilder log, TestFixture fix, float vs)
+    {
+        var e=FlatWorld(fix,64,8);
+        var p=new PlayerController(e.w,fix.reg,cameraTarget:true);
+        void Check(bool value,string label)
+        {
+            if (!value) throw new System.Exception("Управление: "+label);
+        }
+        void Start(float x,float y)
+        {
+            p.Respawn(vs);
+            p.pos = new Vector3(x,y,32)*vs;
+            p.Step(0,0,vs,0,0,false);
+        }
+        try
+        {
+            foreach (int fps in new[] {30,60,120})
+            {
+                float dt=1f/fps;
+                Start(20,4);
+                var start=p.pos;
+                for(int i=0;i<fps;i++) p.Step(dt,0,vs,1,1,false);
+                var stop=p.pos;
+                Check(Mathf.Abs((stop-start).magnitude-4.7875f)<.002f,"разгон по диагонали "+fps);
+                for(int i=0;i<fps/3;i++) p.Step(dt,0,vs,0,0,false);
+                Check(Mathf.Abs((p.pos-stop).magnitude-.15f)<.002f,"торможение "+fps);
+
+                Start(20,4);
+                start=p.pos;
+                p.Step(dt,0,vs,1,1,false,dodge:true);
+                Check(p.Dodging && p.DodgeReady<.01f,"старт уклонения");
+                for(int i=1;i<fps/2;i++) p.Step(dt,90,vs,0,0,false,dodge:true);
+                var diagonal=new Vector3(1,0,1).normalized;
+                Check(!p.Dodging && Vector3.Distance(p.pos-start,diagonal*2.15f)<.002f,
+                    "направление, дальность и задержка уклонения "+fps);
+                for(int i=0;i<fps;i++) p.Step(dt,90,vs,0,0,false);
+                start=p.pos;
+                p.Step(dt,90,vs,0,0,false,dodge:true);
+                Check(p.Dodging && p.pos.x<start.x,"отскок без WASD");
+                Start(60,4);
+                for(int i=0;i<fps/3;i++) p.Step(dt,0,vs,1,0,false,dodge:i==0);
+                Check(p.pos.x+p.radius<=64*vs+.0001f && p.Fits(p.pos,vs),"уклонение у стены");
+                Start(32,10);
+                p.Step(dt,0,vs,1,0,false,dodge:true);
+                Check(!p.Dodging && p.DodgeReady==1,"уклонение в воздухе");
+
+                Start(63,12);
+                for(int i=0;i<fps && p.pos.y>=12*vs;i++) p.Step(dt,0,vs,-1,0,false);
+                Check(p.pos.y<12*vs,"сход с уступа "+fps);
+                float edge=p.pos.y;
+                p.Step(dt,0,vs,-1,0,true);
+                Check(p.pos.y>edge,"прыжок после схода "+fps);
+                for(int i=0;i<fps*2;i++) p.Step(dt,0,vs,0,0,true);
+                Check(p.pos.y==4*vs,"нет автопрыжка "+fps);
+
+                Start(32,8);
+                for(int i=0;i<fps && p.pos.y>5*vs;i++) p.Step(dt,0,vs,0,0,false);
+                p.Step(dt,0,vs,0,0,false,pressed:true);
+                for(int i=0;i<fps/5;i++) p.Step(dt,0,vs,0,0,false);
+                Check(p.pos.y>6*vs,"короткий клик перед приземлением "+fps);
+            }
+            log.AppendLine("PASS Разгон, остановка, диагональ, край и буфер прыжка при 30/60/120 кадрах/с");
+            log.AppendLine("PASS Уклонение, поворот камеры, отскок назад, стена и задержка при 30/60/120 кадрах/с");
+        }
+        finally { p.Dispose(); }
+    }
+
+    static void ClimbTests(StringBuilder log,TestFixture fix,float vs)
+    {
+        bool Run(int height, bool fence=false, bool roof=false, float jump=6.7f, int fps=60)
+        {
+            var e=fix.Make(32,48,32);
+            for (int x=0;x<32;x++)
+            for (int z=0;z<32;z++)
+            {
+                e.ops.Create(e.w.Idx(x,3,z),fix.idStone);
+                if (x==14 || x>14 && !fence)
+                    for (int y=4;y<4+height;y++) e.ops.Create(e.w.Idx(x,y,z),fix.idStone);
+                if (roof && x>=14) e.ops.Create(e.w.Idx(x,4+height+11,z),fix.idStone);
+            }
+            var p=new PlayerController(e.w,fix.reg,cameraTarget:true)
+                { pos=new Vector3(10.5f,4,16)*vs, height=12*vs, radius=2.5f*vs, jumpSpeed=jump };
+            p.Step(0,90,vs,0,0,false);
+            bool caught=false, clear=true;
+            for (int i=0;i<2*fps;i++)
+            {
+                p.Step(1f/fps,90,vs,0,caught ? 0 : 1,true);
+                caught |= p.Climbing;
+                clear &= p.Fits(p.pos,vs);
+            }
+            bool ok = caught && clear && !p.Climbing && (fence
+                ? p.pos.x-p.radius>=15*vs && p.pos.y==4*vs
+                : p.pos.x>=14*vs && p.pos.y==(4+height)*vs);
+            p.Dispose();
+            if (!clear || caught && !ok) throw new System.Exception("Небезопасный путь через препятствие");
+            return ok;
+        }
+        log.AppendLine("Захват края на 15 клетках, предел прыжка, низкий потолок, узкий забор => "+
+            (Run(15,fps:30) && Run(15,fps:120) && !Run(16) && !Run(15,jump:3) &&
+            !Run(12,roof:true) && Run(12,fence:true) ? "PASS":"FAIL"));
     }
 
     // Пол: камень на y<4. Платформа высотой ph начинается с клетки px по X (ph = 0 - без платформы)

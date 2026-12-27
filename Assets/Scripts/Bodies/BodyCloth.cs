@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 
 public partial class BodyManager
@@ -20,6 +21,8 @@ public partial class BodyManager
         public Vector3Int[] anchors;
         public GameObject go;
         public Mesh mesh;
+        public bool sharedMesh;
+        public Bounds bounds;
         public Vector3 origin;
         public readonly ClothSurface surface = new ClothSurface();
         public Material[] materials = System.Array.Empty<Material>();
@@ -29,6 +32,10 @@ public partial class BodyManager
         public Color32[] pixels;
         public int iterations;
         public System.Func<int, Vector3, Vector3, Vector3> project;
+        public System.Func<Vector3, float, float> freeRadius;
+        public Bounds region;
+        public readonly List<int> nearby = new();
+        public readonly List<(int body, Vector3 force, Vector3 point)> impulses = new();
         public LiquidMix[] water;
         public float? waterVolume = 0;
         public float[] heat;
@@ -37,6 +44,8 @@ public partial class BodyManager
         public int tick,contactCheck;
         public float windScale;
         public bool sleeping, fence, inWindow;
+        public bool net;
+        public int railY;
         public Color? curtain;
         public bool Fixture => fence || curtain.HasValue;
         public System.Action unloadIntact;
@@ -87,15 +96,17 @@ public partial class BodyManager
     }
 
     void AddClothSheet(ClothSimulation sim, Vector3Int[] anchors, Vector3 corner,
-        int iterations, float windScale, Material material, System.Action unloadIntact=null, Color? curtain=null)
+        int iterations, float windScale, Material material, System.Action unloadIntact=null, Color? curtain=null, NetPattern net=null)
     {
         var sheet = new ClothSheet
         {
             simulation = sim, anchors = anchors, origin = corner,
             iterations = Mathf.Clamp(iterations, 1, 16), windScale = Mathf.Max(0f, windScale),
-            template = material, mesh = new Mesh { name = "Cloth" },
+            template = material,
             go = new GameObject(sim.IsCable ? "Провод" : curtain.HasValue ? "Штора" : unloadIntact!=null ? "Рабица" : "Cloth"),
             sleeping=sim.IsCable || unloadIntact!=null, fence=unloadIntact!=null && !curtain.HasValue,
+            net=net!=null || (!sim.IsCable && sim.Material(0).id==ChainLink.Id),
+            railY=Mathf.RoundToInt(corner.y/wc.voxelSize),
             curtain=curtain, unloadIntact=unloadIntact
         };
         if (!sim.IsCable)
@@ -105,20 +116,42 @@ public partial class BodyManager
             sheet.pinnedEdge=edge.ToArray();
         }
         sheet.project = (index, position, previous) => CollideCloth(position, previous,
-            sim.Size(index)*.5f / wc.voxelSize, sim.Mass(index)*massScale / sheet.iterations, true);
+            sim.Size(index)*.5f / wc.voxelSize, sim.Mass(index)*massScale / sheet.iterations, sheet);
+        sheet.freeRadius = (center, reach) => FreeRadius(sheet, center, reach);
         sheet.water = new LiquidMix[sim.Count];
         sheet.heat = new float[sim.Count];
         sheet.contentState = new byte[sim.Count];
         sheet.fabricState = new byte[sim.Count];
-        sheet.condition = new Texture2D(ClothSurface.StateWidth, (sim.Count+ClothSurface.StateWidth-1)/ClothSurface.StateWidth, TextureFormat.RGBA32, false, true)
+        sheet.go.transform.position = corner;
+        var filter = sheet.go.AddComponent<MeshFilter>();
+        sheet.renderer = sheet.go.AddComponent<MeshRenderer>();
+        if (net != null)
+        {
+            sheet.sharedMesh = true;
+            sheet.mesh = net.mesh;
+            sheet.bounds = net.mesh.bounds;
+            filter.sharedMesh = net.mesh;
+            sheet.renderer.sharedMaterial = net.material;
+        }
+        else
+        {
+            CreateClothMesh(sheet);
+            if (!sim.IsCable || CableInWindow(sheet,true)) UpdateClothSurface(sheet);
+        }
+        clothSheets.Add(sheet);
+        netsDirty |= sheet.net;
+    }
+
+    static void CreateClothMesh(ClothSheet sheet)
+    {
+        int count = sheet.simulation.Count;
+        sheet.sharedMesh = false;
+        sheet.mesh = new Mesh { name = "Cloth" };
+        sheet.mesh.MarkDynamic();
+        sheet.go.GetComponent<MeshFilter>().sharedMesh = sheet.mesh;
+        sheet.condition = new Texture2D(ClothSurface.StateWidth, (count+ClothSurface.StateWidth-1)/ClothSurface.StateWidth, TextureFormat.RGBA32, false, true)
             { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Point };
         sheet.pixels = new Color32[sheet.condition.width * sheet.condition.height];
-        sheet.go.transform.position = corner;
-        sheet.mesh.MarkDynamic();
-        sheet.go.AddComponent<MeshFilter>().sharedMesh = sheet.mesh;
-        sheet.renderer = sheet.go.AddComponent<MeshRenderer>();
-        if (!sim.IsCable || CableInWindow(sheet,true)) UpdateClothSurface(sheet);
-        clothSheets.Add(sheet);
     }
 
     static void ApplyClothMaterial(Material m, MatDef fabric)
@@ -127,10 +160,15 @@ public partial class BodyManager
         m.SetVector("_Fabric",new Vector4(1, fabric.colorVariation,0,0));
     }
 
-    void UpdateClothSurface(ClothSheet sheet)
+    void UpdateClothSurface(ClothSheet sheet, bool prepared = false)
     {
         var sim = sheet.simulation;
-        sheet.surface.Build(sheet.mesh,sim,sheet.origin);
+        // После первого движения секция получает собственную геометрию и текстуру.
+        if (sheet.sharedMesh) CreateClothMesh(sheet);
+        if (!prepared) sheet.surface.Prepare(sheet.mesh,sim,sheet.origin);
+        sheet.surface.Upload(sheet.mesh);
+        sheet.bounds = sheet.mesh.bounds;
+        netsDirty |= sheet.net;
         int oldCount = sheet.materials.Length;
         if (oldCount < sheet.surface.Materials.Count)
         {
@@ -235,26 +273,81 @@ public partial class BodyManager
         return ClothSolid(body, prev.x, prev.y, prev.z) ? p : old;
     }
 
-    readonly List<Body> nearbyClothBodies = new();
-    Bounds clothRegion;
+    // Один снимок PhysX на весь шаг. Во время расчёта читаем только
+    // координаты, размеры и воксели. Импульсы возвращаем на главном потоке.
+    struct ClothBody
+    {
+        public Body body;
+        public Vector3 position;
+        public Quaternion rotation, inverse;
+        public Bounds bounds;
+        public bool sleeping, kinematic;
+    }
+    ClothBody[] clothBodies = System.Array.Empty<ClothBody>();
+    int clothBodyCount;
+    float clothFixedTime;
+
+    void CaptureClothBodies()
+    {
+        clothFixedTime = Time.fixedDeltaTime;
+        if (clothBodies.Length < bodies.Count) System.Array.Resize(ref clothBodies, bodies.Count * 2);
+        int count = 0;
+        foreach (var b in bodies)
+        {
+            if (!b.go) continue;
+            ref var item = ref clothBodies[count++];
+            item.body = b;
+            item.position = b.rb.position;
+            item.rotation = b.rb.rotation;
+            item.inverse = Quaternion.Inverse(item.rotation);
+            item.bounds = new Bounds(item.position, BodyExtents(b, item.rotation) * 2f);
+            item.sleeping = b.rb.IsSleeping();
+            item.kinematic = b.rb.isKinematic;
+        }
+        if (count < clothBodyCount) System.Array.Clear(clothBodies, count, clothBodyCount-count);
+        clothBodyCount = count;
+    }
+
+    // Мир неподвижен между JoinSimulation и концом шага. Проверяем сразу
+    // объём, в котором оба конца сегмента могут двигаться без столкновений.
+    float FreeRadius(ClothSheet sheet, Vector3 center, float reach)
+    {
+        float vs = wc.voxelSize;
+        float reserve = vs * .2f;
+        float radius = reach + reserve + vs*.005f;
+        var player = wc.Player;
+        if (player != null && player.Bounds.SqrDistance(center) <= radius*radius) return 0;
+        var extent = Vector3.one * radius;
+        if (clothBodyCount != 0 && (!sheet.region.Contains(center-extent) || !sheet.region.Contains(center+extent)))
+            return 0;
+        foreach (int k in sheet.nearby)
+            if (clothBodies[k].bounds.SqrDistance(center) <= radius*radius) return 0;
+        var lo = Vector3Int.FloorToInt((center-extent)/vs);
+        var hi = Vector3Int.FloorToInt((center+extent)/vs);
+        for (int y=lo.y; y<=hi.y; y++)
+        for (int z=lo.z; z<=hi.z; z++)
+        for (int x=lo.x; x<=hi.x; x++)
+            if (ClothSolid(null,x,y,z)) return 0;
+        return reserve;
+    }
 
     // Один отбор на полотно вместо опроса всех Rigidbody для каждого куба на каждом подшаге.
     void GatherClothBodies(ClothSheet sheet)
     {
-        nearbyClothBodies.Clear();
-        if (bodies.Count == 0) return;
-        clothRegion = sheet.mesh.bounds;
-        clothRegion.center += sheet.origin;
-        clothRegion.Expand(2 * wc.voxelSize);
-        foreach (var b in bodies)
+        sheet.nearby.Clear();
+        sheet.region = sheet.bounds;
+        sheet.region.center += sheet.origin;
+        sheet.region.Expand(2 * wc.voxelSize);
+        float reach = sheet.simulation.MaxSize * .5f + wc.voxelSize;
+        for (int k = 0; k < clothBodyCount; k++)
         {
-            if (!b.go) continue;
-            float reach = b.radius + sheet.simulation.MaxSize * .5f + wc.voxelSize;
-            if (clothRegion.SqrDistance(b.rb.position) <= reach * reach) nearbyClothBodies.Add(b);
+            var box = clothBodies[k].bounds;
+            box.Expand(2 * reach);
+            if (sheet.region.Intersects(box)) sheet.nearby.Add(k);
         }
     }
 
-    Vector3 CollideCloth(Vector3 p, Vector3 old, float contactRadius, float contactMass, bool useRegion = false)
+    Vector3 CollideCloth(Vector3 p, Vector3 old, float contactRadius, float contactMass, ClothSheet sheet = null)
     {
         float vs = wc.voxelSize;
         var player = wc.Player;
@@ -268,44 +361,64 @@ public partial class BodyManager
                 p = center + (delta.sqrMagnitude > 1e-10f ? delta.normalized : Vector3.forward) * radius;
         }
         // Быстрый узел может вылететь за запас у границы предыдущего кадра.
-        var candidates = useRegion && (bodies.Count == 0 ||
-            (clothRegion.Contains(p) && (p-old).sqrMagnitude <= vs*vs)) ? nearbyClothBodies : bodies;
-        foreach (var b in candidates)
+        bool localOnly = sheet != null && sheet.region.Contains(p) && (p-old).sqrMagnitude <= vs*vs;
+        int count = localOnly ? sheet.nearby.Count : clothBodyCount;
+        for (int k = 0; k < count; k++)
         {
-            if (!b.go) continue;
-            float reach = b.radius + contactRadius * vs + (p-old).magnitude;
-            if ((p - b.rb.position).sqrMagnitude > reach * reach) continue;
-            var rot = b.rb.rotation;
-            var inv = Quaternion.Inverse(rot);
+            int index = localOnly ? sheet.nearby[k] : k;
+            ref var item = ref clothBodies[index];
+            float reach = contactRadius * vs + (p-old).magnitude;
+            if (item.bounds.SqrDistance(p) > reach * reach) continue;
+            var b = item.body;
             Vector3 offset = new Vector3(b.nx, b.ny, b.nz) * .5f;
-            Vector3 local = inv * (p - b.rb.position) / b.vs + offset;
-            Vector3 prev = inv * (old - b.rb.position) / b.vs + offset;
+            Vector3 local = item.inverse * (p - item.position) / b.vs + offset;
+            Vector3 prev = item.inverse * (old - item.position) / b.vs + offset;
             Vector3 projected = ProjectClothGrid(local, prev, b, contactRadius);
-            Vector3 shift = rot * ((projected - local) * b.vs);
+            Vector3 shift = item.rotation * ((projected - local) * b.vs);
             if (shift.sqrMagnitude < 1e-12f) continue;
-            if (!b.rb.isKinematic && contactMass > 0)
-                b.rb.AddForceAtPosition(-Vector3.ClampMagnitude(shift / Time.fixedDeltaTime, 3f) * contactMass, p, ForceMode.Impulse);
+            if (!item.kinematic && contactMass > 0)
+                sheet.impulses.Add((index, -Vector3.ClampMagnitude(shift / clothFixedTime, 3f) * contactMass, p));
             p += shift;
         }
         return ProjectClothGrid(p / vs, old / vs, null, contactRadius) * vs;
     }
 
     // Индекс общих контактов на один шаг, включая кубы одной модели.
-    readonly Dictionary<Vector3Int, int> clothBuckets = new Dictionary<Vector3Int, int>();
-    readonly List<(ClothSimulation sim, int node, float radius, int next)> clothNodes =
-        new List<(ClothSimulation, int, float, int)>();
+    struct ClothNode
+    {
+        public Vector3Int cell;
+        public int sheet, node, next;
+        public float radius;
+    }
+    int[] clothBuckets = System.Array.Empty<int>();
+    ClothNode[] clothNodes = System.Array.Empty<ClothNode>();
 
     void SeparateSheets()
     {
-        clothBuckets.Clear();
-        clothNodes.Clear();
+        int count = 0;
         float bin = 0;
         foreach (var sheet in clothSheets)
             if (!sheet.sleeping && sheet.simulation.Holes < sheet.simulation.Count)
+            {
                 bin = Mathf.Max(bin, sheet.simulation.MaxSize);
+                count += sheet.simulation.Count - sheet.simulation.Holes;
+            }
         if (bin <= 0) return;
-        foreach (var sheet in clothSheets)
+        // На узел приходится 27 поисков. Храним цепочки в плоском буфере,
+        // нулевой индекс означает конец. Совпадения хеша сверяем по координатам.
+        int capacity = Mathf.NextPowerOfTwo(count);
+        if (clothNodes.Length <= capacity)
         {
+            clothNodes = new ClothNode[capacity + 1];
+            clothBuckets = new int[capacity * 4];
+        }
+        int mask = capacity * 4 - 1;
+        System.Array.Clear(clothBuckets, 0, mask + 1);
+        int Bucket(int x, int y, int z) => unchecked(x*73856093 ^ y*19349663 ^ z*83492791) & mask;
+        int used = 0;
+        for (int n = 0; n < clothSheets.Count; n++)
+        {
+            var sheet = clothSheets[n];
             if (!sheet.go || sheet.sleeping) continue;
             var sim = sheet.simulation;
             for (int i = 0; i < sim.Count; i++)
@@ -313,29 +426,43 @@ public partial class BodyManager
                 if (sim.Torn(i) || sim.Frozen(i)) continue;
                 float radius = sim.Size(i)*.5f;
                 var cell = Vector3Int.FloorToInt(sim.Position(i) / bin);
-                for (int z = -1; z <= 1; z++)
-                for (int y = -1; y <= 1; y++)
-                for (int x = -1; x <= 1; x++)
+                for (int z = cell.z-1; z <= cell.z+1; z++)
+                for (int y = cell.y-1; y <= cell.y+1; y++)
+                for (int x = cell.x-1; x <= cell.x+1; x++)
                 {
-                    if (!clothBuckets.TryGetValue(cell + new Vector3Int(x,y,z), out int k)) continue;
-                    while (k >= 0)
+                    for (int k = clothBuckets[Bucket(x,y,z)]; k != 0; k = clothNodes[k].next)
                     {
-                        var other = clothNodes[k];
-                        sim.Separate(i, other.sim, other.node, radius + other.radius);
-                        k = other.next;
+                        ref var other = ref clothNodes[k];
+                        if (other.cell.x != x || other.cell.y != y || other.cell.z != z) continue;
+                        sim.Separate(i, clothSheets[other.sheet].simulation, other.node, radius + other.radius);
                     }
                 }
-                int next = clothBuckets.TryGetValue(cell, out int head) ? head : -1;
-                clothBuckets[cell] = clothNodes.Count;
-                clothNodes.Add((sim, i, radius, next));
+                int bucket = Bucket(cell.x, cell.y, cell.z);
+                clothNodes[++used] = new ClothNode { cell=cell, sheet=n, node=i, radius=radius, next=clothBuckets[bucket] };
+                clothBuckets[bucket] = used;
             }
         }
-        clothNodes.Clear();
+    }
+
+    readonly List<ClothSheet> movingSheets = new();
+    readonly ParallelOptions clothOptions = new();
+    System.Action<int> solveSheet;
+    Vector3 clothGravity;
+    float clothDt;
+
+    void SolveSheet(int index)
+    {
+        var sheet = movingSheets[index];
+        var sim = sheet.simulation;
+        sim.Step(clothDt, clothGravity, sheet.iterations, wind: clothWind * sheet.windScale,
+            voxelCollision: sheet.project, freeRadius: sheet.freeRadius);
+        if (!sim.IsCable) sheet.surface.Prepare(sheet.mesh, sim, sheet.origin);
     }
 
     void StepCloth(float dt)
     {
         if (clothSheets.Count == 0) return;
+        CaptureClothBodies();
         for (int n = clothSheets.Count - 1; n >= 0; n--)
         {
             var sheet = clothSheets[n];
@@ -364,17 +491,38 @@ public partial class BodyManager
             if (sheet.sleeping && ClothContact(sheet)) WakeCloth(sheet);
         }
         if (dt > 0) SeparateSheets();
+        // Жидкость и реакции записывают в общую сетку в прежнем порядке.
+        // После этого каждое полотно меняет только собственные массивы.
+        movingSheets.Clear();
+        for (int n = clothSheets.Count - 1; n >= 0; n--)
+        {
+            var sheet = clothSheets[n];
+            if (sheet.sleeping) continue;
+            InteractCloth(sheet, dt);
+            if (sheet.simulation.Holes == sheet.simulation.Count) continue;
+            GatherClothBodies(sheet);
+            if (sheet.sharedMesh) CreateClothMesh(sheet);
+            movingSheets.Add(sheet);
+        }
+        clothDt = dt;
+        clothGravity = Physics.gravity;
+        int threads = SimulationManager.ParallelEnabled ? SimulationManager.ThreadCount() : 1;
+        if (threads > 1 && movingSheets.Count > 1)
+        {
+            clothOptions.MaxDegreeOfParallelism = System.Math.Min(threads, movingSheets.Count);
+            Parallel.For(0, movingSheets.Count, clothOptions, solveSheet ??= SolveSheet);
+        }
+        else for (int i = 0; i < movingSheets.Count; i++) SolveSheet(i);
+        movingSheets.Clear();
+
         for (int n = clothSheets.Count - 1; n >= 0; n--)
         {
             var sheet = clothSheets[n];
             if (sheet.sleeping) continue;
             var sim = sheet.simulation;
-            InteractCloth(sheet, dt);
-            if (sim.Holes < sim.Count)
-            {
-                GatherClothBodies(sheet);
-                sim.Step(dt, Physics.gravity, sheet.iterations, wind: clothWind * sheet.windScale, voxelCollision: sheet.project);
-            }
+            foreach (var impulse in sheet.impulses)
+                clothBodies[impulse.body].body.rb.AddForceAtPosition(impulse.force, impulse.point, ForceMode.Impulse);
+            sheet.impulses.Clear();
             bool below = true;
             for (int i = 0; i < sim.Count; i++)
                 if (sheet.water[i].Total > 0 || (!sim.Torn(i) && sim.Position(i).y >= killBelowY)) { below = false; break; }
@@ -388,9 +536,8 @@ public partial class BodyManager
                 sheet.quietTime=sim.Moving(.1f*dt) ? 0 : sheet.quietTime+dt;
                 sheet.sleeping=sheet.quietTime>=.5f;
             }
-            UpdateClothSurface(sheet);
+            UpdateClothSurface(sheet, prepared: !sim.IsCable);
         }
-        nearbyClothBodies.Clear();
     }
 
     public static float ClothWater(VoxelWorld world)
@@ -605,7 +752,7 @@ public partial class BodyManager
         foreach (var sheet in manager.clothSheets)
         {
             if (!sheet.renderer || !sheet.renderer.enabled || !sheet.go.activeInHierarchy) continue;
-            var bounds=sheet.mesh.bounds;
+            var bounds=sheet.bounds;
             bounds.center+=sheet.origin;
             if (!bounds.IntersectRay(ray,out float entry) || entry>nearest) continue;
             var sim=sheet.simulation;
@@ -630,16 +777,17 @@ public partial class BodyManager
     {
         float vs = wc.voxelSize;
         start *= vs; step *= vs;
+        var ray = new Ray(start,step);
+        float length = step.magnitude;
         foreach (var sheet in clothSheets)
         {
-
-            var bounds = sheet.mesh.bounds;
-            if (bounds.SqrDistance(start - sheet.origin) > step.sqrMagnitude) continue;
+            var bounds = sheet.bounds;
+            bounds.center += sheet.origin;
+            if (!bounds.Contains(start) && (!bounds.IntersectRay(ray,out float entry) || entry > length)) continue;
             var sim = sheet.simulation;
-            var ray = new Ray(start,step);
             for (int i = 0; i < sim.SegmentCount; i++)
             {
-                if (sim.Visible(i) && HitSegment(sim,i,ray,out float distance) && distance <= step.magnitude)
+                if (sim.Visible(i) && HitSegment(sim,i,ray,out float distance) && distance <= length)
                     ImpactCloth(sheet, i, speed, step.normalized * (.03f * vs));
             }
         }
@@ -651,7 +799,7 @@ public partial class BodyManager
         foreach (var sheet in clothSheets)
         {
             float vs=wc.voxelSize;
-            if (sheet.mesh.bounds.SqrDistance(center*vs-sheet.origin)>radius*radius*vs*vs) continue;
+            if (sheet.bounds.SqrDistance(center*vs-sheet.origin)>radius*radius*vs*vs) continue;
             var sim = sheet.simulation;
             for (int i = 0; i < sim.SegmentCount; i++)
             {
@@ -678,10 +826,11 @@ public partial class BodyManager
         StepCloth(0);
     }
 
-    static void DestroySheet(ClothSheet sheet)
+    void DestroySheet(ClothSheet sheet)
     {
+        netsDirty |= sheet.net;
         if (sheet.go) Destroy(sheet.go);
-        Destroy(sheet.mesh);
+        if (!sheet.sharedMesh) Destroy(sheet.mesh);
         foreach (var m in sheet.materials) Destroy(m);
         Destroy(sheet.condition);
     }
@@ -690,6 +839,9 @@ public partial class BodyManager
     {
         foreach (var sheet in clothSheets) DestroySheet(sheet);
         clothSheets.Clear();
+        System.Array.Clear(clothBodies, 0, clothBodyCount);
+        clothBodyCount = 0;
+        ClearNetPatterns();
         if (sheetMaterial != null) Destroy(sheetMaterial);
         sheetMaterial = null;
     }

@@ -171,7 +171,7 @@ public class VoxelCA : MonoBehaviour
             if (kb.xKey.wasPressedThisFrame) cyc = 1;
             if (kb.leftBracketKey.wasPressedThisFrame) br = -1;
             if (kb.rightBracketKey.wasPressedThisFrame) br = 1;
-            pause = kb.spaceKey.wasPressedThisFrame;
+            pause = kb.escapeKey.wasPressedThisFrame;
             regen = kb.rKey.wasPressedThisFrame;
         }
         scroll = ms.scroll.ReadValue().y * 0.01f;
@@ -189,7 +189,7 @@ public class VoxelCA : MonoBehaviour
             if (Input.GetKeyDown(KeyCode.X)) cyc = 1;
             if (Input.GetKeyDown(KeyCode.LeftBracket)) br = -1;
             if (Input.GetKeyDown(KeyCode.RightBracket)) br = 1;
-            pause = Input.GetKeyDown(KeyCode.Space);
+            pause = Input.GetKeyDown(KeyCode.Escape);
             regen = Input.GetKeyDown(KeyCode.R);
         }
         scroll = Input.mouseScrollDelta.y;

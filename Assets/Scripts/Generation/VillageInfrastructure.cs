@@ -145,7 +145,7 @@ internal sealed partial class VillagePlan
         {
             var p=Vector3Int.RoundToInt(Vector3.Lerp(a,b,(float)i/steps))-impact;
             float radius=Mathf.Sqrt(p.x*p.x+p.z*p.z);
-            if (RingDistance(radius)<=8 || Spoke(Math.Abs(Math.Abs(p.x)-Math.Abs(p.z)),radius)) return true;
+            if (Shell(radius)) return true;
         }
         return false;
     }
@@ -245,7 +245,6 @@ internal sealed partial class VillagePlan
                     {
                         if (local!=0 && local!=118) continue;
                         if (bay==11 || y==20) Put(y,wood);
-                        else if (building!=2) Put(y,glass);
                     }
                     else Put(y,post ? wood : rock);
                 }

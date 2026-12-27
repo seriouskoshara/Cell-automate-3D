@@ -17,7 +17,7 @@ public class GasSystem
             bool ok = t == 0
                 || ((kind[t] == MatKind.Gas || kind[t] == MatKind.Effect) && dens[t] > dens[m])
                 || (kind[m] == MatKind.Gas && kind[t] == MatKind.Liquid);
-            if (ok && !w.moved[up]) { c.ops.Swap(i, up); return; }
+            if (ok && !w.moved[up] && !w.PaneAt(up)) { c.ops.Swap(i, up); return; }
         }
         if (c.rnd.Rf() < 0.5f)
         {
@@ -25,7 +25,7 @@ public class GasSystem
             int nx = x + Dirs.DX[d], nz = z + Dirs.DZ[d];
             if (!w.In(nx, y, nz)) return;
             int j = w.Idx(nx, y, nz);
-            if (w.g[j] == 0 && !w.moved[j]) c.ops.Swap(i, j);
+            if (w.g[j] == 0 && !w.moved[j] && !w.PaneAt(j)) c.ops.Swap(i, j);
         }
     }
 }

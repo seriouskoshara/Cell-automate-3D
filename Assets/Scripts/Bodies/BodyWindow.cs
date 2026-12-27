@@ -91,6 +91,7 @@ public partial class BodyManager
                 distantCloth.Add(sheet);
                 sheet.go.SetActive(false);
             }
+            netsDirty |= sheet.net;
             clothSheets.RemoveAt(i);
         }
     }
@@ -127,8 +128,8 @@ public partial class BodyManager
             if (!sheet.go) continue;
             sheet.go.SetActive(true);
             clothSheets.Add(sheet);
+            netsDirty |= sheet.net;
         }
-        foreach (var chunk in terrain.Values) chunk.size=0;
         CollectFootprint();
         BuildCellMap();
         BuildStamps();
@@ -149,7 +150,7 @@ public partial class BodyManager
         ClearCloth();
         cellMap.Clear();
         bodyDmg.Clear();
-        crumbleQ.Clear();
+        ClearCrumble();
         supReqs.Clear();
         postponed.Clear();
         SupportEvents.Clear();

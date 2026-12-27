@@ -126,6 +126,34 @@ Shader "CellAutomate/VoxelLit"
             ENDHLSL
         }
 
+        // URP с SSAO получает глубину в проходе нормалей до отрисовки цвета.
+        Pass
+        {
+            Name "DepthNormals"
+            Tags { "LightMode"="DepthNormals" }
+            ZWrite On
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "PlayerView.hlsl"
+            float _KeepInView;
+            struct Output { float4 position : SV_POSITION; half3 normal : TEXCOORD0; };
+            Output Vert(float3 position : POSITION, float3 normal : NORMAL)
+            {
+                Output o;
+                o.position=TransformObjectToHClip(position);
+                o.normal=TransformObjectToWorldNormal(normal);
+                return o;
+            }
+            half4 Frag(Output i) : SV_Target
+            {
+                if (_KeepInView == 0) PlayerViewDepth(i.position);
+                return half4(normalize(i.normal),0);
+            }
+            ENDHLSL
+        }
+
         // Глубина (для эффектов, использующих карту глубины)
         Pass
         {

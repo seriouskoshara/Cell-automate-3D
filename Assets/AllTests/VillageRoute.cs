@@ -9,11 +9,11 @@ public sealed class VillageRoute
     readonly Vector3Int hole, street;
     readonly Quaternion opened;
     readonly Vector3 position;
-    readonly Vector3Int[] gates;
-    int next, frame=-1;
+    int frame=-1;
     float waiting;
+    int walkSteps;
+    bool assembled;
     bool returning,pushed;
-    HingeJoint gate;
     readonly HingeJoint wicket;
     bool outside;
     readonly Quaternion wicketClosed;
@@ -23,7 +23,6 @@ public sealed class VillageRoute
         this.entrance=entrance;
         opened=entrance.transform.rotation;
         position=entrance.transform.position;
-        gates=owner.TestVillage.gates;
         street=owner.TestVillage.StreetPoint(owner.TestHouse);
         var middle=owner.TestVillage.HomeWicket;
         var leaf=owner.TestVillage.HomeLeaf;
@@ -72,32 +71,21 @@ public sealed class VillageRoute
             if (Time.time-waiting<3) return false;
             float angle=Quaternion.Angle(entrance.transform.rotation,opened);
             if (!(angle>15)) throw new InvalidOperationException("Петля после возврата не реагирует на толчок");
-            Debug.Log($"PASS За пределы трёх колец и обратно, сдвигов {owner.Window.Shifts}, одна дверь, ход после толчка {angle:F2}°, пробоина на месте");
+            Debug.Log($"PASS По улице и обратно, сдвигов {owner.Window.Shifts}, одна дверь, ход после толчка {angle:F2}°, пробоина на месте");
             return true;
         }
-        if (gate)
+        // Исходный маршрут проверяет возврат разрушений и петель вдоль улицы.
+        var run=owner.Population;
+        if(!assembled && run.RouteAssembly())
         {
-            if (x<gates[next].x+6)
-            {
-                if (Time.time-waiting>8) throw new InvalidOperationException($"Ворота застряли, угол {gate.angle:F2}°");
-                player.Step(Time.deltaTime,0,vs,1,0,false);
-                return false;
-            }
-            Debug.Log($"Проход кольца {next/2+1}, угол {gate.angle:F2}°");
-            if (!(Mathf.Abs(gate.angle)>=80)) throw new InvalidOperationException("Ворота застряли");
-            next+=2;
-            gate=null;
+            assembled=true;
+            Debug.Log($"PASS Программа 144 из уличных деталей. После калитки {walkSteps*.01f:F1} с ускоренной ходьбы");
         }
-        if (next<gates.Length && gates[next].x-x<20)
+        if (!returning && x>street.x+1850)
         {
-            foreach (var joint in UnityEngine.Object.FindObjectsByType<HingeJoint>())
-                if ((joint.connectedAnchor/vs-gates[next]).sqrMagnitude<100) gate=joint;
-            if (!gate)
-                throw new InvalidOperationException("В проёме нет ворот "+gates[next]);
-            waiting=Time.time;
-            return false;
+            if(!assembled) throw new InvalidOperationException("Не собран комплект на улице");
+            returning=true;
         }
-        if (!returning && x>gates[gates.Length-2].x+34) returning=true;
         if (returning && x<=street.x+1)
         {
             // От улицы до задней части дома бывает больше половины окна.
@@ -136,11 +124,27 @@ public sealed class VillageRoute
             float dz=owner.TestVillage.RouteZ(target)+.5f-player.pos.z/vs;
             var d=new Vector2(4*direction,dz).normalized;
             player.Step(.01f,0,vs,d.x,d.y,false);
+            walkSteps++;
         }
         if (returning && player.pos.x/vs<=street.x+1) return false;
         if (Math.Abs(x-player.pos.x/vs)<.1f || Math.Abs(player.pos.y/vs-(VillagePlan.Ground+1))>4)
             throw new InvalidOperationException("Выход перекрыт "+player.pos/vs);
         return false;
+    }
+}
+
+internal sealed partial class VillagePopulation
+{
+    internal bool RouteAssembly()
+    {
+        if(bag.Exists(item=>item.component))
+        {
+            var draft=new Draft(this);
+            draft.BreachPair();
+            draft.Commit(shooter.RunGun);
+        }
+        var round=shooter.RunGun.Build(1).round;
+        return round.payload==GunCard.Blast && round.power*2>=100;
     }
 }
 #endif

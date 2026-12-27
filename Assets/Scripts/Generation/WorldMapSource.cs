@@ -32,7 +32,7 @@ internal sealed partial class VillagePlan
         {
             int dx=x-impact.x,dz=z-impact.z;
             float radius=Mathf.Sqrt(dx*dx+dz*dz);
-            if (RingDistance(radius)<=8 || Spoke(Math.Abs(Math.Abs(dx)-Math.Abs(dz)),radius)) return MapColors.Wall;
+            if (Shell(radius)) return MapColors.Wall;
         }
         var site=new Site(this,x,z);
         if (site.asphalt) return MapColors.Asphalt;
@@ -61,6 +61,8 @@ internal sealed partial class VillagePlan
                     local.y<site.plot.houseRear && site.plot.Walk(s,v) || site.plot.WellWalk(s,v))
                     return MapColors.Soil;
             }
+            if (site.plot.StockClear(local.x,local.y)) return MapColors.Timber;
+            if (site.plot.StockPath(local.x,local.y)) return MapColors.Soil;
             if (site.plot.Garden(s,v))
             {
                 return GardenTree(x/GardenStep,z/GardenStep) ? new Color32(77,119,76,255) : new Color32(128,151,87,255);
@@ -117,7 +119,7 @@ internal sealed class WorldMapSource
             palette[i]=m.name switch
             {
                 "Water"=>MapColors.Water, "Wood"=>MapColors.Timber, "Stone"=>MapColors.Rock,
-                "Grass"=>MapColors.Meadow, "Leaves"=>MapColors.Forest, "Bedrock"=>MapColors.Wall,
+                "Grass"=>MapColors.Meadow, "Leaves"=>MapColors.Forest, "Bedrock" or "Hull"=>MapColors.Wall,
                 "Mud"=>new Color32(93,65,41,255), "Gravel"=>new Color32(168,155,134,255),
                 "Asphalt"=>MapColors.Asphalt, "Sand"=>MapColors.Sand, "Dirt"=>MapColors.Soil, _=>(Color32)m.color
             };

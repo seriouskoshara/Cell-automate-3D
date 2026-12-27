@@ -169,7 +169,10 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
         Group("Дома и деревня", "Каталог используется для дома и деревни. ЛЭП и обжитые дворы доступны в обоих режимах деревни.");
         Field("houseModels", "Каталог моделей", w => !Terrain(w));
         Field("houseTurns", "Поворот дома × 90°", w => w.settlement == SettlementMode.House);
+        Field("evolution","Циклы заражения",Village);
         Field("occupiedPercent", "Обжитые дворы, %", Village);
+        Field("villageEnemies", "Заражённые до падения (стенд)", w=>w.settlement==SettlementMode.Village);
+        Field("showEnemyPaths", "Маршруты и цели заражённых", w=>w.settlement==SettlementMode.Village && w.villageEnemies);
         Field("powerLines", "Линии электропередачи", Village, "ЛЭП, опоры, провода, изоляторы, шаг и провис. Изменения применяются при генерации (R).");
 
         Group("Рельеф и растительность", "Только для режима «Прежний рельеф». В деревне ландшафт задаёт её план.");
@@ -208,8 +211,19 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
         Field("brush", "Радиус кисти, кл.");
         Field("uiScale", "Масштаб панели");
 
+        Group("Звук");
+        Field("sounds.master","Общая громкость");
+        Field("sounds.weapons","Оружие");
+        Field("sounds.steps","Шаги");
+        Field("sounds.impacts","Взрывы и удары");
+        Field("sounds.animals","Животные");
+        Field("sounds.speech","Речь жителей");
+        Field("sounds.ambience","Окружение");
+        Field("sounds.effects","Сигналы");
+        Field("sounds.occlusion","Приглушать за стенами");
         Group("Камера");
         Field("cameraPitch", "Наклон, °");
+        Field("mouseSensitivity", "Чувствительность мыши");
         Field("lockCameraDist", "Фикс. дистанция, кл.");
         Field("maxCameraDist", "Предел зума, кл.", w => w.lockCameraDist <= 0);
         Field("cameraHeightMode", "Высота камеры", w => w.playerEnabled);
@@ -270,6 +284,8 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
         Field("graphics.renderScale", "Масштаб рендера");
         Field("graphics.frustumCulling", "Отсечение вне кадра");
         Field("graphics.surfaceDetail", "Рисунок поверхностей");
+        Field("graphics.grassRecovery", "Подъём травы, с");
+        Field("graphics.depthOutline", "Обводка по глубине", w => w.visualFilters);
         Field("heightShade", "Оттенок по высоте");
         Field("graphics.refraction", "Преломление света");
         Field("graphics.volumeSamples", "Шагов для дыма и пара");
@@ -352,6 +368,7 @@ internal sealed class BodySettingsInspector : SettingsInspector<BodyManager>
         Field("crumblePerFrame", "Обрушать, кл./кадр", b => b.supportEnabled);
         Field("supportFromEvents", "При потере клетки", b => b.supportEnabled);
         Field("supportEventsPerFrame", "Событий за кадр", b => b.supportEnabled && b.supportFromEvents);
+        Field("supportBodiesPerFrame", "Новых тел за кадр", b => b.supportEnabled && b.supportFromEvents);
 
         Group("Удары и толчки");
         Field("blastImpulse", "Импульс взрыва");

@@ -3,6 +3,7 @@ SAMPLER(sampler_WorldIrradiance);
 float4 _GridOrigin;
 float4 _GridLight; // inverse world dimensions, active
 float4 _LightResponse; // voxel size, cave floor, bounce, time of day
+half4 _CellNightFill;
 half3 WorldLight(half3 lit, half3 albedo, half3 emission, float3 world, float3 normal)
 {
     float daylight = _LightResponse.w > 0 ? _LightResponse.w : 1;
@@ -20,5 +21,6 @@ half3 WorldLight(half3 lit, half3 albedo, half3 emission, float3 world, float3 n
             indirect = field.rgb * _LightResponse.z;
         }
     }
-    return max(0,lit-emission) * sky * daylight + emission + albedo * indirect;
+    half3 fill = _CellNightFill.rgb * (.63h + .37h * saturate(normal.y));
+    return max(0,lit-emission) * sky * daylight + emission + albedo * (indirect + fill);
 }

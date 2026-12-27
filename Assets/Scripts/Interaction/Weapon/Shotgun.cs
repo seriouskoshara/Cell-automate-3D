@@ -25,6 +25,8 @@ public static class GunMaterial
     }
 }
 
+internal enum GunRelic { None, Sample, Mark, Fork }
+
 public struct GunRound
 {
     public MatDef material;
@@ -33,6 +35,11 @@ public struct GunRound
     public BarrelBlock trail;
     public float speed, gravity, size, power, radius, damage, range, spread;
     public bool glow, sine, guided;
+    internal uint series;
+    internal GunRelic capture;
+    public bool Explodes(GunCard cause) => payload == GunCard.Blast && trigger == cause;
+    public float Energy(GunCard cause) => power * (Explodes(cause) ? 2 : 1);
+    public float ContactEnergy => Energy(GunCard.Contact);
     public float ImpactDamage => 30 * damage;
     public float BlastDamage => payload == GunCard.Blast ? 40 * damage : 0;
 }
@@ -45,6 +52,40 @@ public sealed class Shotgun
     {
         this.library = library;
         this.registry = registry;
+    }
+
+    internal float runDamage=1;
+    internal GunRelic relic;
+    internal int bypassRound = -1, bypassBlock = -1;
+    internal bool coldGrip, brace, reserve;
+    internal bool moving;
+    internal float ReloadDuration { get; private set; }
+    internal float BaseReload => fastReload ? .75f : 1.6f;
+    internal bool BoostPending { get; private set; }
+    float reserveWait;
+    uint series = 1;
+    internal byte sample;
+    internal UnityEngine.Vector3? mark;
+
+    internal void Wounded(DamageType type)
+    {
+        if (reserve && reserveWait <= 0) BoostPending = true;
+    }
+
+    internal void Forget()
+    {
+        series++;
+        mark = null;
+        sample = 0;
+    }
+
+    // Не принимать запоздалый контакт из предыдущей пары или чужой выстрел.
+    internal void Contact(GunRound round, UnityEngine.Vector3 point, byte material)
+    {
+        if (round.series != series || round.capture != relic || Next != 1) return;
+        if (relic == GunRelic.Mark) mark ??= point;
+        if (relic == GunRelic.Sample && sample == 0 && material > 0 && material < library.materials.Count
+            && library.materials[material].name is "Water" or "Sand" or "Oil") sample = material;
     }
 
     public bool volley;
@@ -63,6 +104,35 @@ public sealed class Shotgun
     public int Next { get; private set; }
     public float Remaining { get; private set; }
     float cooldown;
+    internal const float FireInterval = .22f;
+    internal float Recovery => cooldown / FireInterval;
+    internal float ReloadProgress => Remaining > 0 ? 1 - Remaining / ReloadDuration : 1;
+    internal const float InsertAt = .62f;
+    internal float OpenAmount => OpenAt(ReloadProgress);
+    internal static float OpenAt(float progress)
+    {
+        float t = Math.Clamp(Math.Min((progress - .12f) / .2f, (.96f - progress) / .19f), 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    // Один фронт нажатия, только в конце текущего действия. Не меняет темп Fire.
+    const float TriggerWindow = .09f;
+    bool queued;
+    internal bool TriggerQueued => queued;
+    internal void CancelTrigger() => queued = false;
+    internal bool Trigger(bool pressed, float reloadRate)
+    {
+        if (Remaining <= 0 && cooldown <= 0)
+        {
+            bool fire = pressed || queued;
+            queued = false;
+            return fire;
+        }
+        bool nearReady = cooldown <= TriggerWindow &&
+            (Remaining <= 0 || Remaining <= TriggerWindow * reloadRate);
+        queued = nearReady && (pressed || queued);
+        return false;
+    }
 
     public void Resize(int capacity, int slots)
     {
@@ -75,14 +145,25 @@ public sealed class Shotgun
 
     public void Tick(float dt, float reloadRate = 1)
     {
+        reserveWait = Math.Max(0, reserveWait - dt);
         cooldown = Math.Max(0, cooldown - dt);
         Remaining = Math.Max(0, Remaining - dt * reloadRate);
     }
 
     public void Reload()
     {
+        CancelTrigger();
         Next = 0;
-        if (Remaining <= 0) Remaining = fastReload ? .75f : 1.6f;
+        Forget();
+        if (Remaining > 0) return;
+        ReloadDuration = BaseReload;
+        if (reserve && BoostPending)
+        {
+            ReloadDuration -= .3f;
+            BoostPending = false;
+            reserveWait = 8;
+        }
+        Remaining = ReloadDuration;
     }
 
     public bool Fire(out Shot shot)
@@ -90,7 +171,8 @@ public sealed class Shotgun
         shot = null;
         if (Remaining > 0 || cooldown > 0) return false;
         shot = Build(Next);
-        cooldown = .22f;
+        CancelTrigger();
+        cooldown = FireInterval;
         if (++Next == programs.Length) Reload();
         return true;
     }
@@ -124,14 +206,17 @@ public sealed class Shotgun
         public BarrelBlock[] blocks;
     }
 
-    GunRound Assemble(GunCard[] cards)
+    static readonly Predicate<GunCard> BodyCard=GunMaterial.IsBody;
+
+    GunRound Assemble(GunCard[] cards, bool snapshot, byte imprint)
     {
         var r = new GunRound { body = GunCard.Stone, speed = 160, gravity = 8, size = .5f,
-            power = 32, radius = 1.6f, damage = 1, range = scope ? 220 : 110,
-            spread = precision ? .2f : 1.2f, guided = guidance };
-        int first = Array.FindIndex(cards, GunMaterial.IsBody);
-        if (first >= 0) r.body = cards[Array.FindLastIndex(cards, GunMaterial.IsBody)];
-        if (!ReferenceEquals(library, null) && registry != null)
+            power = 32, radius = 1.6f, damage = runDamage, range = scope ? 220 : 110,
+            spread = precision && !moving ? .2f : 1.2f, guided = guidance };
+        int first = Array.FindIndex(cards, BodyCard);
+        if (first >= 0) r.body = cards[Array.FindLastIndex(cards, BodyCard)];
+        if (imprint != 0) r.body = GunMaterial.Body(imprint);
+        if (snapshot && !ReferenceEquals(library, null) && registry != null)
         {
             r.materialId = GunMaterial.Resolve(r.body, library, registry);
             if (r.materialId != 0)
@@ -167,30 +252,52 @@ public sealed class Shotgun
         return r;
     }
 
-    public Shot Build(int index, Action<int, GunRound, int> preview = null)
+    bool Bypass(int index, int block) => relic == GunRelic.Fork && index == bypassRound && block == bypassBlock;
+
+    // HUD и мастерская читают те же шаги, без копирования MatDef и массивов каждый кадр.
+    internal (GunRound round, int Count) Preview(int index, Action<int,GunRound,int> preview = null)
     {
-        var shot = new Shot { cards = (GunCard[])programs[index].Clone(),
-            blocks = (BarrelBlock[])blocks.Clone(), shield = Shield, copies = 1,
-            muzzles = volley ? Muzzles : 1, firstMuzzle = volley ? 0 : index % Muzzles };
-        var r = Assemble(shot.cards);
+        var round = Compile(index,programs[index],blocks,false,preview,out int copies);
+        return (round,Math.Min(Limit,(volley ? Muzzles : 1)*copies));
+    }
+
+    GunRound Compile(int index, GunCard[] cards, BarrelBlock[] path, bool snapshot,
+        Action<int,GunRound,int> preview, out int copies)
+    {
+        var r = Assemble(cards,snapshot,index == 1 ? sample : (byte)0);
         r.effect = effects[index];
-        preview?.Invoke(-1, r, shot.Count);
-        for (int i = 0; i < shot.blocks.Length; i++)
+        r.series = series;
+        if (index == 0) r.capture = relic;
+        copies = 1;
+        int n = volley ? Muzzles : 1;
+        preview?.Invoke(-1,r,n);
+        for (int i = 0; i < path.Length; i++)
         {
-            var block = shot.blocks[i];
+            var block = Bypass(index,i) ? BarrelBlock.Empty : path[i];
             switch (block)
             {
                 case BarrelBlock.Split:
-                    shot.copies = Math.Min(Limit, shot.copies * 4);
+                    copies = Math.Min(Limit,copies*4);
                     r.damage *= .25f;
                     break;
                 case BarrelBlock.Sine: r.sine = true; break;
                 case BarrelBlock.Empty: break;
                 default: r.trail = block; break;
             }
-            preview?.Invoke(i, r, shot.Count);
+            preview?.Invoke(i,r,Math.Min(Limit,n*copies));
         }
-        shot.round = r;
+        return r;
+    }
+
+    public Shot Build(int index, Action<int, GunRound, int> preview = null)
+    {
+        var shot = new Shot { cards = (GunCard[])programs[index].Clone(),
+            blocks = (BarrelBlock[])blocks.Clone(), shield = Shield,
+            muzzles = volley ? Muzzles : 1, firstMuzzle = volley ? 0 : index % Muzzles };
+        if (index == 1 && sample != 0) shot.cards[0] = GunMaterial.Body(sample);
+        if (bypassBlock >= 0 && bypassBlock < blocks.Length && Bypass(index,bypassBlock))
+            shot.blocks[bypassBlock] = BarrelBlock.Empty;
+        shot.round = Compile(index,shot.cards,shot.blocks,true,preview,out shot.copies);
         return shot;
     }
 }

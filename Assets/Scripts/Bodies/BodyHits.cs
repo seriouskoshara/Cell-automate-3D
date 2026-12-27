@@ -31,16 +31,10 @@ public partial class BodyManager
     void BuildCellMap()
     {
         Instance = this;
-        cellMap.Clear();
-        foreach (var b in bodies)
+        if (mapDirty)
         {
-            if (b.go == null) continue;
-            for (int k = 0; k < b.pts.Length; k++)
-            {
-                int i = b.cellIdx[k];
-                if (i < 0) continue;
-                cellMap[i] = new CellRef { b = b, k = k };
-            }
+            mapDirty = false;
+            RebuildCellMap();
         }
 
         if (bodyDmg.Count > 0)
@@ -53,6 +47,21 @@ public partial class BodyManager
         }
     }
 
+    void RebuildCellMap()
+    {
+        cellMap.Clear();
+        foreach (var b in bodies)
+        {
+            if (b.go == null) continue;
+            for (int k = 0; k < b.pts.Length; k++)
+            {
+                int i = b.cellIdx[k];
+                if (i < 0) continue;
+                cellMap[i] = new CellRef { b = b, k = k };
+            }
+        }
+    }
+
     // Занята ли клетка вокселем тела (для персонажа, снарядов, частиц)
     public static bool IsBodyCell(int x, int y, int z)
     {
@@ -62,15 +71,22 @@ public partial class BodyManager
         return m.cellMap.ContainsKey(m.w.Idx(x, y, z));
     }
 
-    internal static bool ContactMaterial(VoxelWorld world,int cell,out byte id,out Vector3 velocity)
+    internal static bool ContactMaterial(VoxelWorld world,int cell,out byte id,out Vector3 velocity) =>
+        ContactMaterial(world,cell,out id,out velocity,out _);
+
+    internal static bool ContactMaterial(VoxelWorld world,int cell,out byte id,out Vector3 velocity,out float mass)
     {
         id = 0;
+        mass = 0;
         velocity = default;
         var m = Instance;
         if (!m || m.w != world || !m.cellMap.TryGetValue(cell,out var hit) || !hit.b.go) return false;
         id = hit.b.ptsMat[hit.k];
         if (hit.b.rb && !hit.b.rb.IsSleeping())
+        {
+            mass = hit.b.rb.mass;
             velocity = hit.b.rb.GetPointVelocity(hit.b.go.transform.TransformPoint(hit.b.pts[hit.k]));
+        }
         return true;
     }
 
@@ -119,7 +135,16 @@ public partial class BodyManager
     public static void PushFromPlayer(int x, int y, int z, Vector3 dir) =>
         PushFromPlayer(x, y, z, dir, Time.fixedDeltaTime);
 
-    public static void PushFromPlayer(int x, int y, int z, Vector3 dir, float dt)
+    public static void PushFromPlayer(int x, int y, int z, Vector3 dir, float dt) =>
+        PushFromPlayer(x,y,z,dir,dt,false);
+
+    internal static void KickFromPlayer(VoxelWorld world, Vector3Int cell, Vector3 dir)
+    {
+        if (Instance && Instance.w == world)
+            PushFromPlayer(cell.x,cell.y,cell.z,dir,0,true);
+    }
+
+    static void PushFromPlayer(int x, int y, int z, Vector3 dir, float dt, bool kick)
     {
         var m = Instance;
         if (m == null || m.w == null) return;
@@ -146,8 +171,9 @@ public partial class BodyManager
             // Шаг персонажа идёт в Update. Интегрируем силу по времени контакта,
             // иначе при высоком FPS до одного шага PhysX накопится несколько полных толчков.
             pt = b.rb.position + b.rb.rotation * b.pts[r.k];
-            b.rb.AddForceAtPosition(dir * (m.pushAccel * scale * mass * dt), pt, ForceMode.Impulse);
         }
+        if (kick || b.hinge != null)
+            b.rb.AddForceAtPosition(dir * ((kick ? 6f : m.pushAccel * dt) * scale * mass), pt, ForceMode.Impulse);
         else b.rb.AddForceAtPosition(dir * (m.pushAccel * scale * mass), pt, ForceMode.Force);
     }
 
@@ -199,7 +225,7 @@ public partial class BodyManager
                 if (float.IsPositiveInfinity(s)) continue;
 
                 bool kill;
-                if (s <= 0f) kill = true;
+                if (s <= 0f || b.ptsMat[k]==reg.glass) kill = true;
                 else
                 {
                     int add = Mathf.Max(1, Mathf.CeilToInt(e / s * 255f));
@@ -211,7 +237,7 @@ public partial class BodyManager
                 if (kill)
                 {
                     Vector3 outward = (p - c).normalized - dn * .85f + Vector3.up * .32f;
-                    particles.RecordBreak(p / vs);
+                    particles.RecordBreak(p / vs,b.vox[vi]);
                     particles.BodyDebris(p / vs, b.vox[vi], outward, e);
                     b.vox[vi] = 0;
                     b.vm[vi] = 0f;

@@ -90,20 +90,39 @@ public static class LiquidMixTests
         var mix = LiquidMix.Pure(Water, .75f);
         mix.Add(Oil, .25f);
         w.SetMixture(i, mix);
+        int j = i-1;
+        var other = LiquidMix.Pure(Oil, .5f);
+        other.Add(Water, .5f);
+        w.SetMixture(j, other);
+        w.CopyMassToBuffer();
         Array.Clear(w.chunkDirty,0,2);
         Array.Clear(w.lightDirty,0,2);
         w.chunkSleep[1] = true;
         w.deferEvents = true;
-        var changed = LiquidMix.Pure(Water, .625f);
-        changed.Add(Oil, .375f);
-        w.UpdatePair(i, changed);
+        Require(w.TryDiffusePairs(i, j, w.newMass[i], w.newMass[j]) &&
+            w.Mixture(i).Amount(Water) == .6875f && w.Mixture(j).Amount(Water) == .5625f &&
+            w.Mixture(j).Id(0) == Water, "Обмен долями в обратном порядке");
         Require(w.mixDirty[0] && !w.chunkDirty[0] && !w.lightDirty[0] && w.chunkSleep[1],
             "Изменение долей вызвало пересборку");
         w.ApplyPendingFlags();
         Require(!w.chunkSleep[1] && !w.chunkDirty[1], "Пробуждение через шов");
-        w.UpdatePair(i, changed.Scaled(.5f));
+        // Во время потока новая масса и состав опережают снимок mass.
+        w.mass[i] = .5f;
+        Require(w.TryDiffusePairs(i, j, w.newMass[i], w.newMass[j]) && w.mass[i] == 1f,
+            "Не обновилась масса после обмена");
         w.ApplyPendingFlags();
         Require(w.chunkDirty[0] && w.chunkDirty[1], "Пропущено изменение высоты");
+
+        var distinct = LiquidMix.Pure(3, .5f);
+        distinct.Add(4, .5f);
+        w.SetMixture(j, distinct);
+        var original = w.Mixture(i);
+        Require(w.CanMix(i,j) && !w.TryDiffusePairs(i,j,1,1) &&
+            w.Mixture(i).Equals(original) && w.Mixture(j).Equals(distinct),
+            "Обмен между разными парами изменил состав до общего расчёта");
+        distinct.Add(5, .25f);
+        w.SetMixture(j, distinct);
+        Require(!w.CanMix(i,j) && !w.CanMix(j,i), "Пропущен предел примесей");
         w.Clear();
         Require(w.mass.Page(0) == null && w.newMass.Page(0) == null, "Масса после очистки");
     }

@@ -3,12 +3,14 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 #endif
 
-// Персонаж: ходьба WASD, прыжок (левый Shift), T - вернуться на старт
-public class PlayerController
+// WASD — ходьба, ПКМ с оружием — уклонение, пробел — прыжок, перелезание и всплытие, левый Ctrl — пинок.
+public partial class PlayerController
 {
     readonly VoxelWorld w;
     readonly MaterialRegistry reg;
     readonly GameObject body;
+    readonly bool faceCameraHeading;
+    internal Transform Visual => body.transform;
     readonly BlockModelActor actor;
     public BlockModelActor Actor => actor;
     bool shooting;
@@ -24,6 +26,18 @@ public class PlayerController
     float vy;
     bool grounded;
     bool inWater;
+    internal Species species;
+    float stride, hurtDelay;
+    internal readonly CombatHud feedback;
+
+    void Hurt(DamageType type)
+    {
+        if (actor) actor.React(life.Last.impulse);
+        feedback?.Hit(life.Last.impulse,life.HP,life.LastLoss);
+        if(!faceCameraHeading || w.sound==null || hurtDelay>0) return;
+        hurtDelay=.46f;
+        w.sound.Play(type==DamageType.Electric?"Arc":"Strike",SoundBus.Impact,pos,.57f,9,.68f,local:true);
+    }
 
     // Толчок тела: клетка тела, в которую упёрся персонаж за этот шаг
     bool pushFound;
@@ -39,9 +53,12 @@ public class PlayerController
     const float Eps = 0.001f;
 
     public PlayerController(VoxelWorld world, MaterialRegistry registry, BlockModel source = null,
-        float cellSize = .25f, float diameter = 5, VitalSettings vitals = null,bool cameraTarget=false)
+        float cellSize = .25f, float diameter = 5, VitalSettings vitals = null,bool cameraTarget=false, ActorLife persistentLife=null)
     {
-        life = new ActorLife(vitals);
+        life = persistentLife ?? new ActorLife(vitals);
+        faceCameraHeading = cameraTarget;
+        if(cameraTarget) feedback = new CombatHud();
+        life.Damaged+=Hurt;
         w = world;
         reg = registry;
         if (source && source.blocks.Count != 0)
@@ -53,6 +70,7 @@ public class PlayerController
             actor.model = source;
             actor.fitPlayer = true;
             actor.cameraTarget = cameraTarget;
+            actor.controlled = true;
             actor.cellSize = cellSize;
             actor.startClip = source.idleClip;
             actor.Rebuild();
@@ -76,18 +94,26 @@ public class PlayerController
 
     public void Dispose()
     {
+        life.Damaged-=Hurt;
+        feedback?.Dispose();
         if (body != null) Object.Destroy(body);
         if (capsuleMaterial) Object.Destroy(capsuleMaterial);
     }
 
-    bool SolidCell(int x, int y, int z)
+    internal bool SolidCell(int x, int y, int z) => SolidCell(x,y,z,out _);
+
+    bool SolidCell(int x, int y, int z, out bool shrub)
     {
+        shrub = false;
         if (!w.ContainsXZ(x,z) || y < 0) return true;
         if (y >= w.sy) return false;
         if (BodyManager.IsBodyCell(x, y, z)) return true;
-        byte id = w.g[w.Idx(x, y, z)];
+        int i = w.Idx(x,y,z);
+        if (w.PaneAt(i)) return true;
+        byte id = w.g[i];
         if (id == 0 || id >= reg.n) return false;
-        return reg.Walkable(id);
+        shrub = reg.IsShrub(id,w.state[i]);
+        return !shrub && reg.Walkable(id);
     }
 
     bool LiquidAt(Vector3 p, float vs)
@@ -98,8 +124,11 @@ public class PlayerController
         return id != 0 && id < reg.n && reg.kind[id] == MatKind.Liquid;
     }
 
-    bool Blocked(Vector3 p, float vs)
+    bool Blocked(Vector3 p, float vs) => Blocked(p,vs,out _);
+
+    bool Blocked(Vector3 p, float vs, out float pace)
     {
+        pace = 1;
         int x0 = Mathf.FloorToInt((p.x - radius) / vs);
         int x1 = Mathf.FloorToInt((p.x + radius - 0.0001f) / vs);
         int y0 = Mathf.FloorToInt(p.y / vs + Eps);
@@ -109,8 +138,14 @@ public class PlayerController
         for (int y = y0; y <= y1; y++)
             for (int z = z0; z <= z1; z++)
                 for (int x = x0; x <= x1; x++)
-                    if (SolidCell(x, y, z)) return true;
-        return BodyManager.NetBlocks(w,new Bounds(p+Vector3.up*(height*.5f),new Vector3(2*radius,height,2*radius)));
+                {
+                    if (SolidCell(x, y, z, out bool shrub)) return true;
+                    if (shrub) pace = .55f;
+                }
+        var box = new Bounds(p+Vector3.up*(height*.5f),new Vector3(2*radius,height,2*radius));
+        if (BodyManager.NetBlocks(w,box,out bool loose)) return true;
+        if (loose) pace = .4f;
+        return false;
     }
 
     // Контакт у центра персонажа, независимо от порядка обхода клеток и стороны петель.
@@ -143,6 +178,15 @@ public class PlayerController
     public void Respawn(float vs)
     {
         life.Reset();
+        BreakStrike();
+        feedback?.Reset();
+        kickTime = KickPeriod;
+        dodgeDelay = 0;
+        climbDuration = jumpLimit = 0;
+        releaseJump = false;
+        jumpHeld = false;
+        ResetMovement();
+        stride=hurtDelay=0;
         inWater = false;
         int cx = w.MinX + w.sx / 2, cz = w.MinZ + w.sz / 2;
         int top = 0;
@@ -199,7 +243,7 @@ public class PlayerController
         if (!actor) return;
         actor.Recoil();
         direction.y = 0;
-        if (direction.sqrMagnitude > .0001f) body.transform.forward = direction;
+        if (!faceCameraHeading && direction.sqrMagnitude > .0001f) body.transform.forward = direction;
         var clip = actor.model.motions.Find(m => m.name == actor.model.shotClip);
         if (clip == null || clip.loop) return;
         actor.PlayUpper(clip.name);
@@ -213,21 +257,19 @@ public class PlayerController
         if (!aiming) return;
         aimPitch = Mathf.Asin(Mathf.Clamp(direction.normalized.y,-1,1))*Mathf.Rad2Deg;
         direction.y = 0;
-        if (direction.sqrMagnitude > .0001f) body.transform.forward = direction;
-    }
-
-    public void ShowReload()
-    {
-        if (!actor || !actor.UsesRig) return;
-        var action = actor.model.motions.Find(m => m.name == actor.model.reloadClip);
-        if (action != null && !action.loop) actor.PlayUpper(action.name);
+        if (!faceCameraHeading && direction.sqrMagnitude > .0001f) body.transform.forward = direction;
     }
 
     public void PrepareRig(float dt, float vs)
     {
-        if (!actor || !actor.UsesRig) return;
+        if (!actor) return;
         terrainScale = vs;
-        actor.PrepareRig(dt, travelled, grounded && !inWater, aiming, aimPitch, GroundHeight);
+        StrikePose(out float load,out float thrust);
+        actor.CombatPose(DodgePose,load,thrust);
+        actor.PrepareRig(dt, travelled, grounded && !inWater, aiming, aimPitch, GroundHeight,
+            KickWeight, Climbing ? climbTime : 0, impact, vy, inWater);
+        if (faceCameraHeading) travelled = Vector3.zero;
+        impact = 0;
     }
 
     float GroundHeight(Vector3 sample)
@@ -242,10 +284,19 @@ public class PlayerController
         return float.NaN;
     }
 
-    public void Tick(float dt, float yaw, float vs, System.Action reset = null)
+#if UNITY_EDITOR
+    internal bool scriptedWalk;
+#endif
+
+    public void Tick(float dt, float yaw, float vs, System.Action reset = null, bool allowDodge = false)
     {
+#if UNITY_EDITOR
+        // На маршруте HouseCheck шаг уже делает сценарий. Нулевой ввод
+        // вторым шагом за кадр гасил разгон героя перед дверью.
+        if (scriptedWalk) return;
+#endif
         float mx = 0f, mz = 0f;
-        bool jump = false, respawn = false;
+        bool jump = false, pressed = false, respawn = false, kick = false, dodge = false;
         bool typing = GUIUtility.keyboardControl != 0;
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current;
@@ -255,7 +306,10 @@ public class PlayerController
             if (kb.sKey.isPressed) mz -= 1f;
             if (kb.dKey.isPressed) mx += 1f;
             if (kb.aKey.isPressed) mx -= 1f;
-            jump = kb.leftShiftKey.isPressed;
+            jump = kb.spaceKey.isPressed;
+            pressed = kb.spaceKey.wasPressedThisFrame;
+            kick = kb.leftCtrlKey.wasPressedThisFrame;
+            dodge = allowDodge && Mouse.current?.rightButton.wasPressedThisFrame == true;
             respawn = kb.tKey.wasPressedThisFrame;
         }
 #else
@@ -265,7 +319,10 @@ public class PlayerController
             if (Input.GetKey(KeyCode.S)) mz -= 1f;
             if (Input.GetKey(KeyCode.D)) mx += 1f;
             if (Input.GetKey(KeyCode.A)) mx -= 1f;
-            jump = Input.GetKey(KeyCode.LeftShift);
+            jump = Input.GetKey(KeyCode.Space);
+            pressed = Input.GetKeyDown(KeyCode.Space);
+            kick = Input.GetKeyDown(KeyCode.LeftControl);
+            dodge = allowDodge && Input.GetMouseButtonDown(1);
             respawn = Input.GetKeyDown(KeyCode.T);
         }
 #endif
@@ -276,21 +333,34 @@ public class PlayerController
             return;
         }
         if (dt <= 0) return;
-        Step(dt, yaw, vs, mx, mz, jump);
+        if (kick) BeginKick();
+        Step(dt, yaw, vs, mx, mz, jump, pressed, dodge);
     }
 
     // Один шаг движения (используется и тестами без ввода с клавиатуры)
-    public void Step(float dt, float yaw, float vs, float mx, float mz, bool jump)
+    public void Step(float dt, float yaw, float vs, float mx, float mz, bool jump, bool pressed = false,
+        bool dodge = false)
     {
         if (life.Dead) return;
         dt = Mathf.Min(dt, 0.05f);
         pushFound = false;
 
-        if (Blocked(pos, vs)) Unstuck(vs);
+        if (Blocked(pos, vs, out float pace)) Unstuck(vs);
         var previous = pos;
 
         Vector3 chest = pos + Vector3.up * (height * .4f);
+        bool wet=inWater,onFloor=grounded;
+        hurtDelay-=dt;
+        feedback?.Tick(dt);
         inWater = LiquidAt(chest, vs);
+        if (faceCameraHeading) ReadJump(jump, pressed, dt);
+        if (!jump) releaseJump = false;
+        if (Climbing && AdvanceClimb(dt,vs))
+        {
+            travelled = Vector3.zero;
+            UpdateBody();
+            return;
+        }
         Vector3 current = Vector3.zero;
         if (inWater && w.current.Settings.player)
         {
@@ -298,14 +368,14 @@ public class PlayerController
             current = w.current.Velocity(w.Idx(cell.x, cell.y, cell.z), reg) * vs;
         }
 
-        float yawRad = yaw * Mathf.Deg2Rad;
-        Vector3 fwd = new Vector3(Mathf.Sin(yawRad), 0f, Mathf.Cos(yawRad));
+        Vector3 fwd = CameraController.Heading(yaw);
+        if (faceCameraHeading) body.transform.forward = fwd;
         Vector3 right = new Vector3(fwd.z, 0f, -fwd.x);
         Vector3 wish = fwd * mz + right * mx;
         if (wish.sqrMagnitude > 1f) wish.Normalize();
 
-        float speed = walkSpeed * life.surface.Walk * (inWater ? 0.5f : 1f);
-        Vector3 d = (wish * speed + current + life.impulse) * dt;
+        float speed = walkSpeed * pace * life.surface.Walk * (inWater ? 0.5f : 1f);
+        Vector3 d = GroundMove(wish,fwd,speed,dodge,dt) + (current + life.impulse)*dt;
         vy += life.impulse.y;
         life.impulse.y = 0;
         life.impulse *= Mathf.Exp(-6*dt);
@@ -320,6 +390,9 @@ public class PlayerController
         }
 
         if (pushFound) BodyManager.PushFromPlayer(pushX, pushY, pushZ, pushDir, dt);
+        // Не копим скорость поперёк стены. Вдоль неё движение продолжается.
+        if (pos.x == previous.x && d.x != 0) drive.x = 0;
+        if (pos.z == previous.z && d.z != 0) drive.z = 0;
 
         if (inWater)
         {
@@ -330,27 +403,64 @@ public class PlayerController
         else
         {
             vy -= gravity * dt;
-            if (jump && grounded && vy <= 0.01f) vy = jumpSpeed * life.surface.Jump;
+            bool launch = faceCameraHeading ? jumpIntent > 0 && edgeTime > 0 : jump && grounded;
+            if (launch && !Dodging && !releaseJump && vy <= 0.01f)
+            {
+                jumpIntent = edgeTime = 0;
+                vy = jumpSpeed * life.surface.Jump;
+                // Ограничиваем высоту захвата даже при крупном шаге интегратора.
+                if (faceCameraHeading && vy > 0 && gravity > 0)
+                    jumpLimit = pos.y + height + vy * vy / (2 * gravity);
+            }
         }
         vy = Mathf.Max(vy, -40f);
 
         float landing = -vy;
-        MoveY(vy * dt, vs);
+        MoveY(vy * dt, vs, jump && jumpLimit > 0 ? wish : Vector3.zero);
         if (!inWater && landing > 12 && vy == 0)
             life.Hit(new ActorHit((landing-12)*4,DamageType.Physical,"Падение",pos));
 
         Vector3 probe = pos;
         probe.y -= 0.02f;
-        grounded = Blocked(probe, vs);
+        grounded = vy <= 0 && Blocked(probe, vs);
+        if (!onFloor && grounded && !wet && !inWater && landing > 3)
+            impact = Mathf.Clamp01(landing / 10f);
+        if (grounded || inWater) jumpLimit = 0;
+        if (jump && jumpLimit > 0 && vy <= 0 && wish.sqrMagnitude > .01f && kickTime >= KickDuration)
+            TryClimb(wish.normalized, vs);
 
         travelled = pos - previous;
         travelled.y = 0;
+        if(w.sound!=null && dt>0 && species!=Species.Crow)
+        {
+            bool hero=faceCameraHeading;
+            if(inWater!=wet)
+                w.sound.Play("Splash",SoundBus.Step,pos,.57f,17,inWater?1:1.28f,local:hero);
+            if(!inWater && !wet && grounded!=onFloor && (grounded?landing>3:vy>2))
+            {
+                w.sound.Foot(pos,hero,species,grounded?1.32f:.63f,false);
+                stride=0;
+            }
+            if(inWater || grounded)
+            {
+                stride+=travelled.magnitude;
+                float length=hero && actor && actor.UsesRig && !inWater
+                    ? actor.StepLength*actor.ModelUnit
+                    : Mathf.Clamp(height*.34f,.48f,1.35f);
+                if(stride>=length)
+                {
+                    stride%=length;
+                    w.sound.Foot(pos,hero,species,1,speed<2.6f);
+                }
+            }
+        }
         if (actor && (actor.UsesRig || !shooting || !actor.Running))
         {
             if (!actor.Running) shooting = false;
             var source = actor.model;
             bool moving = travelled.sqrMagnitude > .00000001f;
-            if (moving && !aiming && wish.sqrMagnitude > .0001f) body.transform.forward = wish;
+            if (Striking) body.transform.forward = strikeHeading;
+            else if (!faceCameraHeading && moving && !aiming && wish.sqrMagnitude > .0001f) body.transform.forward = wish;
             string clip = !grounded && !inWater ? source.jumpClip : moving ? source.walkClip : source.idleClip;
             if (!source.motions.Exists(m => m.name == clip)) clip = source.idleClip;
             actor.SetLocomotion(clip);
@@ -379,11 +489,21 @@ public class PlayerController
         {
             Vector3 sp = np;
             sp.y = (Mathf.Floor(pos.y / vs + Eps) + 1f) * vs;
-            if (!Blocked(sp, vs)) pos = sp;
+            if (!Blocked(sp, vs)) { pos = sp; return; }
+            // У поднятой рамы нижняя планка на клетку выше обычной ступеньки.
+            // Перешагиваем её только в проходе с ослабленной сеткой.
+            if (grounded && BodyManager.Instance)
+            {
+                var box=Bounds;
+                box.center+=d+d.normalized*vs;
+                BodyManager.NetBlocks(w,box,out bool loose,Mathf.RoundToInt(sp.y/vs));
+                sp.y+=vs;
+                if (loose && !Blocked(sp,vs) && !Blocked(new Vector3(pos.x,sp.y,pos.z),vs)) pos=sp;
+            }
         }
     }
 
-    void MoveY(float dy, float vs)
+    void MoveY(float dy, float vs, Vector3 wish)
     {
         if (Mathf.Abs(dy) < 1e-9f) return;
         int n = Mathf.Max(1, Mathf.CeilToInt(Mathf.Abs(dy) / (vs * 0.5f)));
@@ -394,6 +514,10 @@ public class PlayerController
             np.y += sdy;
             if (!Blocked(np, vs)) { pos = np; continue; }
 
+            // Перекладина шире проволоки. У самой сетки отводим корпус
+            // на долю клетки, если иначе голова заденет выступ снизу.
+            if (sdy > 0 && wish.sqrMagnitude > .01f && BackOffLedge(np,wish.normalized,vs))
+                continue;
             if (sdy < 0f)
             {
                 float top = (Mathf.Floor(np.y / vs + Eps) + 1f) * vs;

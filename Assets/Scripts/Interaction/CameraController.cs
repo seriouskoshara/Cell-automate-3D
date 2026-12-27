@@ -3,7 +3,7 @@ using UnityEngine;
 public class CameraController
 {
     public float yaw = 35f;
-    public float pitch = 80f;
+    public float pitch = 90f;
     public enum HeightMode
     {
         [InspectorName("Плавное слежение")] Damped,
@@ -43,6 +43,15 @@ public class CameraController
     public void Rotate(int dir, float dt)
     {
         yaw += dir * 90f * dt;
+    }
+
+    // При наклоне 90° transform.forward смотрит в землю. Направление по земле задаёт азимут.
+    internal static Vector3 Heading(float yaw) => Quaternion.Euler(0, yaw, 0) * Vector3.forward;
+
+    internal void Turn(float mouseX, float sensitivity)
+    {
+        // Мышь уже передаёт перемещение за кадр.
+        yaw = Mathf.Repeat(yaw + mouseX * sensitivity, 360f);
     }
 
     public void Zoom(float scroll)

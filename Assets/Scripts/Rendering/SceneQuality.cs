@@ -13,6 +13,8 @@ internal sealed class SceneQuality
     UniversalRenderPipelineAsset pipeline;
     Camera camera;
     bool cycling;
+    static readonly int NightFill=Shader.PropertyToID("_CellNightFill");
+    Vector4 oldFill;
     readonly FrameTiming[] timing = new FrameTiming[1];
     double frame, gpu, cpu;
     int samples, gpuSamples;
@@ -27,6 +29,7 @@ internal sealed class SceneQuality
             camera = target;
             background = target.backgroundColor;
             ambient = RenderSettings.ambientLight;
+            oldFill=Shader.GetGlobalVector(NightFill);
             pipeline = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (pipeline)
             {
@@ -71,6 +74,8 @@ internal sealed class SceneQuality
         sun.intensity = intensity * Mathf.Lerp(o.moonlight,o.daylight,day) * Mathf.Sqrt(Mathf.Abs(altitude));
         float exposure = Mathf.Lerp(.18f+.5f*o.moonlight,1,day);
         RenderSettings.ambientLight = Color.Lerp(o.moonColor*.12f,ambient,day);
+        // Мягкий рассеянный свет в тени крыши, пропорциональный свету луны.
+        Shader.SetGlobalVector(NightFill,(Vector4)o.moonColor*((1-day)*o.moonlight*.27f));
         target.backgroundColor = Color.Lerp(new Color(.016f,.025f,.08f),background,day);
         return exposure;
     }
@@ -78,6 +83,7 @@ internal sealed class SceneQuality
     void RestoreDay()
     {
         cycling = false;
+        Shader.SetGlobalVector(NightFill,oldFill);
         if (sun) { sun.transform.rotation = rotation; sun.intensity = intensity; sun.color = color; }
         if (camera) camera.backgroundColor = background;
         RenderSettings.ambientLight = ambient;

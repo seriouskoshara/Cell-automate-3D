@@ -37,14 +37,63 @@ public partial class BodyManager
         };
     }
 
+    // Отбираем исходные пробы по меткам материалов. Жидкость может
+    // находиться в соседнем чанке за любой из шести граней.
+    const byte Dry = 1, NearLiquid = 2, Sampled = 4;
+    byte[] fluidChunks;
+    bool anyLiquid;
+
+    bool NearWater(int ch)
+    {
+        if (fluidChunks[ch]==0)
+        {
+            var flags=w.materials.Flags(ch);
+            for (int face=0; face<6 && (flags & ChunkFlags.Liquid)==0; face++)
+            {
+                int next=w.Neighbor(ch,face);
+                if (next>=0) flags |= w.materials.Flags(next);
+            }
+            fluidChunks[ch]=(flags & ChunkFlags.Liquid)!=0 ? NearLiquid : Dry;
+        }
+        return (fluidChunks[ch] & NearLiquid)!=0;
+    }
+
+    void CacheSample(int i, Fluid sample)
+    {
+        fluid[i]=sample;
+        fluidChunks[i >> VoxelWorld.ChunkShift] |= Sampled;
+    }
+
+    // Между кадрами PhysX может сделать ещё один шаг. Пропускаем только
+    // тела с тем же положением, вдали от всех проб, включая перенесённые.
+    bool HasWaterSample(Body b)
+    {
+        if (fluidChunks==null || !b.footprintValid || b.maxCell.x<0 ||
+            footprintWindow!=w.WindowVersion || footprintLoad!=w.loadVersion) return true;
+        var lo=b.minCell;
+        var hi=b.maxCell;
+        const int bits=VoxelWorld.ChunkBits;
+        for (int y=Mathf.Max(0,lo.y-1)>>bits; y<=Mathf.Min(w.sy-1,hi.y+1)>>bits; y++)
+        for (int z=lo.z>>bits; z<=hi.z>>bits; z++)
+        for (int x=lo.x>>bits; x<=hi.x>>bits; x++)
+            if ((fluidChunks[w.Slot(x,y,z)] & Sampled)!=0) return true;
+        return false;
+    }
+
     // Сохраняем жидкость в самой клетке; если тело её вытеснило, берём пробы вокруг.
     void ComputeFluid()
     {
         fluid.Clear();
         fluidQ.Clear();
+        anyLiquid=false;
+        if (fpList.Count==0) return;
+        if (fluidChunks==null || fluidChunks.Length!=w.chunkCount) fluidChunks=new byte[w.chunkCount];
+        else System.Array.Clear(fluidChunks,0,fluidChunks.Length);
         for (int q = 0; q < fpList.Count; q++)
         {
             int i = fpList[q];
+            if (!NearWater(i >> VoxelWorld.ChunkShift)) continue;
+            anyLiquid=true;
             int x, y, z;
             w.Coords(i, out x, out y, out z);
             Fluid sample = SampleLiquid(i, x, y, z);
@@ -68,7 +117,7 @@ public partial class BodyManager
                 sample.density = weight / volume;
                 sample.velocity /= volume;
             }
-            fluid[i] = sample;
+            CacheSample(i,sample);
             fluidQ.Enqueue(i);
         }
 
@@ -85,7 +134,7 @@ public partial class BodyManager
                 if (!w.In(nx, y, nz)) continue;
                 int j = w.Idx(nx, y, nz);
                 if (!fp.Contains(j) || fluid.ContainsKey(j)) continue;
-                fluid[j] = fi;
+                CacheSample(j,fi);
                 fluidQ.Enqueue(j);
             }
         }
@@ -95,8 +144,10 @@ public partial class BodyManager
     // до запуска фонового тика, чтобы FixedUpdate не читал меняющийся состав мира.
     void ComputeBuoyancy()
     {
+        if (!anyLiquid) return;
         foreach (int i in fpList)
         {
+            if ((fluidChunks[i >> VoxelWorld.ChunkShift] & NearLiquid)==0) continue;
             w.Coords(i, out int x, out int y, out int z);
             for (int dy = -1; dy <= 1; dy += 2)
             {
@@ -105,7 +156,7 @@ public partial class BodyManager
                 int j = w.Idx(x, ny, z);
                 if (fp.Contains(j)) continue;
                 Fluid sample = SampleLiquid(j, x, ny, z);
-                if (sample.f > 0f) fluid[j] = sample;
+                if (sample.f > 0f) CacheSample(j,sample);
             }
         }
     }
@@ -134,6 +185,11 @@ public partial class BodyManager
             }
 
             Matrix4x4 m = b.go.transform.localToWorldMatrix;
+            if (m.Equals(b.footprintMatrix) && !HasWaterSample(b))
+            {
+                b.subFrac=0;
+                continue;
+            }
             float vs = b.vs;
             float fcell = vs * vs * vs * massScale * g * buoyancyScale;
             Vector3 com = b.rb.worldCenterOfMass;

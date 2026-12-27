@@ -14,6 +14,7 @@ internal sealed class WorldWindow : IDisposable
     readonly List<WorldColumn> outgoing = new List<WorldColumn>();
     readonly Stack<WorldColumn> pool = new Stack<WorldColumn>();
     readonly Dictionary<(int x,int z), WorldColumn> ready = new();
+    readonly List<(int x,int z)> readColumns = new();
     readonly List<WorldColumn> reading = new();
     readonly List<(int x,int z)> expired = new();
     readonly List<(int priority,int x,int z)> tiles = new();
@@ -78,9 +79,15 @@ internal sealed class WorldWindow : IDisposable
 
     void ReadTiles()
     {
-        foreach (var column in reading)
+        // Пока идёт чтение, Follow и Flush не используют пул до FinishIO.
+        // Первое заполнение резерва выделяет около 12 МБ в SampleScene за один пакет.
+        // При повторе после ошибки сохраняем уже выделенные снимки.
+        for (int i=0;i<readColumns.Count;i++)
         {
-            column.Reset(column.x,column.z);
+            if (i==reading.Count) reading.Add(Take());
+            var column=reading[i];
+            var (x,z)=readColumns[i];
+            column.Reset(x,z);
             archive.Load(column);
         }
     }
@@ -177,16 +184,14 @@ internal sealed class WorldWindow : IDisposable
         if (tiles.Count==0) { settledDepth=depth; return; }
         tiles.Sort();
         int count=Math.Min(tiles.Count,Math.Clamp(TilesPerBatch,1,MaxBatch));
+        readColumns.Clear();
         for (int i=0;i<count;i++)
         {
             var (_,tx,tz)=tiles[i];
             for (int z=Math.Max(tz,z0);z<Math.Min(tz+side,z1);z++)
             for (int x=Math.Max(tx,x0);x<Math.Min(tx+side,x1);x++)
             {
-                if (!Missing(x,z)) continue;
-                var c=Take();
-                c.Reset(x,z);
-                reading.Add(c);
+                if (Missing(x,z)) readColumns.Add((x,z));
             }
         }
         sourceVersion=w.WindowVersion;
@@ -265,7 +270,10 @@ internal sealed class WorldWindow : IDisposable
         w.SetWindow(targetX,targetZ);
         foreach (var column in incoming) column.Install(w,ops,particles);
         if (Lifetimes!=null)
+        {
+            w.materials.Prepare(Lifetimes);
             foreach (var column in incoming) ResumeLifetimes(column);
+        }
         // Новая и противоположная границы получили новых соседей, включая диагонали.
         for (int z=0;z<w.ncz;z++)
         for (int x=0;x<w.ncx;x++)
@@ -292,7 +300,8 @@ internal sealed class WorldWindow : IDisposable
     }
 
     // Геометрическое распределение времени до распада вместо обхода каждого пропущенного тика.
-    // Действуют только таймеры одиночных газов и эффектов. Контакты требуют загруженных соседей.
+    // Учитываем догорание уже зажжённых блоков. Контакты и выбросы пламени
+    // требуют загруженных соседей, задним числом их не воспроизводим.
     void ResumeLifetimes(WorldColumn column)
     {
         if (column.savedTick<0 || column.savedTick>=w.SimulationTicks) return;
@@ -300,13 +309,22 @@ internal sealed class WorldWindow : IDisposable
         for (int y=0;y<w.ncy;y++)
         {
             int ch=w.Slot(column.x,y,column.z);
-            if ((w.materials.Flags(ch) & (ChunkFlags.Gas|ChunkFlags.Effect))==0) continue;
+            if ((w.materials.Flags(ch) & (ChunkFlags.Gas|ChunkFlags.Effect|ChunkFlags.TickRule))==0) continue;
             int first=w.ChunkBase(ch);
             for (int i=first;i<first+VoxelWorld.ChunkVolume;i++)
             {
                 byte m=w.g[i];
-                if (m==0 || m>=reg.n || reg.lifeCh[m]<=0 || w.IsMixed(i)) continue;
+                if (m==0 || m>=reg.n || w.IsMixed(i)) continue;
                 long left=w.SimulationTicks-column.savedTick;
+                var timer=reg.tickRules[m];
+                if (timer?.pulse!=null)
+                {
+                    if (left>=w.state[i]) ops.TransformExact(i,timer.residue,ch,w.mass[i]);
+                    else w.state[i]-=(byte)left;
+                    w.newState[i]=w.state[i];
+                    continue;
+                }
+                if (reg.lifeCh[m]<=0) continue;
                 // Ограничиваем цепочку числом материалов на случай циклических карточек.
                 for (int k=0;k<reg.n && left>0 && m!=0 && m<reg.n;k++)
                 {

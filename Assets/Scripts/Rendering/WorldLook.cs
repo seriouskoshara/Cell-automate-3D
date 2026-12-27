@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
 
 // Временные настройки камеры игры. Исходный профиль сцены остаётся неизменным.
@@ -15,6 +16,40 @@ internal sealed class WorldLook
     readonly Bloom bloom;
     readonly ColorAdjustments grading;
     readonly Vignette vignette;
+    readonly Material outline;
+    readonly OutlinePass pass;
+    bool drawOutline;
+
+    // Собственный проход только у игровой камеры, после непрозрачных объектов.
+    // Смешивание аппаратное, без дополнительной копии цвета.
+    sealed class OutlinePass : ScriptableRenderPass
+    {
+        readonly Material material;
+        sealed class Data { public Material material; }
+        internal OutlinePass(Material material)
+        {
+            this.material=material;
+            renderPassEvent=RenderPassEvent.BeforeRenderingTransparents;
+            ConfigureInput(ScriptableRenderPassInput.Depth);
+        }
+        public override void RecordRenderGraph(RenderGraph graph,ContextContainer frame)
+        {
+            var resources=frame.Get<UniversalResourceData>();
+            using var builder=graph.AddRasterRenderPass<Data>("Voxel depth outline",out var data);
+            data.material=material;
+            builder.UseTexture(resources.cameraDepthTexture);
+            builder.SetRenderAttachment(resources.activeColorTexture,0,AccessFlags.ReadWrite);
+            builder.SetRenderAttachmentDepth(resources.activeDepthTexture,AccessFlags.Read);
+            builder.SetRenderFunc(static (Data d,RasterGraphContext ctx)=>
+                ctx.cmd.DrawProcedural(Matrix4x4.identity,d.material,0,MeshTopology.Triangles,3));
+        }
+    }
+
+    void BeforeCamera(ScriptableRenderContext context,Camera target)
+    {
+        if(drawOutline && camera && camera.gameObject==target.gameObject)
+            camera.scriptableRenderer.EnqueuePass(pass);
+    }
 #if UNITY_EDITOR
     bool restoreLightIcons;
 
@@ -34,6 +69,13 @@ internal sealed class WorldLook
 
     public WorldLook(Camera target)
     {
+        var shader=Resources.Load<Shader>("DepthOutline");
+        if(shader && shader.isSupported)
+        {
+            outline=new Material(shader) { hideFlags=HideFlags.HideAndDontSave };
+            pass=new OutlinePass(outline);
+            RenderPipelineManager.beginCameraRendering+=BeforeCamera;
+        }
         camera = target.GetUniversalAdditionalCameraData();
         oldDepth = camera.requiresDepthOption;
         oldColor = camera.requiresColorOption;
@@ -67,7 +109,13 @@ internal sealed class WorldLook
         camera.renderPostProcessing = enabled || originalPost;
         camera.antialiasing = enabled && world.smoothEdges
             ? AntialiasingMode.SubpixelMorphologicalAntiAliasing : originalAA;
+        drawOutline=enabled && outline && world.graphics.depthOutline>0;
         if (!enabled) return;
+        if(drawOutline)
+        {
+            outline.SetFloat("_DepthStep",1.5f*world.voxelSize);
+            outline.SetFloat("_Opacity",world.graphics.depthOutline);
+        }
         bloom.threshold.Override(1.15f);
         bloom.intensity.Override(world.bloomIntensity);
         grading.contrast.Override(world.contrast);
@@ -75,8 +123,12 @@ internal sealed class WorldLook
         vignette.intensity.Override(world.edgeShade);
     }
 
+    internal void Suspend() => drawOutline=false;
+
     public void Dispose()
     {
+        RenderPipelineManager.beginCameraRendering-=BeforeCamera;
+        if(outline) Object.Destroy(outline);
 #if UNITY_EDITOR
         RestoreLightIcons();
 #endif

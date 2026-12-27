@@ -5,7 +5,7 @@ using System.Collections.Generic;
 // с рамкой шириной в одну клетку. Память маршрутов общая для всех высот.
 internal sealed class LiquidSurface
 {
-    const int Member = -1, Done = -2, Border = -3;
+    const int Member = -1, Done = -2, Border = -3, Fed = -4;
     const float Eps = 1e-6f;
     readonly SimContext c;
     readonly VoxelWorld w;
@@ -81,11 +81,8 @@ internal sealed class LiquidSurface
         if (y + 1 >= w.sy || w.mass[i] < 1f - Eps) return -1;
         int top = horizontal[p] + vertical[y + 1];
         if (w.g[top] != w.g[i] || w.mass[top] < LiquidSystem.Unit - Eps || !Available(top)) return -1;
-        if (!w.IsMixed(i) && !w.IsMixed(top)) return top;
-        return w.Mixture(i).CanCombine(w.Mixture(top)) ? top : -1;
+        return w.CanMix(i, top) ? top : -1;
     }
-
-    int Level(int p, int i) => Feed(p, i) >= 0 ? 5 : LiquidSystem.Units(w.mass[i]);
 
     bool Drop(int p, byte m)
     {
@@ -133,7 +130,10 @@ internal sealed class LiquidSurface
         {
             int p = component[head];
             int i = Cell(p);
-            int level = Level(p, i);
+            // До начала переноса содержимое не меняется. При добавлении
+            // в компонент уже проверили, доступна ли вода сверху.
+            int level = route[p] == Fed ? 5 : LiquidSystem.Units(w.mass[i]);
+            route[p] = Member;
             highest = Math.Max(highest, level);
             if (level < 4) Offer(p, level, ref lowest);
             for (int k = 0; k < 4; k++)
@@ -147,10 +147,10 @@ internal sealed class LiquidSurface
                     Offer(q, Drop(q, m) ? -1 : 0, ref lowest);
                     continue;
                 }
-                if (w.g[j] != m || LiquidSystem.Units(w.mass[j]) == 0 ||
-                    (!Open(q) && Feed(q, j) < 0)) continue;
-                if ((w.IsMixed(i) || w.IsMixed(j)) && !w.Mixture(i).CanCombine(w.Mixture(j))) continue;
-                route[q] = Member;
+                if (w.g[j] != m || LiquidSystem.Units(w.mass[j]) == 0) continue;
+                bool open = Open(q);
+                if ((!open && Feed(q, j) < 0) || !w.CanMix(i, j)) continue;
+                route[q] = open ? Member : Fed;
                 component.Add(q);
             }
         }
@@ -203,12 +203,14 @@ internal sealed class LiquidSurface
                 }
                 if (route[q] != Member) continue;
                 int i = Cell(q), j = Cell(p);
-                if ((w.IsMixed(i) || w.IsMixed(j)) && !w.Mixture(j).CanCombine(w.Mixture(i))) continue;
+                if (!w.CanMix(j, i)) continue;
                 route[q] = p;
-                if (Level(q, i) >= lowest + 2 &&
+                int top = Feed(q, i);
+                int level = top >= 0 ? 5 : LiquidSystem.Units(w.mass[i]);
+                if (level >= lowest + 2 &&
                     (lowest >= 0 || w.mass[i] >= 2 * LiquidSystem.Unit - Eps || route[p] == p))
                 {
-                    if (Relay(q)) { budget--; break; }
+                    if (Relay(q, i, top)) { budget--; break; }
                 }
                 else queue.Add(q);
             }
@@ -222,10 +224,8 @@ internal sealed class LiquidSurface
         return Available(i) && (w.g[i] == 0 || w.g[i] == m);
     }
 
-    bool Relay(int p)
+    bool Relay(int p, int source, int top)
     {
-        int source = Cell(p);
-        int top = Feed(p, source);
         path.Clear();
         while (true)
         {

@@ -10,6 +10,17 @@ public static class HouseCheck
     const string Key="HouseCheck.Run";
     public static void Stand() => Run(SettlementMode.House);
     public static void Village() => Run(SettlementMode.Impact);
+    public static void Skirmish()
+    {
+        SessionState.SetBool(Key+".fight",true);
+        Run(SettlementMode.Village);
+    }
+
+    public static void Campaign()
+    {
+        SessionState.SetBool(Key+".campaign",true);
+        Run(SettlementMode.Impact);
+    }
 
     static void Run(SettlementMode mode)
     {
@@ -30,7 +41,8 @@ public static class HouseCheck
         world.houseTurns=1;
         world.randomSeed=false;
         world.seed=777;
-        world.windowRadius=6;
+        world.villageEnemies=mode==SettlementMode.Village;
+        world.windowRadius=world.villageEnemies ? 9 : 6;
         world.playerDiameterCells=6;
         SessionState.SetBool(Key,true);
         EditorApplication.EnterPlaymode();
@@ -47,6 +59,10 @@ public static class HouseCheck
             int start=Time.frameCount;
             HingeJoint door=null;
             VillageRoute route=null;
+            StreetFight fight=SessionState.GetBool(Key+".fight",false) ? new StreetFight() : null;
+            SessionState.SetBool(Key+".fight",false);
+            RunScenario scenario=SessionState.GetBool(Key+".campaign",false) ? new RunScenario() : null;
+            SessionState.SetBool(Key+".campaign",false);
             float openedAt=0, pushedAt=-1;
             int frame=-1;
             EditorApplication.update+=Tick;
@@ -56,6 +72,20 @@ public static class HouseCheck
                 {
                     if (EditorApplication.timeSinceStartup-begin>180) throw new TimeoutException();
                     if (Time.frameCount<start+12) return;
+                    if(fight!=null)
+                    {
+                        if(!fight.Tick(controller)) return;
+                        EditorApplication.update-=Tick;
+                        EditorApplication.Exit(0);
+                        return;
+                    }
+                    if(scenario!=null)
+                    {
+                        if(!scenario.Tick(controller,EditorApplication.timeSinceStartup)) return;
+                        EditorApplication.update-=Tick;
+                        EditorApplication.Exit(0);
+                        return;
+                    }
                     if (route!=null)
                     {
                         if (!route.Tick(controller)) return;

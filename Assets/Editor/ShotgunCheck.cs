@@ -63,6 +63,7 @@ public static class ShotgunCheck
         if (mount.Left.position.y >= tip.y) throw new Exception("Barrel hinge");
         mount.Hinge(0);
         if (Vector3.Distance(tip,mount.Left.position) > .001f) throw new Exception("Barrel reset");
+        CheckReload(actor,mount);
         var rig = equipped.rig;
         var pose = new System.Collections.Generic.Dictionary<int,Vector3>();
         var host = rig.MainPoint(equipped);
@@ -109,6 +110,37 @@ public static class ShotgunCheck
         var reg = new MaterialRegistry();
         reg.Build(lib,30);
         CheckEffects(lib, reg);
+    }
+
+    static void CheckReload(BlockModelActor actor, WeaponMount mount)
+    {
+        int released=0, grabbed=0;
+        var rig=actor.model.rig;
+        actor.Marker+=marker=>{
+            if(marker==rig.releaseEvent) released++;
+            if(marker==rig.grabEvent) grabbed++;
+        };
+        actor.SetLocomotion(actor.model.walkClip);
+        actor.PlayUpper(actor.model.shotClip);
+        mount.SyncReload(0);
+        if (actor.CurrentClip!=actor.model.shotClip) throw new Exception("Потеря отдачи");
+        mount.SyncReload(.4f);
+        actor.Advance(.1f);
+        var open=mount.Left.position;
+        actor.Advance(2);
+        if (released!=1 || grabbed!=0 || !actor.Running ||
+            Vector3.Distance(mount.Left.position,open)>.001f)
+            throw new Exception("Клип опередил таймер перезарядки");
+        mount.SyncReload(.62f);
+        actor.Advance(.1f);
+        if (Vector3.Angle(mount.Left.forward,mount.Handle.forward)<31)
+            throw new Exception("Закрыто при вставке патрона");
+        mount.SyncReload(1);
+        actor.SetLocomotion(actor.model.walkClip);
+        actor.Advance(.02f);
+        if (released!=1 || grabbed!=1 || actor.CurrentClip!=actor.model.walkClip ||
+            Vector3.Angle(mount.Left.forward,mount.Handle.forward)>.1f)
+            throw new Exception("Возврат рук и шага после перезарядки");
     }
 
     public static void CheckParticles()

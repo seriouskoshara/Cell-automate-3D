@@ -131,7 +131,7 @@ internal sealed class AssetElementDrawer : PropertyDrawer
         "fragmentSpin" => "Вращение, °/с", "fragmentStretch" => "Вытягивание", "fragmentExtras" => "Доп. частиц",
         "minMass" => field.propertyPath.StartsWith("materials.") ? "Порог слияния" : "Мин. масса",
         "flowDamping" => "Скорость переноса", "erodibility" => "Размываемость", "strength" => "Прочность",
-        "indestructible" => "Неразрушаемый", "stateKind" => "Тип состояния", "stateMerge" => "Слияние состояний",
+        "damageThreshold" => "Порог повреждения", "indestructible" => "Неразрушаемый", "stateKind" => "Тип состояния", "stateMerge" => "Слияние состояний",
 
         "trigger" => "Условие запуска", "materialX" => "Материал X", "materialY" => "Материал Y",
         "condX" => "Условия для X", "condY" => "Условия для Y", "sets" => "Варианты исхода",

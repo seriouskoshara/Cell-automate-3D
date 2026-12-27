@@ -1,0 +1,224 @@
+using System;
+using System.Linq;
+using System.Text;
+using UnityEngine;
+
+internal static class RunTests
+{
+    static void Check(bool ok,string detail)
+    {
+        if(!ok) throw new InvalidOperationException(detail);
+    }
+
+    internal static void Census(VillagePlan plan,VillagePopulation p)
+    {
+        if(!p.Run) Check(p.all.Count(c=>c.Person)==plan.residents-1,"Жильцы и герой");
+        else Check(p.all.All(c=>plan.InZone(c.position/.25f)),"Снаружи есть заражённый");
+        Check(p.all.Select(c=>c.id).Distinct().Count()==p.all.Count,"ID жителей");
+        Check(p.rifles.Count+1==plan.farms.Count(f=>f.people>0),"Ружья и дворы");
+        Check(p.all.All(c=>c.lot<0 || plan.farms[c.lot].people>0),"Обитатель пустого двора");
+        if(!p.Run) Check(p.all.All(c=>c.spouse==0 || p.all.Any(a=>a.root==c.spouse && a.spouse==c.root)),"Связи супругов");
+        if(!p.Run) Check(p.all.Count(c=>c.pen!=null)==plan.farms.Sum(f=>f.pens.Sum(b=>b.group.Length)),"Группы и реестр");
+        if(!p.Run) return;
+        Check(p.drops.Count(d=>d.component)==10 && p.drops.All(d=>plan.InZone(d.position/.25f)),"Комплект внутри стены");
+        int street=plan.StreetPoint(plan.home).x;
+        Check(p.drops.Count(d=>d.slot && d.position.x/.25f<street)==1 &&
+            p.drops.Count(d=>d.slot && d.position.x/.25f>street)==1,"Слот с каждой стороны от калитки");
+        var gun=new Shotgun();
+        foreach(var d in p.drops.Where(d=>d.component).Take(5)) p.Apply(d,false);
+        p.Assemble(gun);
+        var right=gun.Build(1).round;
+        Check(gun.Build(0).round.power==108 && right.payload==GunCard.Blast && right.power==72,"Программы пробоя");
+    }
+
+    static void Wall(MaterialLibrary lib,bool diagonal, bool blast)
+    {
+        var registry=new MaterialRegistry();
+        registry.Build(lib,30);
+        var e=new TestFixture(registry,777,1,3,6,30).Make(48,32,48);
+        var fp=new FreeParticles(e.w,e.ops,registry,128);
+        fp.SetLibrary(lib);
+        byte hull=fp.hull;
+        Check(hull>0 && MaterialStrength.Get("Hull",MatKind.Solid)==250,"Прочность оболочки");
+        var v=diagonal ? new Vector3(1,0,1).normalized : Vector3.right;
+        var at=new Vector3(16.5f,14.5f,16.5f);
+        for(int x=0;x<48;x++)
+        for(int z=0;z<48;z++)
+        {
+            float depth=Vector3.Dot(new Vector3(x-16,0,z-16),v);
+            if(depth<0 || depth>=8) continue;
+            for(int y=1;y<32;y++) e.ops.Create(e.w.Idx(x,y,z),hull);
+        }
+        var center=Vector3Int.FloorToInt(at);
+        int index=e.w.Idx(16,14,16);
+        for(int i=0;i<100;i++) fp.Breach(center,v,i%2==0?32:96);
+        Check(e.w.g[index]==hull && fp.dmg[index]==0,"Слабые выстрелы накапливают урон");
+        var gun=new Shotgun(lib,registry);
+        gun.programs[0]=new[]{GunCard.Stone,GunCard.Power,GunCard.Power,blast?GunCard.Blast:GunCard.Power};
+        var shots=new Projectiles(e.w,registry,fp,e.ops,lib);
+        try
+        {
+            var r=gun.Build(0).round;
+            for(int i=0;i<12;i++)
+            {
+                shots.Spawn(at-10*v,v*r.speed,at,r);
+                for(int j=0;j<12;j++) shots.Step(.02f);
+                if(i==0) Check(fp.dmg[index]>0 && e.w.g[index]==hull,"Усиленный выстрел не оставил урон");
+            }
+            for(int y=6;y<20;y++)
+            for(int x=12;x<32;x++)
+            for(int z=12;z<32;z++)
+                if(Mathf.Abs((x-16)*v.z-(z-16)*v.x)<=3)
+                    Check(e.w.g[e.w.Idx(x,y,z)]==0,$"Неполный пролом {x},{y},{z}, диагональ {diagonal}");
+        }
+        finally { shots.Dispose(); }
+    }
+
+    internal enum Pair { Automatic, Manual, Fan }
+    internal static void Escape(VillagePlan plan,MaterialLibrary lib,StringBuilder report,Pair mode=Pair.Automatic)
+    {
+        const float vs=.25f;
+        int x=plan.impact.x+plan.InsideRadius,z=plan.impact.z;
+        var reg=new MaterialRegistry();
+        reg.Build(lib,30);
+        var e=new TestFixture(reg,777,1,3,6,30).Make(96,256,96);
+        var w=e.w;
+        var fp=new FreeParticles(w,e.ops,reg,64);
+        fp.SetLibrary(lib);
+        var generator=new ColumnGenerator(plan.Seed,256,new GenSettings(),lib,plan);
+        var col=new WorldColumn(16);
+        w.SetWindow((x>>4)-2,(z>>4)-2);
+        for(int i=0;i<6;i++)
+        for(int j=0;j<6;j++)
+        {
+            col.Reset((x>>4)-2+i,(z>>4)-2+j);
+            generator.Fill(col);
+            col.IndexMaterials();
+            col.Install(w,e.ops,fp);
+        }
+        var walker=new PlayerController(w,reg){height=12*vs,radius=3*vs};
+        using var campaign=new VillagePopulation(plan,vs);
+        var gun=new Shotgun(lib,reg);
+        foreach(var item in campaign.drops.Where(d=>d.component).Take(5)) campaign.Apply(item,false);
+        campaign.Assemble(gun);
+        if(mode!=Pair.Automatic)
+        {
+            campaign.Connect(w,reg,e.ops,walker,null,lib,null);
+            if(mode==Pair.Fan) campaign.bag.Add(new VillagePopulation.Relic{split=true});
+            var draft=new VillagePopulation.Draft(campaign);
+            if(mode==Pair.Fan) Check(draft.Choose(0,1),"Выбор веера");
+            else Check(draft.build.SetCard(draft.parts,1,3,GunCard.Power),"Вторая пуля без взрыва");
+            draft.Refresh();
+            Check(draft.Commit(gun),"Сборка для маршрута");
+        }
+        var shots=new Projectiles(w,reg,fp,e.ops,lib);
+        try
+        {
+            int y=60;
+            while(y>0 && !reg.Walkable(w.g[w.Idx(x-10,y,z)])) y--;
+            var start=new Vector3(x-10,y+3,z+.5f)*vs;
+            walker.pos=start;
+            void Walk(int steps)
+            {
+                for(int i=0;i<steps && !campaign.won;i++)
+                {
+                    walker.Step(.02f,0,vs,1,0,i==23 || i==49);
+                    campaign.CheckExit(walker.pos,walker.radius,.02f);
+                }
+            }
+            Walk(70);
+            Check(!campaign.won && walker.pos.x/vs<x,"Проход без оружия");
+            int count=0, peak=0;
+            var muzzle=new Vector3(x-10,y+9.5f,z+.5f);
+            while(count<12 && Enumerable.Range(0,9).Any(i=>w.g[w.Idx(x+i,y+9,z)]==fp.hull))
+            {
+                gun.Tick(2);
+                Check(gun.Fire(out var shot),"Очередь оружия");
+                for(int j=0;j<shot.Count;j++)
+                {
+                    var offset=shot.SplitOffset(j);
+                    var dir=new Vector3(1,offset.y,-offset.x).normalized;
+                    shots.Spawn(muzzle,dir*shot.round.speed,muzzle+dir*10,shot.round);
+                }
+                peak=Math.Max(peak,shots.Count);
+                for(int i=0;i<10;i++) shots.Step(.02f);
+                count++;
+            }
+            // Выгрузка и восстановление всех колонок, затронутых прорезью.
+            for(int i=x>>4;i<=(x+9)>>4;i++)
+            for(int j=(z-6)>>4;j<=(z+6)>>4;j++)
+            {
+                col.Capture(w,fp,i,j);
+                col.IndexMaterials();
+                col.Install(w,e.ops,fp);
+            }
+            Walk(90);
+            Check(campaign.won,$"Не прошёл через пролом {count} выстрелов, {walker.pos/vs}, стена {x}, грунт {y}");
+            report.AppendLine($"PASS Выход 6 × 12 после возврата колонок, семя {plan.Seed}, {mode}, выстрелов {count}, пик пуль {peak}");
+        }
+        finally { walker.Dispose(); shots.Dispose(); }
+    }
+
+    internal static void CheckRun(VillagePlan plan,MaterialLibrary lib,StringBuilder report)
+    {
+        var timer=new EvolutionClock(new float[]{1,2,4,8});
+        var marks=new[]{1,3,7,15,23,31};
+        timer.Advance(0,_=>throw new InvalidOperationException("Пауза"));
+        for(int i=0;i<marks.Length;i++)
+        {
+            timer.Advance(marks[i]*60-timer.elapsed-.25,_=>throw new InvalidOperationException("Ранний импульс"));
+            timer.Advance(.25,n=>Check(n==i+1,"Номер цикла"));
+            Check(timer.cycle==i+1,"Пропущен импульс");
+        }
+        var fast=new EvolutionClock(new[]{.1f});
+        fast.Advance(18,_=>{});
+        Check(fast.cycle==3,"Дробный интервал");
+        report.AppendLine("PASS Импульсы 1/3/7/15/23/31, пауза, три шага за кадр");
+        using var p=new VillagePopulation(plan,.25f);
+        using var copy=new VillagePopulation(plan,.25f);
+        Census(plan,p);
+        var config=new EvolutionSettings { division=0,perLevel=0 };
+        p.Configure(config);
+        copy.Configure(config);
+        copy.all.Reverse();
+        p.Mutate(1);
+        p.Mutate(1);
+        copy.Mutate(1);
+        Check(p.all.All(c=>c.traits.Count==1 && copy.all.Any(a=>a.id==c.id && a.position==c.position &&
+            a.kind==c.kind && c.traits.SequenceEqual(a.traits))),"Зависимость эволюции от порядка");
+        var parent=p.all.First(c=>c.rifle!=null);
+        parent.life.SetFraction(.5f);
+        var rifle=parent.rifle;
+        config.division=1;
+        p.Configure(config);
+        p.all.RemoveAll(c=>c!=parent);
+        p.Mutate(2);
+        Check(p.all.Count==2 && !parent.life.Dead,"Первый митоз");
+        p.Mutate(3);
+        Check(p.all.Count==4 && p.all.Count(c=>c.rifle==rifle && rifle.holder==c.id)==1 &&
+            p.all.All(c=>c.generation==2 && Mathf.Approximately(c.life.HP/c.life.Max,.5f)),"Наследование митоза");
+        foreach(var c in p.all)
+        {
+            c.life.Hit(new ActorHit(100000,DamageType.Physical,"Тест"));
+            p.Loot(c);
+        }
+        Check(p.drops.Count(d=>d.fixedPart==GunPart.Fork)==1,"Одна развилка на родословную");
+        Check(p.drops.Count(d=>d.split)==3,"Гарантированные награды трёх делений");
+        var origin=(Vector3)plan.impact*.25f;
+        p.CheckExit(origin,.75f,.05f);
+        p.CheckExit(origin+Vector3.right*(plan.outerRadius+4)*.25f,.75f,.05f);
+        Check(!p.won,"Выход телепортом");
+        for(int r=plan.InsideRadius-1;r<=plan.outerRadius+3;r++)
+            p.CheckExit(origin+Vector3.right*r*.25f,.75f,.05f);
+        Check(p.won,"Выход за край");
+        report.AppendLine("PASS Реестр, порядок мутаций, митоз 1 → 2 → 4, один ТОЗ, награды, граница");
+        if(Application.isPlaying)
+        {
+            WorkshopTests.Run(plan,lib,report);
+            Escape(plan,lib,report);
+        }
+        Wall(lib,false,false);
+        Wall(lib,true,true);
+        report.AppendLine("PASS Стык чанков, порог 100, физические снаряды 108 и 144, прямой и диагональный пролом");
+    }
+}

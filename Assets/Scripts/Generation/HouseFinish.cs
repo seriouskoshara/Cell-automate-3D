@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using Role = BlockModel.HouseRole;
 
 // В _Wear.w помещаются четыре шестибитных индекса (+Z,+X,-Z,-X).
 // Отрицательное число задаёт одну отделку для всей детали. Ноль оставляет
@@ -8,7 +9,9 @@ internal enum Finish
 {
     Raw, Blue, Sage, Teal, Ochre, Ash, Umber, Lime, Brick, Cream, Pine, Slate, Zinc,
     Oxide, Ridge, Paper, Stripe, Mint, Dado, Blush, Boards, Oak, Wine, Border, Tile, TileDark,
-    Tar, Patch, Dust, Log, Sedge, Olive, Hay, Straw
+    Tar, Patch, Dust, Log, Sedge, Olive, Hay, Straw, Rut,
+    Enamel, Linen, Quilt, Seam, Walnut, Brass, Upholstery, Velour, GlassBlue, CastIron,
+    Fern, Moss, Meadow, GrassTip, Stubble
 }
 
 internal static class VillagePalette
@@ -36,14 +39,83 @@ internal static class VillagePalette
         Set(Finish.Wine,0x913a3c); Set(Finish.Border,0xd7a364); Set(Finish.Tile,0xd8c6a9);
         Set(Finish.TileDark,0x887567); Set(Finish.Tar,0x191c21); Set(Finish.Patch,0x303238);
         Set(Finish.Dust,0x756554); Set(Finish.Log,0x896548);
-        Set(Finish.Sedge,0x45732d); Set(Finish.Olive,0x899035);
-        Set(Finish.Hay,0xad8146); Set(Finish.Straw,0xd3b56c);
+        Set(Finish.Sedge,0x476039); Set(Finish.Olive,0x84934a);
+        Set(Finish.Hay,0x907b40); Set(Finish.Straw,0xc3a359);
+        Set(Finish.Rut,0x71442b);
+        Set(Finish.Enamel,0xe5e6d3); Set(Finish.Linen,0xf5dfb9);
+        Set(Finish.Quilt,0x397874); Set(Finish.Seam,0x91baa4);
+        Set(Finish.Walnut,0x53332a); Set(Finish.Brass,0xe6b361);
+        Set(Finish.Upholstery,0x638d7b); Set(Finish.Velour,0x304f48);
+        Set(Finish.GlassBlue,0x74a7b3); Set(Finish.CastIron,0x292c33);
+        Set(Finish.Fern,0x547542); Set(Finish.Moss,0x394d34);
+        Set(Finish.Meadow,0x6a8b4e); Set(Finish.GrassTip,0x9ca652);
+        Set(Finish.Stubble,0x625133);
     }
     internal static void Bind() => Shader.SetGlobalVectorArray("_VillagePalette",colors);
     internal static Color32 Color(Finish f)
     {
         var tint=colors[(int)f];
         return new Color(tint.x,tint.y,tint.z);
+    }
+}
+
+// Рисунок в локальной сетке уже увеличенной модели. Одна таблица на
+// вариант для всех домов, без изменения материала и массы клеток.
+internal static class FurnitureFinish
+{
+    internal static Finish[,,] Build(BlockModel model)
+    {
+        var size=Vector3Int.zero;
+        foreach (var b in model.blocks)
+            size=Vector3Int.Max(size,Vector3Int.RoundToInt(b.min)+Vector3Int.one);
+        var paint=new Finish[size.x,size.y,size.z];
+        foreach (var b in model.blocks)
+        {
+            var p=Vector3Int.RoundToInt(b.min);
+            paint[p.x,p.y,p.z]=Part(model.houseRole,p.x,p.y,p.z,size.x,size.z);
+        }
+        return paint;
+    }
+
+    static Finish Part(Role role,int x,int y,int z,int width,int depth)
+    {
+        int edge=Math.Min(Math.Min(x,width-1-x),Math.Min(z,depth-1-z));
+        switch(role)
+        {
+            case Role.Bed:
+                if(y<3 || x<2 || x>=width-2) return Finish.Walnut;
+                if(x<6) return y>=5 ? Finish.Cream : Finish.Linen;
+                if(x==7) return Finish.Border;
+                return x==6 || x==width-5 ? Finish.Seam : Finish.Quilt;
+            case Role.Sofa:
+                if(y<3 || x<2 || x>=width-1) return Finish.Walnut;
+                if(z<2 || (x-2)%4==3) return Finish.Velour;
+                return x<5 && z<5 ? Finish.Ochre : Finish.Upholstery;
+            case Role.Table:
+                if(y<6) return Finish.Walnut;
+                return edge==1 ? Finish.Brick : Finish.Linen;
+            case Role.Stool: return y<3 || edge==0 ? Finish.Walnut : Finish.Ochre;
+            case Role.Fridge:
+                if(z<6) return edge==0 ? Finish.Mint : Finish.Enamel;
+                return y<10 ? Finish.Brass : z==6 ? Finish.Ridge : Finish.Seam;
+            case Role.Cupboard:
+                if(z>=6) return y<10 ? Finish.Brass : Finish.Velour;
+                return edge==0 ? Finish.Dado : Finish.Seam;
+            case Role.Stove:
+                if(z>=8 || y>=6) return Finish.CastIron;
+                return y==5 && (x==1 || x==2 || x==4 || x==5) &&
+                    (z==1 || z==2 || z==4 || z==5) ? Finish.Patch : Finish.Enamel;
+            case Role.Heater: return z>=8 ? Finish.CastIron : y<2 ? Finish.Brick : Finish.Lime;
+            case Role.TV:
+                if(z>=3) return x<6 ? Finish.GlassBlue : Finish.Brass;
+                return z==1 && x%2==1 ? Finish.Tar : Finish.CastIron;
+            case Role.Stand: return y<5 || edge==0 ? Finish.Walnut : Finish.Oak;
+            case Role.Chest:
+                if(x==2 || x==width-3) return Finish.CastIron;
+                return z==depth-1 && Math.Abs(2*x-width+1)<3 ? Finish.Brass : Finish.Oak;
+            case Role.Crate: return edge==0 || x==z || width-x-1==z ? Finish.Umber : Finish.Boards;
+            default: return Finish.Raw;
+        }
     }
 }
 
@@ -130,6 +202,17 @@ internal sealed partial class HousePlan
         return 0;
     }
 
+    int FurnitureAt(int x,int y,int z)
+    {
+        var p=new Vector3Int(x,y,z);
+        foreach(var item in items)
+        {
+            var f=item.FinishAt(p,turns);
+            if(f!=Finish.Raw) return -(int)f;
+        }
+        return 0;
+    }
+
     internal int Coating(int x,int y,int z,byte id)
     {
         if ((uint)y>=Height || !HasRoof || Math.Abs(x)>X || Math.Abs(z)>Z ||
@@ -144,6 +227,7 @@ internal sealed partial class HousePlan
             int roof=Roof(z);
             if (y==roof+1) return -(int)Sheet(x,z);
             if (y==roof) return end || front ? -(int)trim : 0;
+            if (!outer && y<roof) return FurnitureAt(x,y,z);
             if (!end || y>roof) return 0;
         }
         if (y>=Ceiling && y<29) return end || front ? -(int)(y==Ceiling ? Finish.Umber : trim) : 0;
@@ -156,7 +240,7 @@ internal sealed partial class HousePlan
             bool jamb=v<0 && Math.Abs(u-layout.axis)<=HouseLayout.DoorHalf+1 && y<=HouseLayout.DoorHeight+1;
             if (frame || jamb || end && front) return -(int)trim;
         }
-        else if (!layout.Partition(u,v,out bool opening)) return 0; // мебель
+        else if (!layout.Partition(u,v,out bool opening)) return FurnitureAt(x,y,z);
         else if (opening && y==HouseLayout.DoorHeight+1) return -(int)Finish.Oak;
 
         int Face(int dx,int dz,int side)
@@ -179,6 +263,8 @@ internal sealed partial class VillagePlan
     internal int FinishAt(int x,int y,int z,byte id)
     {
         if (id==grass) return GrassFinish(x,z);
+        if ((id==dirt || id==clay) && y>=Ground-4 && y<=Ground+4 && InRut(x,z))
+            return -(int)Finish.Rut;
         if (y<Ground || y>=Ground+HousePlan.Height) return 0;
         if (id==asphalt && y==HighwayY && lanes[0].Edge(x,z)<=0)
         {
@@ -193,7 +279,8 @@ internal sealed partial class VillagePlan
                 return -(int)Finish.Patch;
             return Math.Abs(Math.Abs(across-.5f)-.27f)<.065f ? -(int)Finish.Tar : 0;
         }
-        if (id!=wood && id!=rock) return 0;
+        if (id!=wood && id!=rock && id!=dirt) return 0;
+        if (id==dirt && y<=Ground) return 0;
         int dx=x-FarmX,dz=z-FarmZ;
         if (StopAt(dx,dz) && y>Ground && id==rock)
             return -(int)(y>Ground+24 ? Finish.Blue : Finish.Zinc);
@@ -215,9 +302,10 @@ internal sealed partial class VillagePlan
             return h.Coating(p.x,p.y,p.z,id);
         }
         int height=y-Ground;
+        if (id==dirt) return 0;
         int detail=h.DetailFinish(x,height,z,id,wood,rock);
         if (detail!=0) return detail;
-        if (street==plot.lane.front && id==wood && height>=1 && height<=ChainLink.Height+1)
+        if (street==plot.lane.front && id==wood && height>=1 && height<=ChainLink.PostHeight)
         {
             int u=plot.lane.S(x,z)-plot.start;
             if (h.condition>=HousePlan.Condition.Abandoned) return -(int)Finish.Ash;
@@ -226,6 +314,11 @@ internal sealed partial class VillagePlan
         }
         if (h.condition==HousePlan.Condition.Vacant) return 0;
         var local=plot.Local(x,z);
+        if (plot.StockClear(local.x,local.y) && height>0)
+        {
+            if(id==rock) return -(int)((h.seed&1)==0 ? Finish.Slate : Finish.Oxide);
+            if(id==wood) return -(int)(local.x%5==0 ? Finish.Umber : Finish.Ash);
+        }
         if (plot.shed.Contains(local) || plot.bath.Contains(local))
         {
             if (plot.bath.Contains(local) && id==wood)
