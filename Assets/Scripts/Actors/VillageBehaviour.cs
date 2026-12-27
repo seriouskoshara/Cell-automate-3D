@@ -4,6 +4,8 @@ internal sealed partial class VillagePopulation
 {
     void Behave(Creature c,float dt)
     {
+        Sober(c);
+        if(c.company!=0) CountCompany(c);
         c.cooldown-=dt;c.routeDelay-=dt;
         var body=c.body;
         var foe=c.target;
@@ -15,32 +17,36 @@ internal sealed partial class VillagePopulation
             if(c.callTimer<=0)
             {
                 c.callTime+=dt;
-                if(c.callTime>=(c.company>0?.85f:0)) { Signal(c); c.callTimer=c.Person || c.kind==Species.Dog ? 1.8f : 4; c.callTime=0; }
+                if(c.callTime>=(c.company>0?.85f:0)) { Signal(c); c.callTimer=c.profile.CallPeriod; c.callTime=0; }
             }
         }
         else c.callTime=0;
-        if(c.memory<=0) c.life.Heal(c.Level(Mutation.Recovery)*dt);
+        if(c.memory<=0) c.life.Heal(Recovery(c)*dt);
         var goal=Destination(c,dt);
         c.anger-=dt;
-        if(c.kind==Species.Crow)
+        if(c.profile.CanDive)
         {
             FlyCrow(c,goal,Mathf.Min(.05f,dt));
             return;
         }
-        float reach=body.radius+(foe?.radius??0)+.25f;
+        float reach=Reach(c);
         bool close=foe!=null && !foe.life.Dead && range<=reach && c.visible &&
             Clear(body.Bounds.center,foe.Bounds.center);
-        if(c.Person) TickRifle(c,dt);
+        if(close && c.tool!=null) close=CanReach(c,foe);
+        if(c.profile.CanShoot) TickRifle(c,dt);
         // У тарана уже есть видимый разбег. Удар в упор требует замаха.
         bool ram=c.charge>0 && !body.Striking;
-        bool hit=ram ? close && c.cooldown<=0 : body.Strike(dt,foe,close,ref c.cooldown,c.attackDelay);
+        bool hit=ram ? close && c.cooldown<=0 : body.Strike(dt,foe,close,ref c.cooldown,c.attackDelay,
+            Windup(c),StrikeDot(c),close?null:ChopDestination(c));
+        if(!ram && body.ContactFrame && !hit) HitLandscape(c);
+        else if(hit && c.Weapon==ToolKind.Scythe) HitLandscape(c);
         bool stop=close || body.Striking;
         if(stop)
         {
             c.intent=Intent.Strike;
             CancelAim(c);
         }
-        else if(c.Person) Armed(c,range,ref goal);
+        else if(c.profile.CanShoot) Armed(c,range,ref goal);
         if(!stop && c.visible && c.rifle==null && c.intent!=Intent.Fetch)
             Intercept(c,range,ref goal);
         if(!stop && c.memory>0 && c.pack!=0 && !Young(c.kind))
@@ -59,12 +65,14 @@ internal sealed partial class VillagePopulation
         if(hit)
         {
             if(ram) c.cooldown=c.attackDelay;
-            if(foe!=hero) world?.sound?.Hit(foe.Bounds.center,true);
-            body.life.surface.Exchange(foe.life.surface,registry.surfaces,dt);
-            foe.life.Hit(new ActorHit(c.force*(c.anger>0?1.8f:1)*(1+.1f*Mathf.Min(c.friends,4)),DamageType.Physical,"Атака заражённого",foe.Bounds.center,delta.normalized*3*c.mass));
+            HitOpponent(c,foe,dt);
         }
-        body.walkSpeed=c.speed*(c.anger>0?1.6f:c.furious?1.12f:1);
-        if(c.intent==Intent.Patrol) body.walkSpeed*=.42f;
+        if(!ram && body.ContactFrame && c.Weapon==ToolKind.Scythe)
+            foreach(var other in opponents)
+                if(other!=foe && !other.life.Dead && CanReach(c,other) &&
+                    Vector3.Dot(Flat(other.pos-c.position).normalized,body.StrikeHeading)>=StrikeDot(c))
+                    HitOpponent(c,other,dt);
+        body.walkSpeed=WalkSpeed(c);
         var dir=Steer(c,goal,dt,stop);
         AnimalMotion(c,ref dir,dt);
     }
@@ -82,9 +90,11 @@ internal sealed partial class VillagePopulation
 
     void Death(Creature c)
     {
+        debug?.Log(c,"Гибель • "+c.life.Last.source);
         world?.sound?.Call(c,true,true);
         c.fallen=new FallenBody(c.body,vs,!c.Person);
         Loot(c);
+        DropTool(c);
         Emit(c,0,true);
         if(c.Level(Mutation.Detonation)>0 && shooter!=null)
         {
@@ -102,7 +112,7 @@ internal sealed partial class VillagePopulation
         {
             if(!witness.Alive || (witness.position-c.position).sqrMagnitude>24*24 ||
                 !Clear(witness.body.Bounds.center,c.position+Vector3.up*vs)) continue;
-            if(witness.spouse!=c.root && witness.owner!=c.root &&
+            if(!CloseTo(witness,c) && witness.owner!=c.root &&
                 !(witness.pack!=0 && witness.pack==c.pack)) continue;
             witness.furious=!all.Exists(a=>a.root==c.root && a.Alive);
             witness.anger=witness.furious ? 20 : 5;
@@ -117,6 +127,7 @@ internal sealed partial class VillagePopulation
     internal sealed partial class Creature
     {
         internal Vector3 rush;
+        internal Vector3 drive;
         internal float charge,doorDelay;
         internal int friends;
     }
@@ -124,31 +135,69 @@ internal sealed partial class VillagePopulation
     static bool Young(Species kind) =>
         kind is Species.Chick or Species.Calf or Species.Piglet or Species.Kid or Species.Lamb;
 
+    internal sealed partial class Creature
+    {
+        internal long heard;
+        internal double heardAt;
+        internal int caller;
+        internal Vector3 callOrigin;
+        internal string callReason;
+    }
+
+    long signalID;
+    readonly System.Collections.Generic.HashSet<int> nearbyRoots=new();
+
+    void CountCompany(Creature c)
+    {
+        nearbyRoots.Clear();
+        foreach(var a in active)
+            if(a.root!=c.root && a.Alive && c.company==a.company &&
+                (a.position-c.position).sqrMagnitude<64) nearbyRoots.Add(a.root);
+        c.friends=nearbyRoots.Count;
+    }
+
+    Tie Opinion(Creature a,Creature b)=>a.resident!=null && b.resident!=null &&
+        ties.TryGetValue((a.root,b.root),out var t)?t:null;
+
+    bool CloseTo(Creature a,Creature b)
+    {
+        if(a.spouse!=0 && a.spouse==b.root) return true;
+        var link=Opinion(a,b);
+        return link!=null && (link.reasons.Contains("Родня") || link.attachment>=75 && link.trust>=60);
+    }
+
     void Signal(Creature c)
     {
         world?.sound?.Call(c,true);
         if(c.kind is Species.Cock or Species.Crow or Species.Dog) Noise(c.position,26,c.id);
-        c.friends=0;
+        long id=++signalID;
+        debug?.Log(c,$"Увидел цель • окрик {id}");
         foreach(var a in all)
         {
-            if(c==a || !a.Alive) continue;
-            bool mates=c.company!=0 && c.company==a.company;
+            if(c==a || !a.Alive || a.visible || a.heard==id) continue;
             float sq=(a.position-c.position).sqrMagnitude;
-            if(mates && sq<64) c.friends++;
-            if(sq>(mates?65*65:38*38)) continue;
-            // Из двух потомков хозяина стадом управляет ближайший видящий опасность.
+            if(sq>65*65) continue;
+            var link=Opinion(a,c);
+            bool family=CloseTo(a,c);
+            bool mates=c.company!=0 && c.company==a.company;
+            bool related=a.owner==c.root || c.owner==a.root || c.pack!=0 && a.pack==c.pack;
+            bool trusted=link!=null && link.trust>=55 && link.help>=35;
+            bool nearby=(c.Person || c.kind==Species.Dog) && (a.Person || a.kind==Species.Dog);
+            float radius=family || mates?65:related || trusted?38:nearby?18:0;
+            if(link!=null && link.trust<25 && !family) radius=8;
+            if(radius==0 || sq>radius*radius) continue;
             if(a.owner==c.root && active.Exists(other=>other.root==c.root && other.visible &&
                 other.Alive && (other.position-a.position).sqrMagnitude<sq)) continue;
-            if(a.visible) continue;
-            bool related=mates || a.owner==c.root || c.owner==a.root || a.root==c.spouse ||
-                         c.pack!=0 && a.pack==c.pack;
-            // Жители соседних дворов слышат окрик. Передаётся только отметка,
-            // стрелять по ней или ретранслировать её без своего контакта нельзя.
-            bool nearby=sq<=18*18 && (c.Person || c.kind==Species.Dog) &&
-                        (a.Person || a.kind==Species.Dog);
-            if(related || nearby) Alert(a,c.lastSeen,related?12:6);
+            if(!Clear(Eyes(c.body),a.body!=null?Eyes(a.body):a.position+Vector3.up*vs*6) && sq>36) continue;
+            if(a.memory>0 && !family && a.memory>6) continue;
+            a.heard=id;a.heardAt=clock?.elapsed??0;a.caller=c.id;a.callOrigin=c.position;
+            a.callReason=family?"Близкий":mates?"Компания":trusted?"Доверие":related?"Стая или хозяин":"Рядом";
+            // Слышна позиция зовущего. Координаты противника нужно получить самостоятельно.
+            Alert(a,c.position,family?18:mates || related || trusted?12:6);
+            debug?.Log(a,$"Окрик {id} от #{c.id} • {a.callReason} • поиск у {a.callOrigin}");
         }
     }
+
 
     void AnimalMotion(Creature c,ref Vector3 dir,float dt)
     {
@@ -162,17 +211,17 @@ internal sealed partial class VillagePopulation
                rope.magnitude>vs*17 && Vector3.Dot(dir,rope)>=0)
                 dir=-rope.normalized;
         }
-        if(c.kind is Species.Bull or Species.Ram or Species.Boar or Species.Buck)
+        if(c.profile.CanCharge)
         {
             c.charge-=dt;
-            if(c.charge<=-2 && c.visible && !b.Striking && (c.lastSeen-b.pos).magnitude>3)
+            if(c.charge<=-CreatureProfile.ChargeRecovery && c.visible && !b.Striking && (c.lastSeen-b.pos).magnitude>CreatureProfile.ChargeRange)
             {
-                c.charge=.95f;
+                c.charge=CreatureProfile.ChargeDuration;
                 c.rush=Vector3.ProjectOnPlane(c.lastSeen-b.pos,Vector3.up).normalized;
             }
             if(c.charge>0)
             {
-                b.walkSpeed*=2.1f;
+                b.walkSpeed=ChargeSpeed(b.walkSpeed,c.charge);
                 dir=c.rush;
                 if(!b.Fits(b.pos+dir*vs,vs))
                 {
@@ -182,7 +231,7 @@ internal sealed partial class VillagePopulation
                 }
             }
         }
-        else if(c.memory>0 && c.kind is Species.Cat or Species.Goat or Species.Kid or Species.Rabbit)
+        else if(c.memory>0 && c.profile.JumpsObstacles)
             jump=!b.Fits(b.pos+dir*vs,vs);
         if(c.Person && (c.doorDelay-=dt)<=0 && dir.sqrMagnitude>.001f)
         {
@@ -191,7 +240,7 @@ internal sealed partial class VillagePopulation
             c.doorDelay=.35f;
         }
         // Развести преследователей, не сдвигая их через коллизии мира.
-        if(c.charge<=0)
+        if(c.charge<=0 && !c.AtTable)
         {
             Vector3 offset=default;
             void Avoid(PlayerController other)
@@ -210,6 +259,24 @@ internal sealed partial class VillagePopulation
             dir=Vector3.ClampMagnitude(dir+offset*1.6f,1);
         }
         if(!c.visible && dir.sqrMagnitude>.01f) c.facing=dir.normalized;
+        if(c.resident!=null) dir=ResidentMotion(c,dir,b.walkSpeed,Mathf.Min(.05f,dt));
         b.Step(dt,0,vs,dir.x,dir.z,jump);
+    }
+
+    internal static Vector3 ResidentMotion(Creature c,Vector3 wish,float speed,float dt)
+    {
+        var data=c.resident.settings;
+        if(speed<=0 || c.body?.WindingUp==true) return c.drive=Vector3.zero;
+        float current=c.drive.magnitude,target=wish.magnitude*speed;
+        Vector3 heading=current>.001f?c.drive/current:wish.normalized;
+        if(target>.001f)
+            heading=Vector3.RotateTowards(heading,wish.normalized,
+                VillageCatalog.ByBuild(data.turnDegrees,c.root)*Mathf.Deg2Rad*dt,0);
+        // На крутом повороте сбрасываем ход. Иначе радиус поворота на бегу
+        // больше расстояния до узла пути и человек нарезает круги у дверей.
+        if(target>.001f) target*=Mathf.Clamp01(Vector3.Dot(heading,wish.normalized));
+        var rates=target>current?data.acceleration:data.braking;
+        c.drive=heading*Mathf.MoveTowards(current,target,VillageCatalog.ByBuild(rates,c.root)*dt);
+        return c.drive/speed;
     }
 }

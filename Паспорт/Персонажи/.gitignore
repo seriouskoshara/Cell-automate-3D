@@ -1,0 +1,6 @@
+!check/Check.csproj
+/check/bin/
+/check/obj/
+/output/
+/renders/
+/render

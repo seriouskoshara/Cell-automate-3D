@@ -8,7 +8,7 @@ using UnityEngine.InputSystem;
 // Все тесты одним нажатием (F9). Этот файл только запускает проверки и собирает отчёт.
 // Сами проверки лежат в Assets/AllTests: GoldenTests, LevelTests, SleepTests, PlayerTests,
 // ColumnTests, RingTests, AdaptiveTests, WaterSurfaceTests, ShotgunTests, BlockModelTests, BlockRigTests,
-// PerfBench, TestFixture, SimTestRunner (F5), SimMassTest (F6), ChunkTest (F8).
+// PerfBench, TestFixture, SimTestRunner (F5), SimMassTest (F6), ChunkTest.
 // Единый отчёт копируется в буфер обмена и пишется в AllTestsReport.txt
 public class AllTests : MonoBehaviour
 {

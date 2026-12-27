@@ -85,6 +85,8 @@ public static class BlockModelMesh
 
     public static Mesh Build(BlockModel model, int partId, out int originalTriangles)
     {
+        if(model.residentGrid && ResidentSurface.TryBuild(model,partId,out var surface,out originalTriangles))
+            return surface;
         var faces = new List<Face>();
         var byPlane = new Dictionary<(Vector3Int,int),List<Face>>();
         var palette = new Dictionary<int,Color>();

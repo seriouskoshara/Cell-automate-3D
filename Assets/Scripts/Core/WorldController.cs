@@ -19,6 +19,7 @@ public class WorldController : MonoBehaviour
     public bool villageEnemies;
     public bool showEnemyPaths;
     public EvolutionSettings evolution=new();
+    public VillageCatalog villageCatalog=new();
     public SoundSettings sounds=new();
     internal WorldAudio Sound => w?.sound;
     internal VillagePopulation Population => combat?.population;
@@ -67,13 +68,98 @@ public class WorldController : MonoBehaviour
     bool requestMap;
     static WorldController viewer;
     internal static bool MapOpen => viewer && viewer.map!=null;
-    internal static bool WorldBlocked => MapOpen || viewer && viewer.fieldWorkshop!=null;
+    internal static bool WorldBlocked => MapOpen || viewer && (viewer.fieldWorkshop!=null || viewer.Inspecting && viewer.paused);
+    internal bool Inspecting => inspector!=null;
+    internal VillagePopulation.Inspector inspector;
+    bool savedPause,releaseMouse;
+    float savedScale;
+    bool savedCursor;
+    CursorLockMode savedLock;
+
+    internal void Inspect(bool open)
+    {
+        if(open==Inspecting) return;
+        if(open)
+        {
+            if(Population==null || fieldWorkshop!=null || map!=null || graphicsPanel.open ||
+                EditingRules || shooter?.Editing==true) return;
+            JoinSimulation();
+            shooter?.StopAiming();
+            savedLock=Cursor.lockState;
+            savedCursor=Cursor.visible;
+            savedScale=Time.timeScale;
+            savedPause=paused;
+            Cursor.lockState=CursorLockMode.None;
+            Cursor.visible=true;
+            viewer=this;
+            inspector=Population.debug=new VillagePopulation.Inspector(Population,showEnemyPaths,paused);
+        }
+        else
+        {
+            if(Population!=null) Population.debug=null;
+            inspector=null;
+            viewer=null;
+            paused=savedPause || Population?.Ended==true;
+            Time.timeScale=savedScale;
+            Cursor.lockState=savedLock;
+            Cursor.visible=savedCursor;
+            GUIUtility.keyboardControl=0;
+            releaseMouse=true;
+            pointerOverUI=false;
+        }
+    }
+
+    bool HandleInspector()
+    {
+        if(map!=null) return false;
+#if ENABLE_INPUT_SYSTEM
+        var kb=Keyboard.current;
+        bool toggle=kb?.f8Key.wasPressedThisFrame==true, back=kb?.escapeKey.wasPressedThisFrame==true;
+        bool held=Mouse.current?.leftButton.isPressed==true || Mouse.current?.rightButton.isPressed==true;
+#else
+        bool toggle=Input.GetKeyDown(KeyCode.F8), back=Input.GetKeyDown(KeyCode.Escape);
+        bool held=Input.GetMouseButton(0) || Input.GetMouseButton(1);
+#endif
+        releaseMouse&=held;
+        if(Inspecting && (back || toggle || inspector.close))
+        {
+            Inspect(false);
+            return true;
+        }
+        if(toggle) Inspect(true);
+        if(!Inspecting) return false;
+        JoinSimulation();
+        if(inspector.mapTarget!=null || inspector.mapPoint.HasValue)
+        {
+            var target=inspector.mapTarget;
+            inspector.mapTarget=null;
+            OpenMap();
+            if(map!=null)
+            {
+                map.resident=inspector.mapPoint??new Vector2(target.position.x,target.position.z)/voxelSize;
+                map.residentName=target==null?inspector.mapTitle:$"#{target.id} {target.name??target.kind.ToString()}";
+                map.selectYard=inspector.ChooseYard;
+                inspector.MapLayers(map);
+                inspector.mapPoint=null;
+                return true;
+            }
+        }
+        paused=inspector.freeze || Population.Ended;
+        Time.timeScale=paused ? 0 : savedScale;
+        pointerOverUI=true;
+        Listen();
+        // Воксели подаются в рендер каждый кадр. На паузе выполняем обычную
+        // отрисовку с нулевым шагом, управление уже заблокировано через Inspecting.
+        return false;
+    }
     internal static bool HudHidden { get; private set; }
     string sessionFolder;
     bool persistentWindow, useWindow;
     Exception reportedWindowError;
 #if UNITY_EDITOR || WINDOW_BENCHMARK
     internal FreeParticles TestParticles => fp;
+    internal Camera TestCamera => camCtl.cam;
+    internal Shotgun TestGun => shooter?.RunGun;
     internal void TestRestart() => pendingRegen=true;
     internal WorldMapView TestMap => map;
     internal VillagePlan TestVillage => buildings?.village;
@@ -417,6 +503,7 @@ public class WorldController : MonoBehaviour
         HudHidden = false;
         CloseWorkshop();
         CloseMap();
+        Inspect(false);
         JoinSimulation();
         Sound?.Suspend();
         ui?.CloseRules();
@@ -635,6 +722,7 @@ public class WorldController : MonoBehaviour
 
     void BuildWorld()
     {
+        Inspect(false);
         CloseWorkshop();
         CloseWindow();
         if ((w.Windowed || buildings!=null) && BodyManager.Instance) BodyManager.Instance.ResetWindowBodies(this);
@@ -700,7 +788,7 @@ public class WorldController : MonoBehaviour
     {
         if (map==null) return;
         Time.timeScale=previousTimeScale;
-        viewer=null;
+        viewer=Inspecting?this:null;
         map.Dispose();
         map=null;
     }
@@ -737,7 +825,7 @@ public class WorldController : MonoBehaviour
 
     void Update()
     {
-        if (!ready || HandleWorkshop() || HandleMap()) return;
+        if (!ready || map!=null && HandleMap() || HandleInspector() || !Inspecting && (HandleWorkshop() || HandleMap())) return;
 
 
         // Всё, что трогает мир, выполняется только когда фоновый тик закончен
@@ -764,7 +852,7 @@ public class WorldController : MonoBehaviour
 
 
         long t0 = PerfStats.Now();
-        HandleInput();
+        if(!Inspecting) HandleInput();
         PerfStats.inputTicks += PerfStats.Now() - t0;
 
 
@@ -788,7 +876,11 @@ public class WorldController : MonoBehaviour
             if(!run) health.Apply(combat,player,reg.surfaces);
             if(run && Population.Ended) paused=true;
             float actorDt = paused ? 0 : Time.deltaTime;
-            if (!graphicsPanel.open && !EditingRules && shooter?.Editing != true)
+            if(Inspecting)
+            {
+                player.Observe(actorDt,camCtl.yaw,voxelSize);
+            }
+            else if (!graphicsPanel.open && !EditingRules && shooter?.Editing != true)
                 player.Tick(actorDt,camCtl.yaw,voxelSize,run ? IgnoreReset : combat.Respawn,
                     shooter?.active==true && !pointerOverUI && Application.isFocused);
             if (!paused) combat.Step(actorDt);
@@ -801,7 +893,8 @@ public class WorldController : MonoBehaviour
 
 
             // [Э8] Стрельба
-            if (!graphicsPanel.open && shooter != null && !EditingRules) shooter.Update(actorDt, voxelSize, pointerOverUI,vr.ViewLimit);
+            if (!graphicsPanel.open && shooter != null && !EditingRules)
+                shooter.Update(actorDt,voxelSize,pointerOverUI,vr.ViewLimit,Inspecting || releaseMouse);
             else shooter?.StopAiming();
             if (!EditingRules && shooter == null) player.PrepareRig(actorDt, voxelSize);
 
@@ -1022,7 +1115,7 @@ public class WorldController : MonoBehaviour
         mpos = Input.mousePosition;
 #endif
         bool looking = shooter?.MouseLook == true;
-        bool over = !looking && Population?.Run!=true && ui.OverUI(mpos, uiScale, panelVisible: !HudHidden);
+        bool over = releaseMouse || !looking && Population?.Run!=true && ui.OverUI(mpos, uiScale, panelVisible: !HudHidden);
         pointerOverUI = over;   // [Э8]
         bool canTurn = !paused && !pause && !typing && player?.life.Dead != true && Application.isFocused;
         if (canTurn && rot != 0) camCtl.Rotate(rot, Time.deltaTime);
@@ -1073,6 +1166,7 @@ public class WorldController : MonoBehaviour
             map.Draw(new Rect(0,0,Screen.width,Screen.height),true);
             return;
         }
+        if(Inspecting) { inspector.Draw(camCtl.cam); return; }
         long t0 = PerfStats.Now();
         if (ready && !EditingRules && shooter?.Editing != true)
             graphicsPanel.Draw(this, ui, buildings?.village != null ? powerLines : null);

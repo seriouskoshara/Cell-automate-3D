@@ -1,0 +1,24 @@
+{
+  "rules": [
+    {
+      "source": "example.endurance",
+      "target": "torso.girth",
+      "perLevel": 70
+    },
+    {
+      "source": "example.endurance",
+      "target": "lungs.volume",
+      "perLevel": 220
+    },
+    {
+      "source": "Haste",
+      "target": "legs.girth",
+      "perLevel": 90
+    },
+    {
+      "source": "Haste",
+      "target": "legs.length",
+      "perLevel": 80
+    }
+  ]
+}

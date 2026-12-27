@@ -69,6 +69,7 @@ public partial class BlockModel : ScriptableObject
     }
 
     public MaterialLibrary library;
+    [HideInInspector] public bool residentGrid;
     public List<Block> blocks = new List<Block>();
 
     [Serializable]
@@ -193,6 +194,8 @@ public partial class BlockModel : ScriptableObject
     }
 
     public List<Attachment> attachments = new List<Attachment>();
+    public enum SwingPath { Sweep, Thrust, Overhead }
+    [NonSerialized] public SwingPath swingPath;
 
     public bool CanMount(BlockModel guest)
     {

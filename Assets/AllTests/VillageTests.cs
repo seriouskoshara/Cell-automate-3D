@@ -284,6 +284,7 @@ internal static class VillageTests
             if (!ok) throw new InvalidOperationException(message);
         }
         using var catalog=new HouseCatalog(library,null);
+        PassportTests.Run(catalog,library);
         CheckPressure();
         report.AppendLine("PASS Приминание травы, тело, пауза, стык чанков и восстановление");
         RoadScale(catalog,library);
@@ -298,6 +299,8 @@ internal static class VillageTests
         if(Application.isPlaying)
         {
             using var stand=new VillagePopulation(before,.25f);
+            RunTests.Census(before,stand);
+            report.AppendLine("PASS Перепись по дворам, супруги, свободные места жильцов и гостей");
             stand.TestAI(report,library);
         }
         var home=before.home;

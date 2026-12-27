@@ -294,7 +294,13 @@ internal sealed partial class VillagePlan
         }
         int distance=int.MaxValue;
         var plot=FindPlot(x,z,ref distance,out int street);
-        if (plot==null || street<plot.lane.front) return 0;
+        if (plot==null) return 0;
+        if (street<plot.lane.front)
+        {
+            if(id!=wood || plot.farm==null || plot.farm.lot>=yards.Count) return 0;
+            var place=yards[plot.farm.lot].place;
+            return place==null?0:-(int)place.FurnitureFinishAt(x,y,z);
+        }
         var h=plot.house;
         if (h.Contains(x,z))
         {

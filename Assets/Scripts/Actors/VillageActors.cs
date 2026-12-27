@@ -11,8 +11,12 @@ internal sealed partial class VillagePopulation : IDisposable
         internal ActorContact contact;
         internal WeaponMount mount;
         internal float idleSound;
-        internal float diameter,height,speed,force,mass,baseSpeed,baseForce,baseMass,baseHealth;
-        internal bool Alive => !retired && !life.Dead;
+        internal CreatureProfile profile;
+        internal float diameter => profile.diameter;
+        internal float height => DesiredHeight;
+        internal float speed,force,mass;
+        internal bool excluded;
+        internal bool Alive => !excluded && !retired && !life.Dead;
     }
 
     VoxelWorld world;
@@ -35,45 +39,12 @@ internal sealed partial class VillagePopulation : IDisposable
         opponents.Add(player);
     }
 
-    static void Size(Creature c)
+    static void Size(Creature c,float fraction=1)
     {
-        (int hp,int width,int tall,float pace,int attack)=c.kind switch
-        {
-            Species.Human when c.root%3==0 => (150,4,11,2.6f,12),
-            Species.Human when c.root%3==2 => (330,6,13,2.1f,18),
-            Species.Human => (210,5,12,2.4f,14),
-            Species.Bull => (1100,7,11,3f,40),
-            Species.Cow => (750,6,10,2.3f,32),
-            Species.Horse => (750,6,12,2.3f,32),
-            Species.Calf => (280,4,7,2.7f,17),
-            Species.Wolf => (160,3,5,4.6f,19),
-            Species.Dog when c.root%3==0 => (55,2,3,4.6f,9),
-            Species.Dog when c.root%3==2 => (140,3,5,4f,16),
-            Species.Dog => (90,3,4,4.3f,12),
-            Species.Fox => (50,2,3,4.4f,9),
-            Species.Pig => (300,4,5,2.8f,16),
-            Species.Boar => (420,5,6,3.8f,30),
-            Species.Goat or Species.Sheep => (130,4,6,2.6f,13),
-            Species.Ram or Species.Buck => (210,4,6,3f,22),
-            Species.Piglet or Species.Kid or Species.Lamb => (65,2,3,3f,8),
-            Species.Cat => (30,2,2,4.2f,6),
-            Species.Rabbit => (20,2,2,3.6f,3),
-            Species.Crow => (8,2,2,5f,4),
-            Species.Chick => (2,1,1,1.8f,1),
-            Species.Goose => (40,3,4,3f,7),
-            Species.Cock => (25,2,3,3f,5),
-            _ => (18,2,2,2f,3)
-        };
-        c.height=tall; c.diameter=width;c.speed=pace;c.force=attack;
-        // Диаметр задаёт проход в ограде. Крупный скот сохраняет инерцию при таране.
-        c.mass=c.kind switch
-        {
-            Species.Bull=>4, Species.Cow or Species.Horse=>3.24f,
-            _=>Mathf.Max(.12f,width*width*tall/300f)
-        };
-        c.baseHealth=hp;c.baseForce=attack;c.baseMass=c.mass;c.baseSpeed=pace;
-        c.life=new ActorLife(new VitalSettings {maxHP=hp, physical=c.kind==Species.Boar?.25f:0,
-            fire=c.kind is Species.Sheep or Species.Ram ? -.5f : 0});
+        c.profile=new CreatureProfile(c.kind,c.root);
+        c.life=new ActorLife(new VitalSettings {maxHP=c.profile.health});
+        if(fraction!=1) c.life.SetFraction(fraction);
+        Stats(c);
     }
 
     BlockModel Shape(Species kind)
@@ -178,16 +149,11 @@ internal sealed partial class VillagePopulation : IDisposable
             world.ContainsXZ(p.x+10,p.z+10) && world.chunkLoaded[world.ChunkOf(world.Idx(p.x,p.y,p.z))];
     }
 
-    static bool Overlap(Vector3 at,PlayerController self,PlayerController other)
-    {
-        var offset=at-other.pos;
-        float reach=self.radius+other.radius;
-        return offset.y<other.height && offset.y> -self.height && offset.x*offset.x+offset.z*offset.z<reach*reach;
-    }
-
     PlayerController CreateBody(Creature c)
     {
-        var body=new PlayerController(world,registry,Appearance(c),vs*c.height/12,c.diameter,persistentLife:c.life)
+        var source=Appearance(c);
+        float unitSize=source && source.residentGrid?vs:vs*c.height/12;
+        var body=new PlayerController(world,registry,source,unitSize,c.diameter,persistentLife:c.life,fitPlayer:!source || !source.residentGrid)
             {species=c.kind,height=c.height*vs,radius=c.diameter*.5f*vs,walkSpeed=c.speed};
         if(body.Actor && !c.Person)
         {
@@ -211,19 +177,28 @@ internal sealed partial class VillagePopulation : IDisposable
 
     void Wake(Creature c)
     {
-        var body=CreateBody(c);
+        // Среди потомков в одной точке может не оказаться свободного места.
+        // Сначала проверяем тот же объём, что и при ходьбе, затем создаём модель.
+        float radius=c.diameter*.5f*vs,height=c.height*vs;
+        bool Occupied(Vector3 at,PlayerController other)
+        {
+            var delta=at-other.pos;
+            float reach=radius+other.radius;
+            return delta.y<other.height && delta.y> -height && delta.x*delta.x+delta.z*delta.z<reach*reach;
+        }
         // При повторном входе в окно предпочтительна последняя позиция.
         for(int i=0;i<97;i++)
         {
             float angle=i*Mathf.PI/4;
             int r=(i+7)/8;
             var at=c.position+new Vector3(Mathf.Round(Mathf.Cos(angle)*r),0,Mathf.Round(Mathf.Sin(angle)*r))*vs;
-            if(!body.Fits(at,vs)) continue;
-            if(c.growing>0 && !Clear(c.birth+Vector3.up*body.height*.5f,at+Vector3.up*body.height*.5f)) continue;
-            bool occupied=Overlap(at,body,hero);
+            if(Occupied(at,hero)) continue;
+            bool occupied=false;
             foreach(var other in active)
-                if(Overlap(at,body,other.body)) { occupied=true;break; }
-            if(occupied) continue;
+                if(Occupied(at,other.body)) { occupied=true;break; }
+            if(occupied || PlayerController.Blocked(world,registry,at,vs,radius,height,out _)) continue;
+            if(c.growing>0 && !Clear(c.birth+Vector3.up*height*.5f,at+Vector3.up*height*.5f)) continue;
+            var body=CreateBody(c);
             body.pos=c.position=at;
             body.Step(0,0,vs,0,0,false);
             c.body=body;
@@ -236,13 +211,12 @@ internal sealed partial class VillagePopulation : IDisposable
             if(c.Person && body.Actor)
             {
                 c.mount=new WeaponMount(body.Actor);
-                c.mount.SetVisible(c.rifle!=null);
+                c.mount.SetVisible(c.Weapon!=ToolKind.Fists);
+                Pose(c,0,true);
             }
             active.Add(c);
             return;
         }
-        body.Dispose();
-        if(c.altered) UnityEngine.Object.Destroy(c.altered);
     }
 
     void Sleep(int i)
@@ -254,8 +228,10 @@ internal sealed partial class VillagePopulation : IDisposable
         {
             c.body.Dispose();
             if(c.altered) UnityEngine.Object.Destroy(c.altered);
+            ReleaseLook(c);
         }
         c.body=null;c.mount=null;c.contact=null;
+        c.drive=default;
         ForgetSight(c);
         c.path.Clear();
         c.requested=false;c.routeDelay=c.retry=c.tacticTime=c.progressTime=0;
@@ -269,6 +245,7 @@ internal sealed partial class VillagePopulation : IDisposable
         var c=corpses[i];
         c.fallen.Unload();
         if(c.altered) UnityEngine.Object.Destroy(c.altered);
+        ReleaseLook(c);
         corpses.RemoveAt(i);
     }
 
@@ -290,16 +267,19 @@ internal sealed partial class VillagePopulation : IDisposable
             else c.fallen.Step(dt);
         }
         if(!hero.life.Dead) TimeStep(dt);
+        foreach(var c in active)if(c.resizing)ApplyShape(c);
         if(Run) Collect(dt);
         if(won) return;
         refresh-=dt;
         if(refresh<=0)
         {
             refresh=.3f;
+            CheckMeetings();
+            GroundTools();
             foreach(var c in all)
             {
                 if(c.body!=null || c.fallen?.Visible==true || !Loaded(c.position)) continue;
-                if(c.Alive) Wake(c);
+                if(c.Alive) { Sober(c);Wake(c); }
                 else if(c.fallen!=null)
                 {
                     c.fallen.Attach(CreateBody(c));
@@ -326,18 +306,23 @@ internal sealed partial class VillagePopulation : IDisposable
                 float t=1-c.growing/1.25f;
                 if(c.altered && Mathf.FloorToInt(4*t)!=c.growthStage)
                 {
-                    Regrow(c,Shape(c.kind));
+                    Regrow(c,FacingModel(c));
                     c.body.Actor.Rebuild();
-                    c.mount?.SetVisible(c.rifle!=null);
+                    c.mount?.SetVisible(c.Weapon!=ToolKind.Fists);
                 }
                 c.body.Actor.transform.position=Vector3.Lerp(c.birth,c.body.pos,Mathf.SmoothStep(0,1,t*3));
                 continue;
             }
             Emit(c,dt,false);
             world.sound?.Idle(c,dt);
+            var before=c.intent;
+            Vector3 start=c.position;
             Behave(c,dt);
+            if(c.Person) Pose(c,dt);
             c.body.PrepareRig(dt,vs);
             c.position=c.body.pos;
+            if(c.tool!=null) c.tool.position=c.position;
+            debug?.Record(c,before,start,dt);
         }
     }
 
@@ -347,5 +332,16 @@ internal sealed partial class VillagePopulation : IDisposable
         while(corpses.Count>0) UnloadCorpse(corpses.Count-1);
         foreach(var shape in shapes.Values) UnityEngine.Object.Destroy(shape);
         shapes.Clear();
+        ReleaseLooks();
+        foreach(var obj in looseModels.Values) UnityEngine.Object.Destroy(obj);
+        looseModels.Clear();
+        foreach(var record in tabletop.Values)
+        {
+            UnityEngine.Object.Destroy(record.view);
+            UnityEngine.Object.Destroy(record.model);
+        }
+        tabletop.Clear();
+        foreach(var model in toolModels.Values) UnityEngine.Object.Destroy(model);
+        toolModels.Clear();
     }
 }

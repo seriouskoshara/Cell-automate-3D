@@ -171,6 +171,8 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
         Field("houseTurns", "Поворот дома × 90°", w => w.settlement == SettlementMode.House);
         Field("evolution","Циклы заражения",Village);
         Field("occupiedPercent", "Обжитые дворы, %", Village);
+        Field("villageCatalog","Жители, дворы и оружие",Village,
+            "Снимок при генерации. Control Street включает проверочную улицу, Hour задаёт время встречи. В игре F8 открывает профайлер.");
         Field("villageEnemies", "Заражённые до падения (стенд)", w=>w.settlement==SettlementMode.Village);
         Field("showEnemyPaths", "Маршруты и цели заражённых", w=>w.settlement==SettlementMode.Village && w.villageEnemies);
         Field("powerLines", "Линии электропередачи", Village, "ЛЭП, опоры, провода, изоляторы, шаг и провис. Изменения применяются при генерации (R).");

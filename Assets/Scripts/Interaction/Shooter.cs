@@ -110,9 +110,9 @@ public class Shooter
         proj.Spawn(start,direction*round.speed,target,round,barrel,id);
     }
 
-    public void Update(float dt, float vs, bool overUI,int viewLimit)
+    public void Update(float dt, float vs, bool overUI,int viewLimit,bool observing=false)
     {
-        try { InputAndFire(dt,vs,overUI,viewLimit); }
+        try { InputAndFire(dt,vs,overUI,viewLimit,observing); }
         finally
         {
             mount.SyncReload(gun.ReloadProgress);
@@ -120,7 +120,7 @@ public class Shooter
         }
     }
 
-    void InputAndFire(float dt, float vs, bool overUI,int viewLimit)
+    void InputAndFire(float dt, float vs, bool overUI,int viewLimit,bool observing)
     {
         // Снаряды живут независимо от режима стрельбы
         float reloadBefore=gun.Remaining;
@@ -134,6 +134,7 @@ public class Shooter
         if (dt > 0 && !player.life.Dead && gun.Shield) fp.ReflectIncoming((player.pos + Vector3.up * player.height * .5f) / vs, player.height * .65f / vs);
         if (dt > 0) proj.Step(dt);
         proj.Render(vs);
+        if(observing) { StopAiming(); return; }
 
         bool toggle = false, cyc = false, fire = false, reload = false, precise;
         float mouseY;

@@ -26,10 +26,100 @@ internal sealed partial class VillagePopulation
         pop.Connect(w,reg,e.ops,player,human,lib,gun);
         try
         {
+            pop.CheckPace(report);
+            pop.CheckModifiers(report);
+            pop.CheckTools(report);
+            pop.CheckChases(report);
             pop.CheckDives(report,fp.combat);
             pop.CheckDecisions(report,extra);
         }
         finally { gun.Dispose();player.Dispose();extra.Dispose(); }
+    }
+
+    void CheckTools(StringBuilder report)
+    {
+        var saved=hero.pos;
+        foreach(var weapon in village.data.weapons)
+        {
+            if(weapon.id<=ToolKind.Rifle) continue;
+            var origin=new Vector3(24.5f,5,44.5f)*vs;
+            var c=new Creature {kind=Species.Human,id=1,root=1,position=origin,target=hero,
+                visible=true,resident=new Resident {settings=village.data},
+                tool=new Implement(1,weapon.id,origin)};
+            Size(c);
+            var b=c.body=CreateBody(c);
+            try
+            {
+                b.pos=origin;
+                hero.life.Reset();
+                hero.pos=origin+Vector3.right*(b.radius+hero.radius+(weapon.inner+weapon.reach)*.5f);
+                if(!CanReach(c,hero)) throw new InvalidOperationException("С14 нет контакта "+weapon.id);
+                if(b.Actor && b.Actor.model.rig?.MainPoint(b.Actor.model)?.mounted!=ToolModel(weapon.id))
+                    throw new InvalidOperationException("С13 хват "+weapon.id);
+                float delay=0;
+                bool Step(float dt)=>b.Strike(dt,hero,CanReach(c,hero),ref delay,c.attackDelay,Windup(c),StrikeDot(c));
+                if(Step(.02f) || !b.WindingUp || !Step(weapon.windup+.23f) || Step(.1f))
+                    throw new InvalidOperationException("С14 фаза "+weapon.id);
+                HitOpponent(c,hero,.02f);
+                Same(hero.life.LastLoss,weapon.damage,"С14 урон");
+                Same(hero.life.impulse.x,weapon.push,"С14 импульс");
+                b.BreakStrike();
+                delay=0;
+                Step(.02f);
+                var cell=Vector3Int.FloorToInt((b.Bounds.center+hero.Bounds.center)*.5f/vs);
+                int idx=world.Idx(cell.x,cell.y,cell.z);
+                ops.Create(idx,1);
+                bool blocked=Step(weapon.windup+.03f);
+                ops.Clear(idx);
+                if(blocked) throw new InvalidOperationException("С14 через стену "+weapon.id);
+                int Put(Vector3 point,string material)
+                {
+                    var p=Vector3Int.FloorToInt(point/vs);
+                    int k=world.Idx(p.x,p.y,p.z);
+                    ops.Create(k,(byte)library.materials.FindIndex(m=>m.name==material));
+                    return k;
+                }
+                var offset=Vector3.right*(b.radius+(weapon.inner+weapon.reach)*.5f);
+                if(c.Weapon==ToolKind.Axe)
+                {
+                    b.BreakStrike();
+                    c.memory=2;c.lastSeen=hero.pos;
+                    int wood=Put(b.Bounds.center+offset,"Wood");
+                    delay=0;
+                    b.Strike(.01f,null,false,ref delay,c.attackDelay,Windup(c),StrikeDot(c),ChopDestination(c));
+                    if(!b.WindingUp || world.g[wood]==0) throw new InvalidOperationException("С16 нет замаха");
+                    b.Strike(weapon.windup+.01f,null,false,ref delay,c.attackDelay);
+                    if(!b.ContactFrame) throw new InvalidOperationException("С16 нет контакта");
+                    HitLandscape(c);
+                    if(world.g[wood]!=0) throw new InvalidOperationException("С16 дерево");
+                    int stone=Put(b.Bounds.center+offset,"Stone");
+                    HitLandscape(c);
+                    if(world.g[stone]==0) throw new InvalidOperationException("С16 камень");
+                    ops.Clear(stone);
+                }
+                if(c.Weapon==ToolKind.Scythe)
+                {
+                    int grass=Put(b.pos+offset,"Grass");
+                    HitLandscape(c);
+                    if(world.g[grass]!=0) throw new InvalidOperationException("С16 трава");
+                }
+            }
+            finally { b.Dispose(); hero.life.Reset(); hero.pos=saved; }
+        }
+        report.AppendLine("PASS С14 шесть контактов, импульс, низкая частота кадров и преграда");
+        var table=new VillagePlan.StreetPlace {center=new Vector3Int(22,4,36),approach=new Vector3Int(33,4,43)};
+        var group=new Company {place=table,id=-1,from=0,to=24};
+        groups.Add(group);
+        var top=table.Top;
+        int target=world.Idx(top.x,top.y,top.z);
+        ops.Create(target,(byte)library.materials.FindIndex(m=>m.name=="Wood"));
+        CheckMeetings();
+        if(group.cancelled) throw new InvalidOperationException("С16 стол недоступен");
+        ops.Clear(target);
+        CheckMeetings();
+        groups.Remove(group);
+        if(!group.cancelled) throw new InvalidOperationException("С16 встреча без стола");
+        report.AppendLine("PASS С16 топор, дерево, камень, трава под косой и разрушение стола");
     }
 
     void CheckDives(StringBuilder report,ActorCombat combat)
@@ -268,6 +358,25 @@ internal sealed partial class VillagePopulation
             Sense(a,.1f);
             return a;
         }
+        var caller=Member(Species.Human,101,12,40);
+        var listener=Member(Species.Human,102,76,40);
+        var copy=Member(Species.Human,103,20,40);
+        copy.root=listener.root;
+        caller.company=listener.company=copy.company=4;
+        all.Add(listener);
+        listener.visible=false;listener.target=null;listener.memory=0;
+        CountCompany(caller);
+        Check(caller.friends==1,"Двойной счёт одного знакомого");
+        Wall(41,32,49,16);
+        Signal(caller);
+        Check(listener.heard==0,"Дальний окрик за стеной");
+        Wall(41,32,49,0);
+        Signal(caller);
+        Check(listener.heard!=0 && listener.lastSeen==caller.position && !listener.visible &&
+            listener.target==null,"Окрик передал цель");
+        all.Clear();
+        while(active.Count>0) Sleep(active.Count-1);
+        report.AppendLine("PASS С15 окрик, изоляция, один товарищ в двух телах");
         var leader=Member(Species.Wolf,11,30,40);
         var left=Member(Species.Wolf,12,30,32);
         var right=Member(Species.Wolf,13,30,48);
@@ -336,7 +445,8 @@ internal sealed partial class VillagePopulation
             if(frame==0)
             {
                 Check(first.shots==1 && second.shots==1,"Первая пара выстрелов");
-                contact=!dog.visible && dog.memory>0 && dog.lastSeen==hero.pos;
+                contact=!dog.visible && dog.memory>0 && dog.caller==first.id &&
+                    dog.lastSeen==dog.callOrigin && dog.lastSeen!=hero.pos;
             }
             if(frame>0 && n!=first.shots && walk>.02f) shotsInMotion++;
             if(frame>0 && m!=second.shots && strafe>.02f) shotsInMotion++;

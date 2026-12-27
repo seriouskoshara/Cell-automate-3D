@@ -24,12 +24,12 @@ public class VitalSettings
 {
     internal VitalSettings Copy() => (VitalSettings)MemberwiseClone();
     [Min(1)] public float maxHP = 100;
-    [Range(-1,1)] public float physical, blast, fire, electric, chemical, suffocation;
-    public float Resistance(DamageType type) => Mathf.Clamp(type switch
+    public float physical, blast, fire, electric, chemical, suffocation;
+    public float Resistance(DamageType type) => type switch
     {
         DamageType.Physical => physical, DamageType.Blast => blast, DamageType.Fire => fire,
         DamageType.Electric => electric, DamageType.Chemical => chemical, _ => suffocation
-    },-1,1);
+    };
 }
 
 public sealed class ActorLife
@@ -75,13 +75,14 @@ public sealed class ActorLife
     public void Hit(ActorHit hit)
     {
         if (Dead || !(hit.amount > 0)) return;
+        // Сопротивление хранится полностью. Иммунитет не превращает удар в лечение.
         float loss = hit.amount * (1 - settings.Resistance(hit.type));
         if (!(loss > 0)) return;
         Last = hit;
         LastLoss = Mathf.Min(HP,loss);
         Damaged?.Invoke(hit.type);
         HP = Mathf.Clamp(HP - loss,0,Max);
-        impulse = Vector3.ClampMagnitude(impulse + hit.impulse * (braced ? .5f : 1) * impulseScale,12);
+        impulse += hit.impulse * (braced ? .5f : 1) * impulseScale;
         if (Dead) Died?.Invoke(hit);
     }
 

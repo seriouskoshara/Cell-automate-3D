@@ -17,7 +17,53 @@ internal static class RunTests
         Check(p.all.Select(c=>c.id).Distinct().Count()==p.all.Count,"ID жителей");
         Check(p.rifles.Count+1==plan.farms.Count(f=>f.people>0),"Ружья и дворы");
         Check(p.all.All(c=>c.lot<0 || plan.farms[c.lot].people>0),"Обитатель пустого двора");
-        if(!p.Run) Check(p.all.All(c=>c.spouse==0 || p.all.Any(a=>a.root==c.spouse && a.spouse==c.root)),"Связи супругов");
+        if(!p.Run)
+        {
+            var people=p.all.Where(c=>c.Person).ToArray();
+            foreach(var farm in plan.farms)
+            {
+                var family=people.Where(c=>c.lot==farm.lot).ToArray();
+                Check(family.Length+(farm.lot==0?1:0)==farm.people,"Повтор или пропажа жильца");
+                Check(family.Count(c=>c.spouse!=0)==(farm.pair?2:0) &&
+                    family.All(c=>c.spouse==0 || family.Any(a=>a!=c && a.root==c.spouse && a.spouse==c.root)),
+                    "Связи супругов");
+                if(!farm.pair && family.Length>1)
+                    Check(family[1].resident.parents.Contains(family[0].root),"Два поколения без брака");
+                foreach(var c in family)
+                    foreach(int parent in c.resident.parents)
+                        Check(p.residents[parent].age>=c.resident.age+18,"Временной цикл в родстве");
+            }
+            int At(VillagePopulation.Creature c) => c.visiting<0 ? c.lot : c.visiting;
+            foreach(var party in people.Where(c=>c.meeting!=null).GroupBy(c=>c.meeting))
+            {
+                var place=party.Key;
+                Check(party.Select(a=>a.company).Distinct().Count()==1,"Дважды занят общий стол");
+                Check(party.Select(a=>a.seat).Distinct().Count()==party.Count(),"Двойное место");
+                foreach(var c in party)
+                    Check(c.company>0 && c.visiting<0 && place.seats[c.seat]==Vector3Int.FloorToInt(c.position/.25f)
+                        && party.All(a=>a==c || (a.position-c.position).magnitude>=(c.diameter+a.diameter)*.125f),
+                        "Уличная встреча вне мест или пересечение");
+            }
+            foreach(var party in people.Where(c=>c.company!=0 && c.meeting==null).GroupBy(c=>c.company))
+            {
+                int lot=At(party.First());
+                Check(party.All(c=>At(c)==lot) && party.Any(c=>c.lot==lot),"Гости без хозяина");
+            }
+            foreach(var room in people.Where(c=>c.meeting==null).GroupBy(At))
+            {
+                var house=plan.houses[room.Key];
+                Check(room.Where(c=>c.company!=0).Select(c=>c.company).Distinct().Count()<=1,"Стол занят дважды");
+                foreach(var c in room)
+                {
+                    var cell=house.Local(Vector3Int.FloorToInt(c.position/.25f));
+                    Check(house.FitsResident(cell.x,cell.z),"Житель в мебели");
+                    if(c.company!=0) Check(house.gatheringTable.HasValue &&
+                        house.layout.At(cell.x,cell.z)==HousePlan.Room.Living,"Компания без места встречи");
+                    Check(room.All(a=>a==c || (a.position-c.position).magnitude>=(c.diameter+a.diameter)*.125f),
+                        "Пересечение жильцов и гостей");
+                }
+            }
+        }
         if(!p.Run) Check(p.all.Count(c=>c.pen!=null)==plan.farms.Sum(f=>f.pens.Sum(b=>b.group.Length)),"Группы и реестр");
         if(!p.Run) return;
         Check(p.drops.Count(d=>d.component)==10 && p.drops.All(d=>plan.InZone(d.position/.25f)),"Комплект внутри стены");
@@ -161,6 +207,8 @@ internal static class RunTests
 
     internal static void CheckRun(VillagePlan plan,MaterialLibrary lib,StringBuilder report)
     {
+        VillagePopulation.CheckBaseline(report);
+        VillagePopulation.CheckProfiles(report);
         var timer=new EvolutionClock(new float[]{1,2,4,8});
         var marks=new[]{1,3,7,15,23,31};
         timer.Advance(0,_=>throw new InvalidOperationException("Пауза"));
@@ -186,6 +234,7 @@ internal static class RunTests
         copy.Mutate(1);
         Check(p.all.All(c=>c.traits.Count==1 && copy.all.Any(a=>a.id==c.id && a.position==c.position &&
             a.kind==c.kind && c.traits.SequenceEqual(a.traits))),"Зависимость эволюции от порядка");
+        p.CheckStatOrder(copy,report);
         var parent=p.all.First(c=>c.rifle!=null);
         parent.life.SetFraction(.5f);
         var rifle=parent.rifle;

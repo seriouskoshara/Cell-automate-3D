@@ -52,6 +52,35 @@ internal sealed partial class VillagePopulation
     void Intercept(Creature c,float range,ref Vector3 goal)
     {
         if(!c.Person && c.kind is not (Species.Wolf or Species.Dog)) return;
+        if(c.tool!=null && c.target!=null)
+        {
+            var line=Flat(c.lastSeen-c.position).normalized;
+            float gap=range-c.body.radius-c.target.radius;
+            if(gap<c.Gear.inner)
+            {
+                var back=c.position-line*(c.Gear.inner-gap+.45f);
+                if(!c.body.Fits(back,vs))
+                    back=c.position+Vector3.Cross(line,Vector3.up)*(c.id%2==0?1:-1);
+                if(Loaded(back) && c.body.Fits(back,vs))
+                {
+                    c.intent=Intent.Reposition;
+                    goal=back;
+                    return;
+                }
+            }
+            if(range>Reach(c)+1)
+                foreach(var ally in active)
+                {
+                    if(ally.root==c.root || !ally.Alive || !CloseTo(c,ally) ||
+                        (ally.position-c.lastSeen).sqrMagnitude>16 ||
+                        !Clear(Eyes(c.body),Eyes(ally.body))) continue;
+                    var between=Vector3.Lerp(ally.position,c.lastSeen,.6f);
+                    if((between-c.position).sqrMagnitude<1 || !c.body.Fits(between,vs)) continue;
+                    c.intent=Intent.Guard;
+                    goal=between;
+                    return;
+                }
+        }
         // На подступах срезать путь движущейся цели. Вблизи сомкнуться,
         // иначе постоянная боковая поправка уведёт за пределы удара.
         float t=Mathf.Clamp((range-2)/c.speed,0,.65f);

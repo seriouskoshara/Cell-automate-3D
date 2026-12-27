@@ -1,11 +1,8 @@
 using System;
 using System.Text;
 using UnityEngine;
-#if ENABLE_INPUT_SYSTEM
-using UnityEngine.InputSystem;
-#endif
 
-// Тест хранения по чанкам (4a) и пометок грязных чанков (4b), клавиша F8
+// Тест хранения по чанкам (4a) и пометок грязных чанков (4b). Запуск из F9 или меню компонента.
 public class ChunkTest : MonoBehaviour
 {
     public MaterialLibrary library;
@@ -27,23 +24,10 @@ public class ChunkTest : MonoBehaviour
         public SimulationManager sim;
     }
 
-    void Update()
-    {
-        if (WorldController.MapOpen) return;
-        bool key = false;
-#if ENABLE_INPUT_SYSTEM
-        var kb = Keyboard.current;
-        if (kb != null && kb.f8Key.wasPressedThisFrame) key = true;
-#else
-        if (Input.GetKeyDown(KeyCode.F8)) key = true;
-#endif
-        if (key) Run();
-    }
-
     void OnGUI()
     {
         if (WorldController.MapOpen || WorldController.HudHidden) return;
-        if (GUI.Button(new Rect(Screen.width - 190, Screen.height - 125, 180, 35), "Chunk test (F8)")) Run();
+        if (GUI.Button(new Rect(Screen.width - 190, Screen.height - 125, 180, 35), "Chunk test")) Run();
     }
 
     [ContextMenu("Run Chunk Test")]

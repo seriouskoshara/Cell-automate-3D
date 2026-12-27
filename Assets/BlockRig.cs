@@ -39,6 +39,7 @@ public class BlockRig
         public float time, phase, speed, pitch, recoil, aim, leftGround, rightGround, releaseWeight;
         public float kickWeight, climb, stepLength, landing, air, rise, reload, insert;
         public float windup, thrust;
+        public float stoop, seated, seatHeight, setback;
         public Vector3 dodge, flinch;
         public Vector3 direction;
         public bool grounded, release, weaponHidden;
@@ -144,6 +145,14 @@ public class BlockRig
             drop=Mathf.Min(l ? Drop(m,leftLeg,left) : 0,r ? Drop(m,rightLeg,right) : 0)*footWeight;
             // Сгибаем колени при контакте, не сдвигая стопы с опоры.
             if (l || r) drop-=(.58f*input.landing+.75f*input.dodge.magnitude+.3f*input.windup)*footWeight;
+            if(input.seated>0 && l && r)
+            {
+                // Таз опирается на край скамьи, ступни остаются на земле.
+                float hip=m.GetPart(leftLeg.upper).pivot.y;
+                drop=Mathf.Lerp(drop,input.seatHeight-hip,input.seated);
+                left.z+=input.setback;
+                right.z+=input.setback;
+            }
             if (l) Solve(m,pose,leftLeg,m.GetPart(leftLeg.end).pivot+left-Vector3.up*drop,
                 Vector3.forward,Quaternion.identity,footWeight);
             if (r) Solve(m,pose,rightLeg,m.GetPart(rightLeg.end).pivot+right-Vector3.up*drop,
@@ -161,10 +170,17 @@ public class BlockRig
             // Сначала наклон корпуса, затем решение хвата. Прицел остаётся
             // независимым от движения плеч при попадании и уклонении.
             Vector3 lean = (input.dodge*13 + input.flinch*11);
-            float forward = lean.z + 24*input.thrust - 14*input.windup;
+            float forward = lean.z + 24*input.thrust - 14*input.windup +
+                (input.stoop+input.seated*13)*(1-input.aim);
             Add(m,pose,spine,new Vector3(forward,0,-lean.x));
             Add(m,pose,head,new Vector3(-forward*.55f,0,lean.x*.5f));
             ApplyHands(m,pose,input,pitch,breathing,swing,forward,lean.x);
+            if(input.seated>0 && input.weaponHidden)
+            {
+                float reach=.5f+.5f*Mathf.Sin(input.time*1.7f);
+                Bend(m,pose,rightArm,-35-reach*25,-64+reach*24,0,input.seated);
+                Bend(m,pose,leftArm,-32,-65,0,input.seated);
+            }
             if (input.weaponHidden && (input.windup>0 || input.thrust>0))
             {
                 Add(m,pose,spine,Vector3.up*(36*input.windup-38*input.thrust));
@@ -244,6 +260,15 @@ public class BlockRig
         float swayWeight = (1-input.aim)*.25f;
         var direction=Quaternion.Euler(-pitch-input.recoil*kick+breathing*swayWeight,
             swing*swayWeight-22*input.reload,-12*input.reload);
+        if(equipped && host.mounted && host.mounted.attachments.Exists(p=>p.key=="edge"))
+        {
+            bool overhead=host.mounted.swingPath==BlockModel.SwingPath.Overhead;
+            bool straight=host.mounted.swingPath==BlockModel.SwingPath.Thrust;
+            float load=input.windup, hit=input.thrust;
+            direction=Quaternion.Euler(12-((overhead?104:24)*load)+12*hit,
+                straight?4*load:overhead?12*load:62*load-56*hit,
+                overhead?Mathf.Lerp(-22,-90,Mathf.Max(load,hit)):0);
+        }
         float relativePitch=0;
         // Share elevation between torso and arms while preserving the barrel direction.
         if (butt != null)

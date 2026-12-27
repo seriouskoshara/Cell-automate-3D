@@ -24,13 +24,20 @@ internal sealed partial class VillagePopulation
         c.emission=(Emission)random.Ri(8);
     }
 
+    float Accumulation(Creature c,float dt,System.Collections.Generic.List<StatStep> steps=null)
+    {
+        int level=c.Level(Mutation.Emitter);
+        return StatValue.Start(Stat.EmissionRate,dt*config.rate,steps,StatSource.Run)
+            .Apply(StatSource.Trait,StatOp.Multiply,level,(int)Mutation.Emitter,level).value;
+    }
+
     void Emit(Creature c,float dt,bool death)
     {
         if(c.substance==0 || c.substance>=registry.n || shooter==null) return;
         var mode=c.emission;
         if(death!=(mode==Emission.Death)) return;
         c.reserve=Mathf.Min(12,c.reserve+dt*config.refill);
-        c.accumulator=Mathf.Min(12,c.accumulator+dt*config.rate*c.Level(Mutation.Emitter));
+        c.accumulator=Mathf.Min(12,c.accumulator+Accumulation(c,dt));
         if(death) c.accumulator=c.reserve;
         if(c.reserve<1 || c.accumulator<1) return;
         var foe=c.target;

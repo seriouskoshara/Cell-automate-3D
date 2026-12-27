@@ -19,6 +19,19 @@ internal sealed partial class VillagePopulation
         _=>(7f,3.5f,16f,.45f)
     };
 
+    const float ShotSpacing=.48f;
+    float RifleRange(Creature c,System.Collections.Generic.List<StatStep> steps=null) =>
+        StatValue.Start(Stat.Range,Training(c).distance,steps,StatSource.Skill,(int)c.skill)
+            .Apply(StatSource.Cartridge,StatOp.AtMost,vs*Shooter.ResidentRound.range).value;
+
+    static float ShotInterval(Creature c,float range,System.Collections.Generic.List<StatStep> steps=null)
+    {
+        var v=StatValue.Start(Stat.ShotInterval,ShotSpacing,steps);
+        if(c.support && c.rifle.rounds==2 && range>4)
+            v=v.Apply(StatSource.Cover,StatOp.Set,1.35f,condition:StatCondition.Supporting);
+        return v.value;
+    }
+
     static void CancelAim(Creature c)
     {
         c.body?.Aim(Vector3.zero);
@@ -54,6 +67,7 @@ internal sealed partial class VillagePopulation
 
     bool FindRifle(Creature c,float range,ref Vector3 goal)
     {
+        if(!c.CanGrip)return false;
         Rifle chosen=null;
         float best=c.memory>0 ? 18*18 : 8*8;
         foreach(var gun in rifles)
@@ -69,8 +83,10 @@ internal sealed partial class VillagePopulation
             if(range>3) { goal=chosen.position; c.intent=Intent.Fetch; }
             return false;
         }
+        DropTool(c);
         chosen.holder=c.id;
         c.rifle=chosen;
+        Stats(c);
         c.mount?.SetVisible(true);
         return true;
     }
@@ -97,7 +113,7 @@ internal sealed partial class VillagePopulation
     {
         var rng=new SimRandom((uint)seed);
         rng.Seed(c.id,c.shots+1);
-        float angle=Training(c).spread;
+        float angle=Spread(c);
         return Quaternion.LookRotation(direction)*Quaternion.Euler(
             (rng.Rf()*2-1)*angle,(rng.Rf()*2-1)*angle,0)*Vector3.forward;
     }
@@ -139,7 +155,7 @@ internal sealed partial class VillagePopulation
     // свободном такте, в том числе во время манёвра или зова товарищей.
     void Armed(Creature c,float range,ref Vector3 goal)
     {
-        if(c.rifle==null && !FindRifle(c,range,ref goal)) return;
+        if(c.rifle==null && (FindTool(c,range,ref goal) || !FindRifle(c,range,ref goal))) return;
         if(c.rifle.rounds==0)
         {
             CancelAim(c);
@@ -152,17 +168,16 @@ internal sealed partial class VillagePopulation
             CancelAim(c);
             return;
         }
-        var stats=Training(c);
         var start=Shoulder(c.body);
         var dir=(c.aimPoint-start).normalized;
         var muzzle=start+dir*(c.body.radius+vs);
-        if(range>stats.distance || range>vs*Shooter.ResidentRound.range)
+        if(range>RifleRange(c))
         {
             CancelAim(c);
             return;
         }
         c.body.Aim(dir);
-        if(!c.support || range<=4) c.cooldown=Mathf.Min(c.cooldown,.48f);
+        if(!c.support || range<=4) c.cooldown=Mathf.Min(c.cooldown,ShotSpacing);
         if(c.cooldown<=0)
         {
             if(c.mount?.Ready==true)
@@ -182,11 +197,12 @@ internal sealed partial class VillagePopulation
             Vector3 launch=Scatter(c,(point-muzzle).normalized,village.Seed);
             shooter.EnemyShot(c.id,start/vs,(muzzle-start)/vs,launch,point/vs);
             c.shots++;
+            debug?.Log(c,"Выстрел • линия свободна");
             c.body.ShowShot(launch);
             Noise(c.position,42,c.id);
             c.shotFlash=.24f;
             // У прикрывающего остаётся патрон, пока сосед уходит заряжать.
-            c.cooldown=c.support && c.rifle.rounds==2 && range>4 ? 1.35f : .48f;
+            c.cooldown=ShotInterval(c,range);
             c.rifle.rounds--;
             if(c.rifle.rounds==0)
             {

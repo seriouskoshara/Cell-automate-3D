@@ -222,6 +222,9 @@ internal sealed partial class VillagePopulation
         }
         if(c.path.Count>0)
         {
+            while(c.resident!=null && c.path.Count>1 &&
+                Flat(c.path[^1]-c.position).sqrMagnitude<vs*vs*2.25f && Straight(c,c.path[^2]))
+                c.path.RemoveAt(c.path.Count-1);
             while(c.path.Count>0 && Flat(c.path[^1]-c.position).sqrMagnitude<vs*vs*.16f)
                 c.path.RemoveAt(c.path.Count-1);
             if(c.path.Count==0) { c.routeDelay=0; return Vector3.zero; }

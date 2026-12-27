@@ -1150,8 +1150,11 @@ public partial class BodyManager : MonoBehaviour
         CheckHinges();
         foreach (var b in bodies)
             if (b.materialsDirty && b.go != null) RefreshBodyMaterials(b);
-        if(wc.Population?.Run!=true) HandleInput();
-        HandleMechanicsInput();
+        if(!wc.Inspecting)
+        {
+            if(wc.Population?.Run!=true) HandleInput();
+            HandleMechanicsInput();
+        }
 
         for (int i = bodies.Count - 1; i >= 0; i--)
         {

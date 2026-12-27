@@ -174,7 +174,7 @@ internal sealed partial class VillagePlan
                     stockGates.Add(new Wicket(a,b,lane.vertical));
             }
             Vector3Int Point(int s,int v) => lane.Point(s,lane.axis[s]+plot.side*(lane.front+v));
-            void Row(int from,int to,Func<int,Vector3Int> point,bool front=false)
+            void Row(int from,int to,Func<int,Vector3Int> point,bool front=false,bool back=false)
             {
                 // Делим целый отрезок между углами и воротами, чтобы у
                 // косяков не оставалось обрезков шириной в одну клетку.
@@ -192,7 +192,17 @@ internal sealed partial class VillagePlan
                         a=b;
                     }
                 }
-                if (!front) Section(from,to);
+                if(plot.waterPath && (front || back))
+                {
+                    Section(from,plot.start+5);
+                    if(front)
+                    {
+                        Section(plot.start+15,plot.start+Plot.LeftPost);
+                        Section(plot.start+Plot.RightPost,to);
+                    }
+                    else Section(plot.start+15,to);
+                }
+                else if (!front) Section(from,to);
                 else
                 {
                     Section(from,plot.start+Plot.LeftPost);
@@ -205,7 +215,7 @@ internal sealed partial class VillagePlan
                 wickets.Add(new Wicket(left,right,lane.vertical));
             if (plot.wireFront) Row(plot.start,last,plot.Front,true);
             if (!plot.wireSide) continue;
-            Row(plot.start,last,s=>Point(s,plot.Back(s)));
+            Row(plot.start,last,s=>Point(s,plot.Back(s)),back:true);
             Row(0,plot.Back(plot.start),v=>Point(plot.start,v));
             Row(Math.Max(0,plot.sharedDepth+1),plot.Back(last),v=>Point(last,v));
         }

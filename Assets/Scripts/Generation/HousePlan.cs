@@ -44,6 +44,7 @@ internal sealed partial class HousePlan
     internal readonly int turns, seed;
     internal readonly Condition condition;
     internal readonly List<Item> items = new();
+    internal Vector2Int? gatheringTable { get; private set; }
     internal readonly List<BoundsInt> panes = new();
     internal readonly List<(Vector3Int anchor,Vector3Int inward,Room room)> curtains = new();
     internal readonly BlockModel door;
@@ -168,6 +169,8 @@ internal sealed partial class HousePlan
                 throw new InvalidOperationException($"За пределами комнаты {room}: {role}");
             int left=layout.X(r.x+u)-(layout.sign<0 ? span.x-1 : 0);
             var origin=new Vector3Int(left,y,layout.Z(r.y+v))-min;
+            if (room==Room.Living && role==Role.Table)
+                gatheringTable=new Vector2Int(left+span.x/2,layout.Z(r.y+v)+span.z/2);
             foreach (var b in model.blocks)
             {
                 var p=origin+Rotate(Vector3Int.RoundToInt(b.min),rot);
@@ -225,6 +228,67 @@ internal sealed partial class HousePlan
         {
             case Household.Summer: Put(Room.Living,Role.Chest,0,0,1); break;
             case Household.Company: Put(Room.Living,Role.Stool,tableX+3,tableZ-6,variantSlot:2); break;
+        }
+    }
+
+    // На ночь можно разложить подстилку на полу. Днём тот же пол свободен.
+    // Два квадрата 7×7 с общей строкой покрывают 7×13 клеток одного человека.
+    internal void ReserveSleepingPlaces(int people,List<(Vector3Int start,Vector3Int end)> spots)
+    {
+        if(people<=0) return;
+        var used=new List<RectInt>();
+        foreach(var room in new[]{Room.Living,Room.Kitchen})
+        {
+            var bounds=layout.Bounds(room);
+            var aisle=layout.Target(room);
+            for(int orientation=0;orientation<2;orientation++)
+            for(int v=bounds.yMin+3;v<bounds.yMax-3;v+=2)
+            for(int u=bounds.xMin+3;u<bounds.xMax-3;u+=2)
+            {
+                if(spots.Count>=people) return;
+                int dx=orientation==0?6:0,dz=6-dx;
+                if(u+dx>=bounds.xMax-3 || v+dz>=bounds.yMax-3) continue;
+                var area=new RectInt(u-3,v-3,7+dx,7+dz);
+                int aisleX=layout.U(aisle.x);
+                if(aisleX>=area.xMin-3 && aisleX<area.xMax+3 || used.Exists(area.Overlaps)) continue;
+                int x=layout.X(u),z=layout.Z(v),endX=layout.X(u+dx),endZ=layout.Z(v+dz);
+                if(!FitsResident(x,z) || !FitsResident(endX,endZ)) continue;
+                used.Add(area);
+                spots.Add((World(x,1,z),World(endX,1,endZ)));
+            }
+        }
+    }
+
+    // У самого крупного жителя диаметр 6 и рост 13 клеток. Центр стоит в середине клетки.
+    internal bool FitsResident(int x,int z)
+    {
+        if (WallDepth(x,z)<3) return false;
+        for (int dz=z-3;dz<=z+3;dz++)
+        for (int dx=x-3;dx<=x+3;dx++)
+        {
+            if (At(dx,0,dz)==0) return false;
+            for (int y=1;y<=13;y++)
+                if (At(dx,y,dz)!=0) return false;
+        }
+        return true;
+    }
+
+    // Заполняем свободные места от центра комнаты или стола наружу.
+    // В списке уже могут быть зарезервированные места жильцов.
+    internal void FillPlaces(List<Vector3Int> places,int wanted,Room room,Vector2Int center)
+    {
+        const int stride=7;
+        var bounds=layout.Bounds(room);
+        for (int ring=0;ring*stride<Math.Max(bounds.width,bounds.height) && places.Count<wanted;ring++)
+        for (int i=-ring;i<=ring && places.Count<wanted;i++)
+        for (int j=-ring;j<=ring && places.Count<wanted;j++)
+        {
+            if (Math.Max(Math.Abs(i),Math.Abs(j))!=ring) continue;
+            int x=center.x+i*stride, z=center.y+j*stride;
+            if (!bounds.Contains(new Vector2Int(layout.U(x),layout.V(z))) || !FitsResident(x,z)) continue;
+            var cell=World(x,1,z);
+            if (!places.Exists(p=>Math.Abs(p.x-cell.x)<stride && Math.Abs(p.z-cell.z)<stride))
+                places.Add(cell);
         }
     }
 

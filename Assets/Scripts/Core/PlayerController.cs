@@ -26,6 +26,18 @@ public partial class PlayerController
     float vy;
     bool grounded;
     bool inWater;
+    const float ShrubPace=.55f, NetPace=.4f;
+    float terrainPace=1;
+
+    internal float GroundSpeed(float speed,System.Collections.Generic.List<StatStep> steps=null)
+    {
+        var v=new StatValue(Stat.Speed,speed,steps);
+        if(terrainPace==NetPace) v=v.Times(StatSource.Net,terrainPace,StatCondition.InNet);
+        else if(terrainPace==ShrubPace) v=v.Times(StatSource.Shrub,terrainPace,StatCondition.InShrub);
+        if(life.surface.Walk!=1) v=v.Times(StatSource.Coating,life.surface.Walk,StatCondition.Coated);
+        if(inWater) v=v.Times(StatSource.Water,.5f,StatCondition.Immersed);
+        return v.value;
+    }
     internal Species species;
     float stride, hurtDelay;
     internal readonly CombatHud feedback;
@@ -53,7 +65,7 @@ public partial class PlayerController
     const float Eps = 0.001f;
 
     public PlayerController(VoxelWorld world, MaterialRegistry registry, BlockModel source = null,
-        float cellSize = .25f, float diameter = 5, VitalSettings vitals = null,bool cameraTarget=false, ActorLife persistentLife=null)
+        float cellSize = .25f, float diameter = 5, VitalSettings vitals = null,bool cameraTarget=false, ActorLife persistentLife=null,bool fitPlayer=true)
     {
         life = persistentLife ?? new ActorLife(vitals);
         faceCameraHeading = cameraTarget;
@@ -68,7 +80,7 @@ public partial class PlayerController
             body = new GameObject("Player");
             actor = body.AddComponent<BlockModelActor>();
             actor.model = source;
-            actor.fitPlayer = true;
+            actor.fitPlayer = fitPlayer;
             actor.cameraTarget = cameraTarget;
             actor.controlled = true;
             actor.cellSize = cellSize;
@@ -102,7 +114,9 @@ public partial class PlayerController
 
     internal bool SolidCell(int x, int y, int z) => SolidCell(x,y,z,out _);
 
-    bool SolidCell(int x, int y, int z, out bool shrub)
+    bool SolidCell(int x,int y,int z,out bool shrub)=>SolidCell(w,reg,x,y,z,out shrub);
+
+    static bool SolidCell(VoxelWorld w,MaterialRegistry reg,int x,int y,int z,out bool shrub)
     {
         shrub = false;
         if (!w.ContainsXZ(x,z) || y < 0) return true;
@@ -126,7 +140,9 @@ public partial class PlayerController
 
     bool Blocked(Vector3 p, float vs) => Blocked(p,vs,out _);
 
-    bool Blocked(Vector3 p, float vs, out float pace)
+    bool Blocked(Vector3 p, float vs, out float pace)=>Blocked(w,reg,p,vs,radius,height,out pace);
+
+    internal static bool Blocked(VoxelWorld w,MaterialRegistry reg,Vector3 p,float vs,float radius,float height,out float pace)
     {
         pace = 1;
         int x0 = Mathf.FloorToInt((p.x - radius) / vs);
@@ -139,12 +155,12 @@ public partial class PlayerController
             for (int z = z0; z <= z1; z++)
                 for (int x = x0; x <= x1; x++)
                 {
-                    if (SolidCell(x, y, z, out bool shrub)) return true;
-                    if (shrub) pace = .55f;
+                    if (SolidCell(w,reg,x,y,z,out bool shrub)) return true;
+                    if (shrub) pace = ShrubPace;
                 }
         var box = new Bounds(p+Vector3.up*(height*.5f),new Vector3(2*radius,height,2*radius));
         if (BodyManager.NetBlocks(w,box,out bool loose)) return true;
-        if (loose) pace = .4f;
+        if (loose) pace = NetPace;
         return false;
     }
 
@@ -187,6 +203,7 @@ public partial class PlayerController
         jumpHeld = false;
         ResetMovement();
         stride=hurtDelay=0;
+        terrainPace = 1;
         inWater = false;
         int cx = w.MinX + w.sx / 2, cz = w.MinZ + w.sz / 2;
         int top = 0;
@@ -288,6 +305,14 @@ public partial class PlayerController
     internal bool scriptedWalk;
 #endif
 
+    internal void Observe(float dt,float yaw,float vs)
+    {
+#if UNITY_EDITOR
+        if(scriptedWalk) return;
+#endif
+        if(dt>0) Step(dt,yaw,vs,0,0,false);
+    }
+
     public void Tick(float dt, float yaw, float vs, System.Action reset = null, bool allowDodge = false)
     {
 #if UNITY_EDITOR
@@ -374,7 +399,8 @@ public partial class PlayerController
         Vector3 wish = fwd * mz + right * mx;
         if (wish.sqrMagnitude > 1f) wish.Normalize();
 
-        float speed = walkSpeed * pace * life.surface.Walk * (inWater ? 0.5f : 1f);
+        terrainPace = pace;
+        float speed = GroundSpeed(walkSpeed);
         Vector3 d = GroundMove(wish,fwd,speed,dodge,dt) + (current + life.impulse)*dt;
         vy += life.impulse.y;
         life.impulse.y = 0;

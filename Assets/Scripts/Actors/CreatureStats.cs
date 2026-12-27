@@ -1,0 +1,218 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+internal sealed partial class VillagePopulation
+{
+    // Мутации хранятся по одному событию на цикл. В расчёт входит одна операция
+    // на ключ (характеристика, мутация) с общим уровнем, независимо от порядка событий.
+    readonly struct CreatureStats
+    {
+        internal readonly float health,force,speed,mass,period,physical,fire,blast,chemical,electric,suffocation;
+
+        internal CreatureStats(Creature c,List<StatStep> steps=null)
+        {
+            var p=c.profile;
+            int g=c.generation;
+            int Level(Mutation mutation) => c.Level(mutation);
+            StatValue Base(Stat id,float value) =>
+                StatValue.Start(id,value,steps,StatSource.Species,(int)p.kind);
+            // У людей и собак типовая комплекция соответствует остатку 1.
+            bool variant=steps!=null && (p.kind is Species.Human or Species.Dog) && c.root%3!=1;
+            var standard=variant ? new CreatureProfile(p.kind,1) : p;
+            StatValue Build(Stat id,float normal,float actual)
+            {
+                var v=Base(id,normal);
+                return variant ? v.Apply(StatSource.Build,StatOp.Set,actual,c.root%3) : v;
+            }
+
+            if(steps!=null)
+            {
+                Build(Stat.Diameter,standard.diameter,p.diameter);
+                var height=Build(Stat.Height,standard.height,p.height);
+                if(c.resident?.hasLook==true)
+                {
+                    height=height.Apply(StatSource.Personal,StatOp.Add,c.resident.look.heightOffset/16f);
+                    if(c.morph.extra!=0)height.Apply(StatSource.Body,StatOp.Add,c.morph.extra/16f,(int)Stat.Height);
+                }
+            }
+            health=Build(Stat.Health,standard.health,p.health).Generation(g,.70f)
+                .Trait(Mutation.Vitality,Level(Mutation.Vitality),.35f).AtLeast(1).value;
+            force=Build(Stat.Force,standard.force,p.force).Generation(g,.80f)
+                .Trait(Mutation.Strength,Level(Mutation.Strength),.3f).value;
+            var movement=Build(Stat.Speed,standard.speed,p.speed);
+            if(c.resident?.settings!=null)
+                movement=movement.Apply(StatSource.Infected,StatOp.Set,VillageCatalog.ByBuild(c.resident.settings.pace,c.root),c.root%3);
+            if(c.resident!=null && c.Weapon!=ToolKind.Fists)
+                movement=movement.Apply(StatSource.Equipment,StatOp.Multiply,c.Gear.speed,(int)c.Weapon);
+            speed=movement.Generation(g,1.1f)
+                .Trait(Mutation.Haste,Level(Mutation.Haste),.2f).value;
+            mass=Build(Stat.Mass,standard.mass,p.mass).Generation(g,.65f)
+                .Trait(Mutation.Weight,Level(Mutation.Weight),.4f).AtLeast(CreatureProfile.MinMass).value;
+            var cycle=Base(Stat.Period,CreatureProfile.Period);
+            if(c.tool!=null) cycle=cycle.Apply(StatSource.Equipment,StatOp.Set,c.Gear.period,(int)c.Weapon);
+            period=cycle
+                .Trait(Mutation.Reflex,Level(Mutation.Reflex),.25f,StatOp.DivideByRate).value;
+
+            float Resist(Stat stat,float start,Mutation mutation,float increment=.2f) =>
+                Base(stat,start).Trait(mutation,Level(mutation),increment,StatOp.Add).value;
+            physical=Resist(Stat.Physical,p.physical,Mutation.Armor,.14f);
+            fire=Resist(Stat.Fire,p.fire,Mutation.Heat,.25f);
+            blast=Resist(Stat.Blast,0,Mutation.BlastGuard);
+            chemical=Resist(Stat.Chemical,0,Mutation.ChemicalGuard);
+            electric=Resist(Stat.Electric,0,Mutation.Insulation);
+            suffocation=Resist(Stat.Suffocation,0,Mutation.Breath);
+        }
+    }
+
+    static void Stats(Creature c)
+    {
+        var next=new CreatureStats(c);
+        float fraction=c.life.HP/c.life.Max;
+        var s=c.life.settings;
+        s.maxHP=next.health;
+        c.life.SetFraction(fraction);
+        c.force=next.force;
+        c.speed=next.speed;
+        c.mass=next.mass;
+        c.attackDelay=next.period;
+        s.physical=next.physical;
+        s.fire=next.fire;
+        s.blast=next.blast;
+        s.chemical=next.chemical;
+        s.electric=next.electric;
+        s.suffocation=next.suffocation;
+    }
+
+    static float Sight(Creature c,List<StatStep> steps=null)
+    {
+        var v=StatValue.Start(Stat.Sight,c.profile.sight,steps,StatSource.Species,(int)c.kind);
+        if(c.Person && c.skill==Skill.Hunter)
+            v=v.Apply(StatSource.Skill,StatOp.Add,5,(int)c.skill);
+        if(c.resident?.traits.Contains("trait.keen")==true)
+            v=v.Apply(StatSource.Personal,StatOp.Add,3);
+        return v.value;
+    }
+
+    internal static float Spread(Creature c,List<StatStep> steps=null)
+    {
+        var v=StatValue.Start(Stat.Spread,Training(c).spread,steps,StatSource.Skill,(int)c.skill);
+        if(c.alcohol>0) v=v.Apply(StatSource.Alcohol,StatOp.Add,3*c.alcohol,level:c.alcohol,seconds:c.soberIn);
+        return v.value;
+    }
+
+    static float MemoryDuration(Creature c,List<StatStep> steps=null)
+    {
+        var v=StatValue.Start(Stat.Memory,CreatureProfile.Memory,steps);
+        return c.furious ? v.Times(StatSource.Fury,2,StatCondition.Furious).value : v.value;
+    }
+
+    static float Recovery(Creature c,List<StatStep> steps=null)
+    {
+        var v=StatValue.Start(Stat.Recovery,0,steps);
+        int level=c.Level(Mutation.Recovery);
+        if(level>0 && c.memory<=0)
+            v=v.Apply(StatSource.Trait,StatOp.Add,level,(int)Mutation.Recovery,level,StatCondition.NoTargetMemory);
+        return v.value;
+    }
+
+    static float WalkSpeed(Creature c,List<StatStep> steps=null)
+    {
+        // Продолжение Speed после эволюции, до выбора шага и тарана.
+        var v=new StatValue(Stat.Speed,c.speed,steps);
+        if(c.resident?.traits.Contains("trait.limp")==true)
+            v=v.Apply(StatSource.Personal,StatOp.Multiply,.94f);
+        if(c.alcohol>0) v=v.Apply(StatSource.Alcohol,StatOp.Multiply,Mathf.Pow(.97f,c.alcohol),level:c.alcohol,seconds:c.soberIn);
+        if(c.anger>0) v=v.Times(StatSource.Anger,1.6f,StatCondition.Angry,c.anger);
+        else if(c.furious) v=v.Times(StatSource.Fury,1.12f,StatCondition.Furious);
+        if(c.intent==Intent.Patrol) v=v.Times(StatSource.Patrol,.42f,StatCondition.Patrolling);
+        return v.value;
+    }
+
+    static float ChargeSpeed(float speed,float seconds,List<StatStep> steps=null) =>
+        new StatValue(Stat.Speed,speed,steps)
+            .Times(StatSource.Charge,CreatureProfile.ChargeFactor,StatCondition.Charging,seconds).value;
+
+    static float ContactDamage(Creature c,List<StatStep> steps=null)
+    {
+        var v=StatValue.Start(Stat.ContactDamage,c.force,steps,StatSource.Body,(int)Stat.Force);
+        if(c.profile.CanDive) return v.value;
+        if(c.tool!=null) v=v.Apply(StatSource.Equipment,StatOp.Multiply,c.Gear.damage/14f,(int)c.Weapon);
+        if(c.anger>0) v=v.Times(StatSource.Anger,1.8f,StatCondition.Angry,c.anger);
+        int count=c.friends;
+        if(count>0) v=v.Apply(StatSource.Friends,StatOp.Percent,.1f*count,
+            level:count,condition:StatCondition.Nearby);
+        return v.value;
+    }
+
+    static float Reach(Creature c,List<StatStep> steps=null)
+    {
+        var v=StatValue.Start(Stat.Reach,c.body.radius,steps,StatSource.Body,(int)Stat.Diameter);
+        if(c.target!=null) v=v.Apply(StatSource.Target,StatOp.Add,c.target.radius);
+        return c.tool!=null ? v.Apply(StatSource.Equipment,StatOp.Add,c.Gear.reach,(int)c.Weapon).value :
+            v.Apply(StatSource.Species,StatOp.Add,CreatureProfile.Reach,(int)c.kind).value;
+    }
+
+    static float DiveSpeed(Creature c,List<StatStep> steps=null) =>
+        StatValue.Start(Stat.DiveSpeed,c.speed,steps,StatSource.Body,(int)Stat.Speed)
+            .AtLeast(CreatureProfile.DiveMinSpeed).value;
+
+    static float DivePause(Creature c,List<StatStep> steps=null) =>
+        StatValue.Start(Stat.DiveRecovery,CreatureProfile.DiveRecovery,steps,StatSource.Species,(int)c.kind)
+            .Apply(StatSource.Body,StatOp.Add,c.attackDelay,(int)Stat.Period).value;
+
+    // Снимок для одного ID. Вызывающий переиспользует список. Не меняем HP, таймеры,
+    // решение ИИ или случайное состояние, не создаём тело у выгруженного существа.
+    internal void Explain(Creature c,List<StatStep> steps)
+    {
+        steps.Clear();
+        _=new CreatureStats(c,steps);
+        Sight(c,steps);
+        MemoryDuration(c,steps);
+        Recovery(c,steps);
+        StatValue.Start(Stat.CallPeriod,c.profile.CallPeriod,steps,StatSource.Species,(int)c.kind);
+        if(config!=null)
+        {
+            Chance(c,steps);
+            if(c.substance!=0)
+            {
+                Accumulation(c,1,steps);
+                StatValue.Start(Stat.Refill,config.refill,steps,StatSource.Run);
+            }
+        }
+        ContactDamage(c,steps);
+        if(c.profile.CanDive)
+        {
+            DiveSpeed(c,steps);
+            DivePause(c,steps);
+            return;
+        }
+
+        Windup(c,steps);
+        Push(c,steps);
+        if(c.profile.CanCharge)
+            StatValue.Start(Stat.ChargeTime,CreatureProfile.ChargeDuration,steps,StatSource.Species,(int)c.kind);
+        bool armed=c.profile.CanShoot && c.rifle!=null;
+        if(armed)
+        {
+            var gun=Training(c);
+            Spread(c,steps);
+            StatValue.Start(Stat.ReloadTime,gun.reload,steps,StatSource.Skill,(int)c.skill);
+            StatValue.Start(Stat.Lead,gun.lead,steps,StatSource.Skill,(int)c.skill);
+            RifleRange(c,steps);
+            float distance=c.target==null ? 0 : (c.target.pos-c.position).magnitude;
+            ShotInterval(c,distance,steps);
+        }
+        c.life.surface.ExplainFactors(steps,c.profile.JumpsObstacles,armed);
+        if(c.body==null || !c.Alive) return;
+        if(c.resident?.settings is VillageCatalog data)
+        {
+            StatValue.Start(Stat.Acceleration,VillageCatalog.ByBuild(data.acceleration,c.root),steps,StatSource.Build,c.root%3);
+            StatValue.Start(Stat.Braking,VillageCatalog.ByBuild(data.braking,c.root),steps,StatSource.Build,c.root%3);
+            StatValue.Start(Stat.Turn,VillageCatalog.ByBuild(data.turnDegrees,c.root),steps,StatSource.Build,c.root%3);
+        }
+        Reach(c,steps);
+        float speed=WalkSpeed(c,steps);
+        if(c.profile.CanCharge && c.charge>0) speed=ChargeSpeed(speed,c.charge,steps);
+        c.body.GroundSpeed(speed,steps);
+    }
+}

@@ -10,6 +10,7 @@ public sealed class EvolutionSettings
         var copy=(EvolutionSettings)MemberwiseClone();
         copy.minutes=(float[])minutes?.Clone();
         copy.pool=(Mutation[])pool?.Clone();
+        copy.appearance=(MorphBinding[])appearance?.Clone();
         copy.substances=(string[])substances?.Clone();
         return copy;
     }
@@ -21,6 +22,8 @@ public sealed class EvolutionSettings
     [Min(0)] public float rate=3,refill=2;
     [Tooltip("Пул мутаций. Повторы увеличивают вес варианта.")]
     public Mutation[] pool=(Mutation[])Enum.GetValues(typeof(Mutation));
+    [Tooltip("Как уровни мутаций изменяют тело жителя. Не меняет боевые характеристики.")]
+    public MorphBinding[] appearance=MorphBinding.Default();
     [Range(0,1)] public float division=.05f,perLevel=.05f,adaptation=.30f;
 }
 
@@ -65,6 +68,7 @@ internal sealed partial class VillagePopulation
     internal void Configure(EvolutionSettings settings)
     {
         config=(settings ?? new EvolutionSettings()).Snapshot();
+        morphRules=MorphBinding.Compile(config.appearance);
         try { clock=new EvolutionClock(config.minutes); }
         catch(ArgumentException error)
         {
@@ -127,7 +131,7 @@ internal sealed partial class VillagePopulation
     {
         internal readonly List<Mutation> traits=new();
         internal int cycle;
-        internal float attackDelay=1.2f;
+        internal float attackDelay;
         internal Mutation? exposure;
         internal int Level(Mutation mutation)
         {
@@ -155,24 +159,6 @@ internal sealed partial class VillagePopulation
         return config.pool[random.Ri(config.pool.Length)];
     }
 
-    static void Stats(Creature c)
-    {
-        float old=c.life.HP/c.life.Max;
-        var s=c.life.settings;
-        float baseline=c.baseHealth*Mathf.Pow(.70f,c.generation);
-        s.maxHP=Mathf.Max(1,baseline*(1+.35f*c.Level(Mutation.Vitality)));
-        c.life.SetFraction(old);
-        c.force=c.baseForce*Mathf.Pow(.80f,c.generation)*(1+.3f*c.Level(Mutation.Strength));
-        c.speed=Mathf.Min(8,c.baseSpeed*Mathf.Pow(1.1f,c.generation)*(1+.2f*c.Level(Mutation.Haste)));
-        c.mass=Mathf.Max(.12f,c.baseMass*Mathf.Pow(.65f,c.generation)*(1+.4f*c.Level(Mutation.Weight)));
-        c.attackDelay=1.2f/(1+.25f*c.Level(Mutation.Reflex));
-        s.physical=Mathf.Min(.85f,(c.kind==Species.Boar?.25f:0)+.14f*c.Level(Mutation.Armor));
-        s.fire=Mathf.Min(.9f,(c.kind is Species.Sheep or Species.Ram?-.5f:0)+.25f*c.Level(Mutation.Heat));
-        s.blast=Mathf.Min(.9f,.2f*c.Level(Mutation.BlastGuard));
-        s.chemical=Mathf.Min(.9f,.2f*c.Level(Mutation.ChemicalGuard));
-        s.electric=Mathf.Min(.9f,.2f*c.Level(Mutation.Insulation));
-        s.suffocation=Mathf.Min(.9f,.2f*c.Level(Mutation.Breath));
-    }
 
     internal void Mutate(int cycle)
     {
@@ -188,6 +174,7 @@ internal sealed partial class VillagePopulation
             c.exposure=null;
             c.cycle=cycle;
             Stats(c);
+            UpdateShape(c);
             random.Seed(cycle*2+1,c.id);
             if(random.Rf()<Chance(c)) dividing.Add(c);
         }

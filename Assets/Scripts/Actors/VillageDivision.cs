@@ -6,6 +6,7 @@ internal sealed partial class VillagePopulation
     internal sealed partial class Creature
     {
         internal int side;
+        internal int originalSides=3;
         internal float growing;
         internal int growthStage;
         internal Vector3 birth;
@@ -14,8 +15,10 @@ internal sealed partial class VillagePopulation
     }
 
     readonly List<Creature> dividing=new();
-    internal float Chance(Creature c) =>
-        Mathf.Clamp01(config.division+c.Level(Mutation.Proliferation)*config.perLevel);
+    internal float Chance(Creature c,List<StatStep> steps=null) =>
+        StatValue.Start(Stat.Division,config.division,steps,StatSource.Run)
+            .Trait(Mutation.Proliferation,c.Level(Mutation.Proliferation),config.perLevel,StatOp.Add)
+            .AtLeast(0).value;
 
     void Divide()
     {
@@ -23,15 +26,20 @@ internal sealed partial class VillagePopulation
         foreach(var c in dividing)
         {
             c.retired=true;
+            archive.Add(c);
             // Записи получают разные ID, но связанные люди помнят исходную родословную.
             for(int side=-1;side<=1;side+=2)
             {
                 var child=new Creature
                 {
                     id=++serial,parent=c.id,root=c.root,side=side,generation=c.generation+1,
+                    missing=c.missing,originalSides=c.originalSides & (side<0?1:2),
                     birth=c.position,position=c.position+Vector3.right*(side*.55f*c.diameter*vs),spawn=c.spawn,
                     pack=c.pack,lot=c.lot,pen=c.pen,kind=c.kind,skill=c.skill,
                     spouse=c.spouse,company=c.company,owner=c.owner,visiting=c.visiting,cycle=c.cycle,
+                    name=c.name,resident=c.resident,activity=c.activity,meeting=c.meeting,seat=c.seat,
+                    alcohol=c.alcohol,soberIn=c.soberIn,lastSoberCheck=c.lastSoberCheck,asleepSince=c.asleepSince,
+                    heard=c.heard,heardAt=c.heardAt,caller=c.caller,callOrigin=c.callOrigin,callReason=c.callReason,
                     lastSeen=c.lastSeen,memory=c.memory,anger=c.anger,furious=c.furious,
                     substance=c.substance,emission=c.emission,reserve=c.reserve*.5f,
                     growing=c.body==null ? 0 : 1.25f,cooldown=c.cooldown
@@ -41,24 +49,32 @@ internal sealed partial class VillagePopulation
                 child.traits.AddRange(c.traits);
                 child.rights.AddRange(c.rights);
                 child.waypoint=child.position;
-                Size(child);
-                child.baseHealth=c.baseHealth;
-                child.baseMass=c.baseMass;
-                child.baseForce=c.baseForce;
-                child.baseSpeed=c.baseSpeed;
-                child.life.SetFraction(c.life.HP/c.life.Max);
+                // Сначала передать физический предмет, затем рассчитать характеристики с ним.
+                if(side==1)
+                {
+                    if(c.rifle!=null)
+                    {
+                        child.rifle=c.rifle;
+                        child.rifle.holder=child.id;
+                        child.rifle.position=child.position;
+                        c.rifle=null;
+                    }
+                    if(c.tool!=null)
+                    {
+                        child.tool=c.tool;
+                        child.tool.holder=child.id;
+                        child.tool.position=child.position;
+                        c.tool=null;
+                    }
+                }
+                Size(child,c.life.HP/c.life.Max);
+                UpdateShape(child);
                 child.life.breath=c.life.breath;
                 for(int i=1;i<256;i++)
                     if(c.life.surface[i]>0) child.life.surface.Coat((byte)i,c.life.surface[i]);
-                Stats(child);
                 Observe(child);
-                if(c.rifle!=null && side==1)
-                {
-                    child.rifle=c.rifle;
-                    child.rifle.holder=child.id;
-                    c.rifle=null;
-                }
                 all.Add(child);
+                debug?.Log(c,$"Митоз • потомок #{child.id}");
             }
         }
         if(dividing.Count==0) return;
@@ -71,7 +87,7 @@ internal sealed partial class VillagePopulation
 
     BlockModel Appearance(Creature c)
     {
-        var original=Shape(c.kind);
+        var original=FacingModel(c);
         if(c.side==0 || !original) return original;
         // Копируем только для активной модели. Исходный ассет не меняется.
         var model=c.altered=UnityEngine.Object.Instantiate(original);
@@ -86,6 +102,22 @@ internal sealed partial class VillagePopulation
         float plane=bounds.center.x;
         c.growthStage=Mathf.FloorToInt(4*(1-c.growing/1.25f));
         model.blocks.Clear();
+        if(original.residentGrid)
+        {
+            // The sixteenth grid is aligned around x=0, including all merged
+            // cubes. Regrow each organ in its own place, without mirroring clothes.
+            float reach=bounds.extents.x*c.growthStage/4f;
+            foreach(var initial in original.blocks)
+            {
+                var b=initial;
+                bool left=b.Box.center.x<0;
+                if(c.growthStage<4 && left!=(c.side<0) && Mathf.Abs(b.Box.center.x)>reach)continue;
+                if((c.originalSides & (left?1:2))==0 && !ResidentModel.OriginalTissue(b.materialId))
+                    b.materialId=66;
+                model.blocks.Add(b);
+            }
+            return;
+        }
         var random=new SimRandom((uint)village.Seed);
         random.Seed(c.id,c.generation);
         foreach(var block in original.blocks)

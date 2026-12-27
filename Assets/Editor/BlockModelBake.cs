@@ -8,6 +8,22 @@ public partial class BlockModelWindow
     Material surfaceMaterial;
     int originalCount, bakedCount, bakedVertices;
     bool meshReady, compareOriginal;
+    int bakedVersion, paletteVersion;
+
+    bool FastResidentPreview()
+    {
+        if(!model.residentGrid || cutMode!=0 || studio>=6 || tool==3 || (studio==3 && compareOriginal))
+            return false;
+        int version=EditorUtility.GetDirtyCount(model);
+        int palette=model.library ? EditorUtility.GetDirtyCount(model.library) : 0;
+        if(!meshReady || version!=bakedVersion || palette!=paletteVersion)
+        {
+            BakePreview();
+            bakedVersion=version;
+            paletteVersion=palette;
+        }
+        return surfaceMaterial;
+    }
     Vector2 meshScroll;
 
     void ReleaseMeshes()
@@ -21,7 +37,7 @@ public partial class BlockModelWindow
     void BakePreview()
     {
         ReleaseMeshes();
-        var shader = Resources.Load<Shader>("BlockSurface");
+        var shader = model.residentGrid ? Shader.Find("Hidden/ResidentPortrait") : Resources.Load<Shader>("BlockSurface");
         if (shader) surfaceMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
         originalCount = bakedCount = bakedVertices = 0;
         var ids = new HashSet<int>();
@@ -77,4 +93,3 @@ public partial class BlockModelWindow
                     surfaceMaterial, 0);
     }
 }
-

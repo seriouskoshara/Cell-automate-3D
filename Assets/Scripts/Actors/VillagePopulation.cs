@@ -55,6 +55,7 @@ internal sealed partial class VillagePopulation
         internal bool Person => kind==Species.Human;
     }
     readonly VillagePlan village;
+    internal readonly List<Creature> archive=new();
     readonly float vs;
     internal readonly List<Creature> all=new();
     int serial;
@@ -66,13 +67,9 @@ internal sealed partial class VillagePopulation
         foreach(var f in village.farms)
         {
             if(f.people==0) continue;
-            var house=village.houses[f.lot];
             for(int i=f.lot==0?1:0;i<f.people;i++)
-            {
-                var cell=house.layout.Target(i==0 ? HousePlan.Room.Kitchen : HousePlan.Room.Living);
-                Add(Species.Human,house.World(cell.x,1,cell.y),0,f.lot);
-            }
-            if(f.cat) Add(Species.Cat,house.entry,0,f.lot);
+                Add(Species.Human,f.homeCells[i],0,f.lot);
+            if(f.cat) Add(Species.Cat,village.houses[f.lot].entry,0,f.lot);
             foreach(var pen in f.pens)
             {
                 pack++;
@@ -80,13 +77,25 @@ internal sealed partial class VillagePopulation
             }
         }
         village.Wildlife((kind,p,group)=>Add(kind,p,group,-1));
+        Families();
+        Individuality();
         Relations();
+        PlaceTools();
+        DressResidents();
         if(Run)
         {
             // Отбор после визитов. Состав семьи и держатель предмета одинаковы по обе стороны удара.
             foreach(var c in all)
                 if(!village.InZone(c.position/vs) && c.rifle!=null) c.rifle.holder=-2;
-            all.RemoveAll(c=>!village.InZone(c.position/vs));
+            foreach(var c in all)
+                if(!village.InZone(c.position/vs))
+                {
+                    Size(c);
+                    c.excluded=true;
+                    if(c.tool!=null) c.tool.holder=-2;
+                    archive.Add(c);
+                }
+            all.RemoveAll(c=>c.excluded);
             Components();
         }
         foreach(var c in all) { Size(c); Observe(c); c.spawn=c.waypoint=c.position; }
@@ -121,58 +130,24 @@ internal sealed partial class VillagePopulation
     void Relations()
     {
         var rng=new SimRandom((uint)village.Seed);
-        var drinkers=new List<Creature>();
         var owners=new Dictionary<int,Creature>();
         foreach(var f in village.farms)
         {
             if(f.people==0 || f.lot==0) continue;
-            var house=village.houses[f.lot];
-            var gun=new Rifle(f.lot,(Vector3)house.entry*vs);
+            var gun=new Rifle(f.lot,(Vector3)village.houses[f.lot].entry*vs);
             rifles.Add(gun);
             foreach(var c in all)
             {
                 if(!c.Person || c.lot!=f.lot) continue;
                 rng.Seed(728,c.root);
-                c.skill=house.household==HousePlan.Household.Company ? Skill.Drunk : (Skill)rng.Ri(4);
-                if(c.skill==Skill.Drunk) drinkers.Add(c);
-                if(owners.TryGetValue(f.lot,out var other))
-                {
-                    c.spouse=other.root;
-                    other.spouse=c.root;
-                }
-                else
+                if(!owners.ContainsKey(f.lot))
                 {
                     owners.Add(f.lot,c);
                     if(rng.Rf()<.58f) { gun.holder=c.id; c.rifle=gun; }
                 }
             }
         }
-        // Компании собираются у одного из местных. Гость сохраняет свой двор и своё ружьё.
-        int company=0;
-        while(drinkers.Count>=3)
-        {
-            var host=drinkers[0];
-            host.company=++company;
-            drinkers.RemoveAt(0);
-            drinkers.Sort((a,b)=>
-            {
-                int d=(a.position-host.position).sqrMagnitude.CompareTo((b.position-host.position).sqrMagnitude);
-                return d!=0 ? d : a.id.CompareTo(b.id);
-            });
-            int guests=drinkers.Count<=5 ? drinkers.Count : Mathf.Min(3,drinkers.Count-3);
-            var house=village.houses[host.lot];
-            var room=house.layout.Target(HousePlan.Room.Living);
-            for(int j=0;j<guests;j++)
-            {
-                var guest=drinkers[j];
-                guest.company=company;
-                if(guest.lot==host.lot) continue;
-                guest.visiting=host.lot;
-                var cell=house.World(room.x+(j%3-1)*7,1,room.y+(j/3==0?4:-4));
-                guest.position=((Vector3)cell+new Vector3(.5f,0,.5f))*vs;
-            }
-            drinkers.RemoveRange(0,guests);
-        }
+        SocialLife();
         foreach(var c in all)
             if(!c.Person && owners.TryGetValue(c.lot,out var owner)) c.owner=owner.root;
     }

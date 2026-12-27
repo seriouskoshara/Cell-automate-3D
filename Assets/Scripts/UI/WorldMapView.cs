@@ -72,6 +72,42 @@ public sealed class WorldMapView : IDisposable
     internal bool Detailed => resolution==1 && detail && Covers(detailArea,view.Visible());
     bool Surface => source.generator==null || Detailed;
     internal MapViewport View => view;
+    internal Vector2? resident;
+    internal string residentName;
+    internal Action<Vector3Int> selectYard;
+    internal readonly System.Collections.Generic.List<(Vector3Int a,Vector3Int b,Color color)> traces=new();
+    internal readonly System.Collections.Generic.List<(Vector3Int point,string title,Color tint)> labels=new();
+    internal bool fitRoutes;
+    internal void CenterSelection()
+    {
+        var lower=resident.Value;
+        var upper=lower;
+        if(fitRoutes)
+            foreach(var edge in traces)
+            {
+                lower=Vector2.Min(lower,Vector2.Min(XZ(edge.a),XZ(edge.b)));
+                upper=Vector2.Max(upper,Vector2.Max(XZ(edge.a),XZ(edge.b)));
+            }
+        float side=Mathf.Max(180,Mathf.Max(upper.x-lower.x,upper.y-lower.y)*1.25f);
+        view.Focus((lower+upper)*.5f,source.width/side);
+    }
+    void DrawRoutes()
+    {
+        if(Event.current.type!=EventType.Repaint || traces.Count==0) return;
+        var matrix=GUI.matrix;
+        var color=GUI.color;
+        foreach(var line in traces)
+        {
+            var start=view.ScreenPoint(XZ(line.a));
+            var d=view.ScreenPoint(XZ(line.b))-start;
+            GUI.color=line.color;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(d.y,d.x)*Mathf.Rad2Deg,start);
+            GUI.DrawTexture(new Rect(start.x,start.y-1,Mathf.Max(2,d.magnitude),2),Texture2D.whiteTexture);
+            GUI.matrix=matrix;
+        }
+        GUI.color=color;
+    }
+    bool centered;
     internal WorldMapView(WorldMapSource source)
     {
         this.source=source;
@@ -221,6 +257,13 @@ public sealed class WorldMapView : IDisposable
             changed=Time.realtimeSinceStartupAsDouble;
             e.Use();
         }
+        if (selectYard!=null && e.type==EventType.MouseDown && e.button==1 && view.panel.Contains(e.mousePosition))
+        {
+            var p=view.WorldPoint(e.mousePosition);
+            selectYard(new Vector3Int(Mathf.FloorToInt(p.x),VillagePlan.Ground,Mathf.FloorToInt(p.y)));
+            CloseRequested=true;
+            e.Use();
+        }
         if (e.type==EventType.MouseDown && e.button==0 && view.panel.Contains(e.mousePosition))
         {
             dragging=true;
@@ -298,6 +341,11 @@ public sealed class WorldMapView : IDisposable
             return clicked;
         }
         view.panel=new Rect(left+10,64,Mathf.Max(1,w-left-20),Mathf.Max(1,h-110));
+        if(resident.HasValue && !centered)
+        {
+            CenterSelection();
+            centered=true;
+        }
         view.Focus(view.center,view.zoom);
         if (inGame && Action(w<510 ? "M" : "Закрыть  M",w<510 ? 36 : 96)) CloseRequested=true;
         if (Action("+",34)) view.ZoomAt(view.panel.center,1.6f);
@@ -320,10 +368,13 @@ public sealed class WorldMapView : IDisposable
             if (detail && view.zoom>1 && Covers(detailArea,view.Visible()))
                 GUI.DrawTexture(view.ScreenRect(detailArea),detail);
             if (source.generator!=null && source.loaded.width>0) Outline(view.ScreenRect(source.loaded),Cyan);
+            DrawRoutes();
+            foreach(var tag in labels) Marker(XZ(tag.point),tag.tint,tag.title);
             bool together=source.home!=null && source.player.HasValue &&
                 Vector2.Distance(XZ(source.home.center),source.player.Value)*view.Scale<16;
             if (source.home!=null && !together) Marker(XZ(source.home.center),Gold,"Дом",-14);
             if (source.player.HasValue) Marker(source.player.Value,Cyan,together ? "Вы · дом" : "Вы",together ? -20 : 10);
+            if (resident.HasValue) Marker(resident.Value,new Color(1,.48f,.3f),residentName,-34);
         }
         else Label(new Rect(view.panel.center.x-84,view.panel.center.y-16,270,32),failed ? "Ошибка построения" : "Строим карту…",Light,true);
         view.panel=clip;

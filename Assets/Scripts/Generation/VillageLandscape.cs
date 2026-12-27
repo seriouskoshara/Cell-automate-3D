@@ -59,6 +59,8 @@ internal sealed partial class VillagePlan
         float Valley(int x)
         {
             int d=x-Middle;
+            // На контрольной улице задан прямой участок с липой между домами 3 и 5.
+            if(data.controlStreet) return Road+d*.025f;
             return Road+lean*d+96*(Mathf.Sin(d*.00185f+phase)-Mathf.Sin(phase))
                 +30*(Mathf.Sin(d*.0042f-phase)+Mathf.Sin(phase));
         }

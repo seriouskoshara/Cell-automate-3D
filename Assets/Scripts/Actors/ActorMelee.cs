@@ -12,26 +12,24 @@ public partial class PlayerController
     internal bool WindingUp => Striking && strikeTime < contactTime;
     internal float StrikeProgress => WindingUp ? strikeTime/contactTime : 0;
     bool inReach;
+    internal bool ContactFrame { get; private set; }
+    internal Vector3 StrikeHeading=>strikeHeading;
     internal bool Threatens(PlayerController hero) => WindingUp && inReach && strikeTarget==hero && !life.Dead;
 
-    internal bool Strike(float dt, PlayerController target, bool close, ref float cooldown, float period)
+    internal bool Strike(float dt, PlayerController target, bool close, ref float cooldown, float period,
+        float windup=0,float dot=CreatureProfile.StrikeDot,Vector3? obstacle=null)
     {
+        ContactFrame=false;
         if (life.Dead || dt<=0) return false;
         inReach = close;
         if (!Striking)
         {
-            if (!close || cooldown>0 || target==null || target.life.Dead) return false;
-            float lead = species switch
-            {
-                Species.Human => .32f,
-                Species.Bull or Species.Boar or Species.Ram or Species.Buck or Species.Cow or Species.Horse => .4f,
-                _ => .21f
-            };
+            if (cooldown>0 || !obstacle.HasValue && (!close || target==null || target.life.Dead)) return false;
             cooldown = period;
-            contactTime = Mathf.Min(lead,period*.55f);
+            contactTime = windup>0?windup:CreatureProfile.ContactTime(species,period);
             strikeTime = 0;
-            strikeTarget = target;
-            strikeHeading = Vector3.ProjectOnPlane(target.pos-pos,Vector3.up).normalized;
+            strikeTarget = obstacle.HasValue?null:target;
+            strikeHeading = Vector3.ProjectOnPlane((obstacle??target.pos)-pos,Vector3.up).normalized;
             if (strikeHeading == Vector3.zero) strikeHeading = Visual.forward;
             w.sound?.Play("Whoosh",SoundBus.Effect,pos,.36f,8,species==Species.Human?.78f:1.15f);
             return false;
@@ -41,16 +39,18 @@ public partial class PlayerController
         strikeTime += dt;
         if (strikeTime>=contactTime+FollowThrough) contactTime=0;
         if (!pending || WindingUp) return false;
+        ContactFrame=true;
         var victim = strikeTarget;
         strikeTarget = null;
         if (!close || victim==null || target!=victim || victim.life.Dead) return false;
         Vector3 offset = Vector3.ProjectOnPlane(victim.pos-pos,Vector3.up);
-        return offset.sqrMagnitude < .0001f || Vector3.Dot(offset.normalized,strikeHeading)>=.65f;
+        return offset.sqrMagnitude < .0001f || Vector3.Dot(offset.normalized,strikeHeading)>=dot;
     }
 
     internal void BreakStrike()
     {
         strikeTarget = null;
+        ContactFrame=false;
         contactTime = strikeTime = 0;
     }
 

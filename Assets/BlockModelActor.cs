@@ -57,6 +57,14 @@ public class BlockModelActor : MonoBehaviour
     public bool UsesRig => model && model.rig != null && model.rig.enabled;
     public float ModelUnit => geometry ? geometry.localScale.x : cellSize;
 
+    internal void ResidentPose(float stoop,float seated,float seatHeight,float setback)
+    {
+        input.stoop=stoop;
+        input.seated=seated;
+        input.seatHeight=seatHeight/ModelUnit;
+        input.setback=seated*setback/ModelUnit;
+    }
+
     public static Bounds ModelBounds(BlockModel source)
     {
         if (!source || source.blocks.Count == 0) return default;
@@ -341,7 +349,8 @@ public class BlockModelActor : MonoBehaviour
         }
         input.weaponHidden = WeaponHidden;
         BodyDrop = UsesRig ? model.rig.Evaluate(model,angles,input) : 0;
-        if (geometry) geometry.localPosition = restOffset + Vector3.up*(BodyDrop*geometry.localScale.x);
+        if (geometry) geometry.localPosition = restOffset +
+            (Vector3.up*BodyDrop-Vector3.forward*input.setback)*geometry.localScale.x;
         foreach (var pair in joints)
             pair.Value.localRotation = angles.TryGetValue(pair.Key,out var a) ? Quaternion.Euler(a) : Quaternion.identity;
     }

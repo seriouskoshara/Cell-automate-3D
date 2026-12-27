@@ -10,6 +10,17 @@ public static class HouseCheck
     const string Key="HouseCheck.Run";
     public static void Stand() => Run(SettlementMode.House);
     public static void Village() => Run(SettlementMode.Impact);
+    public static void Street()
+    {
+        if(!StreetReview.Enabled) throw new ArgumentException("Укажите -streetSite 4 или -streetSite 17");
+        Run(SettlementMode.Village);
+    }
+    public static void StandardHealth()
+    {
+        SessionState.SetBool(Key+".standard",true);
+        Skirmish();
+    }
+
     public static void Skirmish()
     {
         SessionState.SetBool(Key+".fight",true);
@@ -44,6 +55,7 @@ public static class HouseCheck
         world.villageEnemies=mode==SettlementMode.Village;
         world.windowRadius=world.villageEnemies ? 9 : 6;
         world.playerDiameterCells=6;
+        if(StreetReview.Enabled) StreetReview.Prepare(world);
         SessionState.SetBool(Key,true);
         EditorApplication.EnterPlaymode();
     }
@@ -55,11 +67,14 @@ public static class HouseCheck
             if (state!=PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Key,false)) return;
             SessionState.SetBool(Key,false);
             var controller=Object.FindAnyObjectByType<WorldController>();
+            var review=StreetReview.Enabled?controller.gameObject.AddComponent<StreetReview>():null;
             double begin=EditorApplication.timeSinceStartup;
             int start=Time.frameCount;
             HingeJoint door=null;
             VillageRoute route=null;
-            StreetFight fight=SessionState.GetBool(Key+".fight",false) ? new StreetFight() : null;
+            StreetFight fight=SessionState.GetBool(Key+".fight",false) ?
+                new StreetFight {standard=SessionState.GetBool(Key+".standard",false)} : null;
+            SessionState.SetBool(Key+".standard",false);
             SessionState.SetBool(Key+".fight",false);
             RunScenario scenario=SessionState.GetBool(Key+".campaign",false) ? new RunScenario() : null;
             SessionState.SetBool(Key+".campaign",false);
@@ -71,6 +86,14 @@ public static class HouseCheck
                 try
                 {
                     if (EditorApplication.timeSinceStartup-begin>180) throw new TimeoutException();
+                    if(review)
+                    {
+                        if(review.Failed) throw new InvalidOperationException("С18 прерван");
+                        if(!review.Done) return;
+                        EditorApplication.update-=Tick;
+                        EditorApplication.Exit(0);
+                        return;
+                    }
                     if (Time.frameCount<start+12) return;
                     if(fight!=null)
                     {

@@ -2,15 +2,33 @@
 using System;
 using System.Linq;
 using System.Collections.Generic;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+#endif
 using UnityEngine;
 
 // Стенд в реальной сцене. Вызывается только из HouseCheck.Campaign в отдельном процессе.
 public sealed class RunScenario
 {
+    int muzzle;
+    VillagePopulation.Creature pinned;
     readonly List<double> frames=new();
     int previous=-1;
     double last;
     VillagePopulation original;
+#if ENABLE_INPUT_SYSTEM
+    Keyboard keys;
+    Mouse mouse;
+    bool inputDelivered;
+    void ObserveButtons()
+    {
+        if(InputState.currentUpdateType==InputUpdateType.Dynamic &&
+           mouse.leftButton.isPressed && mouse.rightButton.isPressed && keys.leftCtrlKey.isPressed)
+            inputDelivered=true;
+    }
+    InputSettings originalInput;
+#endif
     public bool Tick(WorldController owner,double seconds)
     {
         if(previous==Time.frameCount) return false;
@@ -25,6 +43,7 @@ public sealed class RunScenario
             foreach(RunTests.Pair mode in Enum.GetValues(typeof(RunTests.Pair)))
                 RunTests.Escape(owner.TestVillage,owner.library,report,mode);
             p.TestAI(report);
+            p.CheckLooks(report);
             Debug.Log(report.ToString());
             p.Scenario(owner.TestParticles);
             last=seconds;
@@ -32,18 +51,126 @@ public sealed class RunScenario
         }
         frames.Add((seconds-last)*1000);
         last=seconds;
+        if(frames.Count==32)
+        {
+            var sample=p.active.First(a=>a.body!=null);
+            owner.Inspect(true);
+            var b=sample.body.Bounds;
+            var selected=owner.inspector.Pick(new Ray(b.center+Vector3.up*30,Vector3.down));
+            if(selected==null) throw new InvalidOperationException("С04 наведение");
+            owner.inspector.Select(selected);
+            owner.inspector.Refresh("",2);
+            owner.inspector.CheckRoster();
+            if(!VillagePopulation.Inspector.Matches(selected,new[]{"#"+selected.id,"дом="+selected.lot}) ||
+                VillagePopulation.Inspector.Matches(selected,new[]{"#-2"})) throw new InvalidOperationException("С05 фильтр");
+            owner.inspector.freeze=true;
+        }
+        if(frames.Count==38)
+        {
+            if(!owner.paused || owner.inspector.Focus==null || Time.timeScale!=0)
+                throw new InvalidOperationException("С04 закрепление и пауза");
+            int count=p.active.Count;
+            owner.Inspect(false);
+            if(owner.Inspecting || owner.paused || Time.timeScale!=1 || p.active.Count!=count)
+                throw new InvalidOperationException("С04 выход");
+            Debug.Log($"PASS С04 Выбор лучом, закрепление, пауза и выход, тел {count}");
+            Debug.Log("PASS С05 Отбор и сортировка");
+        }
         if(frames.Count==120)
         {
-            var sorted=frames.OrderBy(t=>t).ToArray();
-            Debug.Log($"SCENE {frames.Count} frames p95={sorted[113]:F2} ms, active={p.active.Count}, total={p.all.Count}, heap={GC.GetTotalMemory(false)/1048576} MiB");
+#if ENABLE_INPUT_SYSTEM
+            // Пакетный редактор не даёт фокус Game View. Только на стенде
+            // направляем синтетические события в обновление игры.
+            originalInput=InputSystem.settings;
+            // При замене InputManager удаляет собственный временный объект.
+            if(originalInput.hideFlags==HideFlags.HideAndDontSave)
+            {
+                originalInput=UnityEngine.Object.Instantiate(originalInput);
+                originalInput.hideFlags=HideFlags.HideAndDontSave;
+            }
+            var input=UnityEngine.Object.Instantiate(originalInput);
+            input.hideFlags=HideFlags.HideAndDontSave;
+            input.backgroundBehavior=InputSettings.BackgroundBehavior.IgnoreFocus;
+            input.editorInputBehaviorInPlayMode=InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.settings=input;
+            keys=InputSystem.AddDevice<Keyboard>();
+            mouse=InputSystem.AddDevice<Mouse>();
+            InputSystem.QueueStateEvent(keys,new KeyboardState(Key.F8));
+#else
+            owner.Inspect(true);
+#endif
+        }
+#if ENABLE_INPUT_SYSTEM
+        if(frames.Count==122) InputSystem.QueueStateEvent(keys,new KeyboardState());
+#endif
+        if(frames.Count==125)
+        {
+            if(!owner.Inspecting) throw new InvalidOperationException("С04 клавиша F8");
+            pinned=p.active.First(c=>c.body!=null);
+            owner.inspector.Select(pinned);
+            muzzle=owner.TestGun.Next;
+            if(owner.inspector.Pointer(owner.TestCamera,new Vector2(30,40),true) || owner.inspector.Focus!=pinned)
+                throw new InvalidOperationException("С04 клик по панели снял выбор");
+            var point=new Vector2(Screen.width-3,Screen.height*.5f);
+            var expected=owner.inspector.Pick(owner.TestCamera.ScreenPointToRay(point));
+            if(!owner.inspector.Pointer(owner.TestCamera,point,true) || owner.inspector.Focus!=expected)
+                throw new InvalidOperationException("С04 клик в мире");
+            owner.inspector.Select(pinned);
+#if ENABLE_INPUT_SYSTEM
+            InputSystem.onAfterUpdate+=ObserveButtons;
+            InputSystem.QueueStateEvent(mouse,new MouseState {position=new Vector2(30,Screen.height-40)}
+                .WithButton(MouseButton.Left).WithButton(MouseButton.Right));
+            InputSystem.QueueStateEvent(keys,new KeyboardState(Key.LeftCtrl,Key.L));
+#endif
+        }
+        if(frames.Count==128)
+        {
+#if ENABLE_INPUT_SYSTEM
+            InputSystem.onAfterUpdate-=ObserveButtons;
+            if(!inputDelivered)
+                throw new InvalidOperationException($"С04 ввод не дошёл до устройств {mouse.leftButton.isPressed}, {mouse.rightButton.isPressed}, {keys.leftCtrlKey.isPressed}");
+            InputSystem.QueueStateEvent(keys,new KeyboardState());
+#endif
+            if(owner.TestGun.Next!=muzzle || owner.Player.Dodging || owner.Player.KickStarted ||
+               owner.inspector.Focus!=pinned || owner.TestGun.Remaining>0)
+                throw new InvalidOperationException("С04 боевое действие сквозь профайлер");
+            Debug.Log("PASS С04 клик в мире, панель, блокировка боевого ввода");
+        }
+        if(frames.Count==210)
+        {
+            double Sample(int offset)=>frames.Skip(offset).Take(80).OrderBy(t=>t).ElementAt(75);
+            Debug.Log($"SCENE 80 frames p95 closed={Sample(39):F2} ms, F8={Sample(129):F2} ms, active={p.active.Count}, total={p.all.Count}, heap={GC.GetTotalMemory(false)/1048576} MiB");
+#if ENABLE_INPUT_SYSTEM
+            InputSystem.QueueStateEvent(keys,new KeyboardState(Key.Escape));
+#else
+            owner.Inspect(false);
+#endif
+        }
+        if(frames.Count==213)
+        {
+            if(owner.Inspecting || owner.TestGun.Next!=muzzle || owner.Player.Dodging)
+                throw new InvalidOperationException("С04 возврат с нажатой кнопкой");
+#if ENABLE_INPUT_SYSTEM
+            InputSystem.QueueStateEvent(mouse,new MouseState());
+#endif
+        }
+        if(frames.Count==215)
+        {
+#if ENABLE_INPUT_SYSTEM
+            InputSystem.RemoveDevice(mouse);
+            InputSystem.RemoveDevice(keys);
+            InputSystem.settings=originalInput;
+            Debug.Log("PASS С04 Input System • F8 и Escape");
+#endif
+            if(owner.Inspecting || owner.paused) throw new InvalidOperationException("С04 клавиша Escape");
             owner.Player.life.Hit(new ActorHit(100000,DamageType.Physical,"Завершение проверки"));
         }
-        if(frames.Count==122)
+        if(frames.Count==217)
         {
             if(!p.Ended || !owner.paused) throw new InvalidOperationException("Попытка продолжается после смерти");
             owner.TestRestart();
         }
-        if(frames.Count<125) return false;
+        if(frames.Count<220) return false;
         if(p==original || p.Ended || owner.paused || p.clock.cycle!=0 || p.bag.Count!=0 ||
             owner.Player.life.Max!=owner.playerVitals.maxHP || owner.Player.life.HP!=owner.Player.life.Max)
             throw new InvalidOperationException("Сброс попытки");
@@ -52,8 +179,102 @@ public sealed class RunScenario
     }
 }
 
+public partial class PlayerController
+{
+    internal bool KickStarted=>kickTime<KickPeriod;
+}
+
 internal sealed partial class VillagePopulation
 {
+    internal sealed partial class Inspector
+    {
+        internal void CheckRoster()
+        {
+            if(rows.Count!=pop.all.Count+pop.archive.Count || rows.Select(c=>c.id).Distinct().Count()!=rows.Count ||
+                !rows.Any(c=>c.retired) || !rows.Any(c=>c.life.Dead) || !rows.Any(c=>c.Alive && c.body==null))
+                throw new InvalidOperationException("С05 неполный реестр после митоза");
+            var sample=Focus;
+            float prior=float.PositiveInfinity;
+            foreach(var c in rows)
+            {
+                if(c.speed>prior) throw new InvalidOperationException("С05 порядок скорости");
+                prior=c.speed;
+                var body=c.body;
+                Select(c);
+                pop.Explain(Focus,steps);
+                if(c.body!=body || Focus.id!=c.id || !steps.Any(t=>t.stat==Stat.Health) ||
+                    steps.Any(t=>string.IsNullOrEmpty(Source(t)) || string.IsNullOrEmpty(statNames[(int)t.stat])))
+                    throw new InvalidOperationException("С05 отчёт "+c.id);
+            }
+            Refresh("#"+sample.id,0);
+            if(rows.Count!=1 || rows[0]!=sample) throw new InvalidOperationException("С05 поиск по ID");
+            Select(sample);
+            Refresh("",0);
+            Debug.Log($"PASS С05 все карточки {rows.Count}, архив {pop.archive.Count}, виды {rows.Select(c=>c.kind).Distinct().Count()}");
+        }
+    }
+
+    internal void CheckLooks(System.Text.StringBuilder report)
+    {
+        int blocks=human.blocks.Count;
+        var people=all.Where(c=>c.Person).ToArray();
+        var variants=people.Select(FacingModel).Distinct().ToList();
+        if(variants.Count<2 || variants.Contains(human) || human.blocks.Count!=blocks ||
+            people.Any(c=>!c.dressed || Mathf.Abs(BlockModelActor.ModelBounds(c.dressed).size.y-c.height)>.001f ||
+                Mathf.Abs(c.resident.look.heightOffset)>5))
+            throw new InvalidOperationException("С10 модели");
+        report.AppendLine($"PASS С10 Внешность, рост и независимость от героя • вариантов {variants.Count}");
+        foreach(ToolKind kind in Enum.GetValues(typeof(ToolKind)))
+        {
+            if(kind<=ToolKind.Rifle) continue;
+            var tool=ToolModel(kind);
+            if(tool.blocks.Count==0 || !tool.attachments.Any(a=>a.key=="edge") ||
+                !tool.attachments.Any(a=>a.key=="handle") || kind!=ToolKind.Knife && !tool.attachments.Any(a=>a.key=="front"))
+                throw new InvalidOperationException("С13 "+kind);
+        }
+        foreach(var humanBody in all.Where(c=>c.Person).GroupBy(c=>c.root%3).Select(g=>g.First()))
+        foreach(ToolKind kind in Enum.GetValues(typeof(ToolKind)))
+        {
+            if(kind<=ToolKind.Rifle) continue;
+            var stand=new Creature {kind=Species.Human,id=humanBody.id,root=humanBody.root,resident=humanBody.resident,
+                tool=new Implement(humanBody.lot,kind,humanBody.position)};
+            Size(stand);
+            for(int i=0;i<2;i++)
+            {
+                var actor=CreateBody(stand);
+                try
+                {
+                    if(!actor.Actor || actor.Actor.model.rig?.MainPoint(actor.Actor.model)?.mounted!=ToolModel(kind))
+                        throw new InvalidOperationException("С13 повторная сборка "+kind);
+                    if(i==1 && kind==ToolKind.Knife)
+                    {
+                        stand.body=actor;
+                        var knife=stand.tool;
+                        knife.holder=stand.id;
+                        if(!Detach(stand,ResidentLimbs.Joint.RightElbow,out var fragment))
+                            throw new InvalidOperationException("Отделение предплечья");
+                        try
+                        {
+                            if(!fragment.blocks.Any(b=>b.partId==13) || fragment.blocks.Any(b=>b.partId!=11 && b.partId!=13) ||
+                                stand.dressed.blocks.Any(b=>b.partId is 11 or 13) || stand.tool!=null || knife.holder!=0 ||
+                                TakeTool(stand,knife) || Detach(stand,ResidentLimbs.Joint.RightElbow,out _))
+                                throw new InvalidOperationException("Повторное отделение или хват");
+                            ReleaseLook(stand);
+                            stand.morph=ResidentMorph.Preview(stand.resident.look,null,1,1);
+                            ChangeModel(stand);
+                            if(stand.dressed.blocks.Any(b=>b.partId is 11 or 13))
+                                throw new InvalidOperationException("Потеря повреждения при изменении формы");
+                        }
+                        finally {ResidentModel.Release(fragment);stand.body=null;}
+                    }
+                }
+                finally { actor.Dispose(); }
+            }
+            ReleaseLook(stand);
+        }
+        report.AppendLine("PASS Отделение предплечья, однократное освобождение хвата и сохранение повреждения");
+        report.AppendLine("PASS С13 шесть инструментов, хват и кромка, повторная сборка на трёх комплекциях");
+    }
     internal void Scenario(FreeParticles fp)
     {
         void Assert(bool ok,string name)
@@ -147,6 +368,8 @@ public sealed class StreetFight
     double start;
     float hp;
     bool struck;
+    public bool standard;
+    double firstHit=-1;
     Vector3Int entry;
     bool started;
     readonly Dictionary<int,(Vector3 at,int shots)> samples=new();
@@ -164,7 +387,7 @@ public sealed class StreetFight
                 .OrderBy(a=>(hero.pos-a.position).sqrMagnitude).First();
             entry=owner.TestVillage.houses[resident.lot].entry;
             Debug.Log($"СХВАТКА дом {resident.lot}, житель {resident.id}, вход {entry}, игрок {hero.pos/vs}, загружено {p.active.Count}");
-            hero.life.settings.maxHP=2000;
+            hero.life.settings.maxHP=standard?100:2000;
         }
         if(!started)
         {
@@ -197,8 +420,16 @@ public sealed class StreetFight
             }
             samples[a.id]=(a.position,a.shots);
         }
-        if(hero.life.HP<hp && hero.life.Last.source is "Пуля" or "Атака заражённого") struck=true;
-        if(p.clock.elapsed-start<15) return false;
+        if(hero.life.HP<hp && (hero.life.Last.source is "Пуля" or "Атака заражённого" ||
+            owner.TestVillage.data.weapons.Any(w=>w.id>ToolKind.Rifle && w.title==hero.life.Last.source))) struck=true;
+        if(struck && firstHit<0) firstHit=p.clock.elapsed-start;
+        if(p.clock.elapsed-start<15 && !(standard && hero.life.Dead)) return false;
+        if(standard)
+        {
+            Debug.Log($"Бой 100 HP • вход в дом • без движения • первый урон {firstHit:F2} с • прошло {p.clock.elapsed-start:F2} с • осталось {hero.life.HP:F1}");
+            if(hp!=100 || !struck || totalShots==0) throw new InvalidOperationException("С18 бой 100 HP");
+            return true;
+        }
         foreach(var a in p.active.Where(a=>a.Person || a.kind==Species.Dog).Take(12))
             Debug.Log($"СХВАТКА {a.id} {a.kind} сдвиг {Vector3.Distance(a.spawn,a.position):F2}, {a.intent}, цель {a.visible}, ружьё {a.rifle!=null}, выстрелов {a.shots}, до героя {Vector3.Distance(hero.pos,a.position):F1}, путь {a.path.Count}");
         Debug.Log($"СХВАТКА 15 с, шагов {frames-19}, активны {p.active.Count}, выстрелов {totalShots}, в движении {movingShots}, потеря HP {hp-hero.life.HP}, урон от заражённых {struck}");

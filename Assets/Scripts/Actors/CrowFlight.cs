@@ -16,8 +16,8 @@ internal sealed partial class VillagePopulation
     static void PullUp(Creature c)
     {
         c.diving=false;
-        c.climb=1.05f;
-        c.cooldown=2.8f+c.attackDelay;
+        c.climb=CreatureProfile.ClimbTime;
+        c.cooldown=DivePause(c);
     }
 
     void FlyCrow(Creature c,Vector3 goal,float dt)
@@ -28,7 +28,8 @@ internal sealed partial class VillagePopulation
         float distance=delta.magnitude;
         var heading=distance>.01f ? delta/distance : Vector3.forward;
         if(!c.diving && c.climb<=0 && target!=null && c.visible && c.cooldown<=0 && diveDelay<=0 &&
-            distance>=4 && distance<=6 && b.pos.y>=target.pos.y+target.height)
+            distance>=CreatureProfile.DiveNear && distance<=CreatureProfile.DiveFar &&
+            b.pos.y>=target.pos.y+target.height)
         {
             // Фиксируем линию пролёта до снижения. Последнюю треть пути
             // птица проходит на высоте ботинка и уже не доворачивает за игроком.
@@ -36,7 +37,7 @@ internal sealed partial class VillagePopulation
             c.diveEnd=target.pos+Vector3.up*(target.height*.32f-b.height*.5f);
             c.rush=heading;
             c.diveTime=0;
-            c.diveDuration=distance/Mathf.Clamp(c.speed,4,6);
+            c.diveDuration=distance/DiveSpeed(c);
             c.diving=true;
             diveDelay=c.diveDuration+1;
             world.sound?.Play("Whoosh",SoundBus.Effect,b.pos,.65f,12,1.18f);
@@ -47,7 +48,7 @@ internal sealed partial class VillagePopulation
             c.diveTime+=dt;
             float t=Mathf.Min(1,c.diveTime/c.diveDuration);
             var next=Vector3.Lerp(c.diveStart,c.diveEnd,t);
-            next.y=Mathf.SmoothStep(c.diveStart.y,c.diveEnd.y,t/.67f);
+            next.y=Mathf.SmoothStep(c.diveStart.y,c.diveEnd.y,t/CreatureProfile.DiveContact);
             if(target==null || target.life.Dead || b.life.impulse.sqrMagnitude>1 ||
                 !b.Fly(next,vs,dt))
             {
@@ -55,11 +56,11 @@ internal sealed partial class VillagePopulation
                 return;
             }
             var point=b.Bounds.center;
-            if(t>=.67f && target.Bounds.SqrDistance(point)<=b.radius*b.radius &&
+            if(t>=CreatureProfile.DiveContact && target.Bounds.SqrDistance(point)<=b.radius*b.radius &&
                 Clear(point,target.Bounds.center))
             {
                 b.life.surface.Exchange(target.life.surface,registry.surfaces,dt);
-                target.life.Hit(new ActorHit(c.force,DamageType.Physical,"Пикирование вороны",point,c.rush));
+                target.life.Hit(new ActorHit(ContactDamage(c),DamageType.Physical,"Пикирование вороны",point,c.rush));
                 PullUp(c);
             }
             else if(t>=1) PullUp(c);

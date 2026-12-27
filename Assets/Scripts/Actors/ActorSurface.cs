@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 // Снимок для всех персонажей. Обновляется вместе с таблицами симуляции.
@@ -40,6 +41,24 @@ public sealed class ActorSurface
     public float Walk { get; private set; } = 1;
     public float Jump { get; private set; } = 1;
     public float Reload { get; private set; } = 1;
+    // Между Tick и просмотром слой уже мог перейти на другое тело.
+    // Сохраняем только ненулевые вклады последнего расчёта в порядке ID материала.
+    List<(int id,float walk,float jump,float reload)> factors;
+
+    internal void ExplainFactors(List<StatStep> steps,bool jump,bool reload)
+    {
+        var w=StatValue.Start(Stat.WalkFactor,1,steps,StatSource.Body);
+        var j=jump ? StatValue.Start(Stat.JumpFactor,1,steps,StatSource.Body) : default;
+        var r=reload ? StatValue.Start(Stat.ReloadFactor,1,steps,StatSource.Body) : default;
+        if(factors==null) return;
+        foreach(var f in factors)
+        {
+            if(f.walk!=1) w=w.Apply(StatSource.Coating,StatOp.Multiply,f.walk,f.id,condition:StatCondition.Coated);
+            if(jump && f.jump!=1) j=j.Apply(StatSource.Coating,StatOp.Multiply,f.jump,f.id,condition:StatCondition.Coated);
+            if(reload && f.reload!=1) r=r.Apply(StatSource.Coating,StatOp.Multiply,f.reload,f.id,condition:StatCondition.Coated);
+        }
+    }
+
     public float this[int id] => amount[id];
     internal float steam;
     internal void Apply(byte id, float part, SurfaceCatalog catalog)
@@ -54,6 +73,7 @@ public sealed class ActorSurface
     {
         Array.Clear(amount,0,amount.Length);
         BeginContact();
+        factors?.Clear();
         Walk = Jump = Reload = 1;
         steam = 0;
     }
@@ -155,14 +175,19 @@ public sealed class ActorSurface
             Coat(fire,dt*2);
         }
         Walk = Jump = Reload = 1;
+        factors?.Clear();
         for (int i = 1; i < n; i++)
         {
             float a = amount[i];
             if (a <= 0) continue;
             var p = profiles[i];
-            Walk *= 1 - a * Mathf.Clamp01(p.slow);
-            Jump *= 1 - a * Mathf.Clamp01(p.jumpLoss);
-            Reload *= 1 - a * Mathf.Clamp01(p.reloadLoss);
+            float walk=1-a*Mathf.Clamp01(p.slow), jump=1-a*Mathf.Clamp01(p.jumpLoss),
+                reload=1-a*Mathf.Clamp01(p.reloadLoss);
+            Walk *= walk;
+            Jump *= jump;
+            Reload *= reload;
+            if(walk!=1 || jump!=1 || reload!=1)
+                (factors??=new List<(int,float,float,float)>(2)).Add((i,walk,jump,reload));
             if (p.dps > 0) life.Hit(new ActorHit(p.dps*a*dt*(i == fire ? intensity : 1),p.type,c.names[i],center));
         }
     }

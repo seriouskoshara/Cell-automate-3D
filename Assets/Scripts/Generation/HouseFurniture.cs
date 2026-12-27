@@ -8,6 +8,10 @@ public static class HouseFurniture
 {
     internal const int WicketWidth=13, WicketHeight=13, GateWidth=9, GateHeight=13;
 
+    // Размеры до увеличения в HouseCatalog. Высота включает столешницу или сиденье.
+    internal static Vector3Int TableSize(int variant) => new(7+variant%2,5,5);
+    internal static readonly Vector3Int StoolSize=new(3,3,3);
+
     // Доски с просветами, две поперечины, раскос от нижней петли и засов.
     // Дробные блоки помещаются в один ряд клеток физического полотна.
     internal static BlockModel Wicket(MaterialLibrary library,int wood,int stone)
@@ -48,7 +52,7 @@ public static class HouseFurniture
         Role.Stand => new Vector3Int(7,4,4),
         Role.Crate => new Vector3Int(5,4,4),
         Role.Heater => new Vector3Int(6,12,6),
-        Role.Stool => new Vector3Int(3,3,3),
+        Role.Stool => StoolSize,
         _ => new Vector3Int(10,12,8)
     };
 
@@ -96,8 +100,8 @@ public static class HouseFurniture
                 break;
             case Role.Table:
             case Role.Stool:
-                int w = role==Role.Stool ? 3 : 7+v, d = role==Role.Stool ? 3 : 5;
-                int h = role==Role.Stool ? 2 : 4;
+                var dimensions=role==Role.Stool ? StoolSize : TableSize(v);
+                int w=dimensions.x,d=dimensions.z,h=dimensions.y-1;
                 for (int i=0;i<4;i++) Box((i%2)*(w-1),0,(i/2)*(d-1),1,h,1,wood);
                 Box(0,h,0,w,1,d,v==0 ? wood : dirt);
                 break;

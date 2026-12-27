@@ -22,10 +22,12 @@ internal sealed partial class VillagePlan
     readonly bool after;
     readonly byte rock,dirt,wood,grass,leaves,water,steel,metal,foundation,asphalt,paint,gravel,sand,clay;
     readonly float noise;
+    internal readonly VillageCatalog data;
 
     internal VillagePlan(HouseCatalog catalog, MaterialLibrary library, int seed, bool after, int occupied, float playerDiameterCells=5,
-        PowerLineSettings powerLines=null)
+        PowerLineSettings powerLines=null,VillageCatalog settings=null)
     {
+        data=(settings??new VillageCatalog()).Snapshot();
         this.seed=seed;
         this.after=after;
         rock=catalog.stone; wood=catalog.wood; dirt=catalog.dirt;
@@ -49,6 +51,7 @@ internal sealed partial class VillagePlan
         branchSide=VoxelRenderer.Hash(seed,13,181)<.5f ? 1 : -1;
         lanes=Roads(rnd,out FarmX,out FarmZ,out pondX,out pondZ,out pierX,out pierZ,out bridgeZ);
         plots=Subdivide(rnd);
+        if(data.controlStreet) OrderControlStreet();
         houses=new HousePlan[plots.Length];
         const int heroLot=0;
         // Соседние дворы пустеют группами. Центр застройки всегда обжит.
@@ -65,6 +68,7 @@ internal sealed partial class VillagePlan
         Array.Sort(scores,order);
         var used=new bool[houses.Length];
         for (int i=0;i<Mathf.RoundToInt(houses.Length*Mathf.Clamp(occupied,15,85)*.01f);i++) used[order[i]]=true;
+        if(data.controlStreet) SetControlHomes(used,order);
         for (int i=0;i<plots.Length;i++)
         {
             var plot=plots[i];
@@ -72,11 +76,16 @@ internal sealed partial class VillagePlan
             rnd.Seed(3,i+1);
             var idle=(Condition)(1+rnd.Ri(4));
             var state=used[i] ? Condition.InUse : idle;
+            if(data.controlStreet && i<=12) state=ControlState(i);
             int houseSeed=rnd.Ri(int.MaxValue);
             var center=plot.Center(rnd,HouseLayout.Extents(houseSeed),hero);
             int turns=(plot.lane.vertical ? 1 : 0)+(plot.side>0 ? 0 : 2);
-            plot.house=houses[i]=new HousePlan(catalog,houseSeed,center,
-                turns,state,!hero && rnd.Ri(4)==0,(HousePlan.Household)rnd.Ri(5));
+            bool shut=!hero && rnd.Ri(4)==0;
+            var type=(HousePlan.Household)rnd.Ri(5);
+            if(data.controlStreet && i>0 && i<=12)
+                type=i is 5 or 11 ? HousePlan.Household.Couple : i==6 ? HousePlan.Household.Summer : HousePlan.Household.Single;
+            if(garageTrial && i==17) type=HousePlan.Household.Workshop;
+            plot.house=houses[i]=new HousePlan(catalog,houseSeed,center,turns,state,shut,type);
             plot.PlanBuildings();
             plot.PlanBorder(lanes[0]);
         }
@@ -88,6 +97,7 @@ internal sealed partial class VillagePlan
         outerRadius=closest-ExitMargin;
         lines=(powerLines ?? new PowerLineSettings()).Snapshot(library);
         if (lines.enabled) PlanCables();
+        PlanYards();
         PlanFences();
         PlanWindows();
         var start=home.layout.Target(HousePlan.Room.Bedroom);
@@ -164,12 +174,13 @@ internal sealed partial class VillagePlan
                 house.Write(column);
         WriteRails(column);
         Trees(column);
-        if (after) Walls(column);
         for (int i=0;i<count;i++)
         {
             var (soil,neglect)=patches[i];
             GrassClump(ids,soil,x0+(soil&15),z0+((soil>>4)&15),neglect);
         }
+        WriteStreet(column);
+        if (after) Walls(column);
         for (int i=0;i<ids.Length;i++)
             if (ids[i]==water) column.mass[i]=1;
     }
@@ -219,7 +230,24 @@ internal sealed partial class VillagePlan
             if (canopy>0) { Put(canopy-1,wood); Put(canopy,rock); }
             return;
         }
+        if(plot.waterPath && u>=6 && u<=14 && v<=plot.Back(s))
+        {
+            Path();
+            return;
+        }
         if (Fence(column,at,plot,s,v)) return;
+        if(data.controlStreet && ControlDetail(plot,u,d,v,ids,at)) return;
+        if(plot.blocked && drive && v>=3 && v<=5)
+        {
+            Post(10+(u%3),wood);
+            return;
+        }
+        if(plot.unusedPath && v>3 && (drive || plot.Walk(s,v)) && d<rear)
+        {
+            neglect=1;
+            Put(1,grass);
+            return;
+        }
         if (drive && d<plot.shed.yMin)
         {
             // След старого проезда зарастает от краёв. Калитку оставляем свободной.
@@ -280,6 +308,23 @@ internal sealed partial class VillagePlan
                 Put(slope,rock);
             }
             if (!wall && d>=shed.yMax-9 && u<shed.xMin+18) Post(6,wood);
+            if(plot.workshop && !wall)
+            {
+                // Верстак у глухой стены, тиски с выступающими губками, стеллаж с железом.
+                int right=shed.xMax-u, back=shed.yMax-d;
+                if(right>=4 && right<=21 && back>=4 && back<=10)
+                {
+                    Put(8,wood);Put(9,wood);
+                    if((right==5 || right==20) && (back==5 || back==9)) Post(9,wood);
+                    if(right>=7 && right<=11 && back>=7 && back<=10)
+                    { Put(10,rock); if(right!=9) Put(11,rock); }
+                }
+                if(right>=4 && right<=7 && back>=15 && back<=28)
+                {
+                    if(back==15 || back==28) Post(15,wood);
+                    for(int h=3;h<=15;h+=6) { Put(h,wood); if((back+h)%4<2) Put(h+1,rock); }
+                }
+            }
             return;
         }
         if (plot.pile.Contains(local))

@@ -58,7 +58,8 @@ internal sealed partial class VillagePopulation
         {
             var house=village.houses[i];
             if(house.household==HousePlan.Household.Workshop) Cache(house.entry,GunPart.Stock);
-            if(all.Exists(c=>c.Person && c.lot==i && c.skill==Skill.Hunter)) Cache(house.entry,GunPart.Scope);
+            if(all.Exists(c=>c.Person && c.lot==i && c.resident?.role=="role.hunter"))
+                Cache(house.entry,GunPart.Scope);
         }
     }
 

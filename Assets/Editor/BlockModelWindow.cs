@@ -55,6 +55,7 @@ public partial class BlockModelWindow : EditorWindow
         Undo.undoRedoPerformed -= AfterUndo;
         EditorApplication.update -= FurnitureUpdate;
         ReleaseFurniturePreview();
+        ReleasePortrait();
         preview?.Cleanup();
         preview = null;
         if (solid) DestroyImmediate(solid);
@@ -117,6 +118,7 @@ public partial class BlockModelWindow : EditorWindow
 
     void OnGUI()
     {
+        if (studio == 8) { CharacterPage(); return; }
         var oldModel = model;
         var oldShape = shape;
         int oldBrush = brush;
@@ -135,6 +137,7 @@ public partial class BlockModelWindow : EditorWindow
         EditorGUIUtility.labelWidth = 125;
         DrawHeader();
         if (!model && GUI.Button(new Rect(36, 152, 270, 27), "Создать пример с анимациями")) ExampleAsset();
+        if (!model && GUI.Button(new Rect(316, 152, 270, 27), "Собрать персонажа")) { EnterCharacters(); return; }
         if (model != oldModel)
         {
             furniturePicking = false;
@@ -159,7 +162,8 @@ public partial class BlockModelWindow : EditorWindow
         int previous = tool;
         int oldPage = studio;
         studio = GUI.Toolbar(new Rect(8, 39, position.width - 16, 26), studio,
-            new[] { "1  Модель", "2  Суставы", "3  Анимация", "4  Меши", "5  Игра", "6  Движение", "7  Петли", "8  Ткань" });
+            studioPages);
+        if (studio == 8) { EnterCharacters(); return; }
         if (oldPage != studio)
         {
             tool = studio == 0 ? 0 : studio >= 6 ? 5 : 4;
@@ -451,8 +455,13 @@ public partial class BlockModelWindow : EditorWindow
         if (studio != 5 && allPlanes)
             for (int axis = 0; axis < 3; axis++)
                 if (axis != planeAxis) DrawWorkGrid(rect, unit, axis, Layers[axis], false);
-        bool merged = studio == 3 && !compareOriginal && cutMode == 0 && surfaceMaterial;
-        if (merged) DrawBaked();
+        bool merged = FastResidentPreview() || studio == 3 && !compareOriginal && cutMode == 0 && surfaceMaterial;
+        if (merged)
+        {
+            DrawBaked();
+            if (inside && (tool == 1 || tool == 2) && strokeControl == 0 && hit >= 0)
+                DrawBlock(model.blocks[hit], tool == 2 ? Color.red : Color.cyan, Matrix4x4.identity);
+        }
         bool clothPreview = tool == 5 && furniturePreview && model.furnitureKind == BlockModel.FurnitureKind.Cloth;
         for (int i = 0; !merged && !clothPreview && i < model.blocks.Count; i++)
         {
@@ -505,13 +514,3 @@ public partial class BlockModelWindow : EditorWindow
                 valid ? $"Добавится блоков: {pending.Count}" : "Установка невозможна");
     }
 }
-
-
-
-
-
-
-
-
-
-

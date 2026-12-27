@@ -51,7 +51,7 @@ public sealed class WeaponMount
     {
         if (!actor) return;
         var frame = actor.Frame(host);
-        bool show = shooting && Ready;
+        bool show = shooting && (Ready || host?.mounted && host.mounted.attachments.Exists(p=>p.key=="edge"));
         if (frame && frame.gameObject.activeSelf != show) frame.gameObject.SetActive(show);
         actor.WeaponHidden = !show;
     }

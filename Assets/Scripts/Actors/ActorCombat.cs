@@ -243,11 +243,16 @@ internal sealed class ActorCombat
         w.sound?.Hit(point, true);
     }
 
+    internal void TickKick(float dt)
+    {
+        if(player.AdvanceKick(dt)) Kick();
+    }
+
     internal void Step(float dt)
     {
         if (dt <= 0) return;
         playerContact.Update(dt);
-        if (player.AdvanceKick(dt)) Kick();
+        TickKick(dt);
         population?.Tick(dt);
         if (Enemy != null && Enemy.life.Dead)
         {

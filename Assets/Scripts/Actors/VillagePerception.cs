@@ -46,12 +46,20 @@ internal sealed partial class VillagePopulation
             // саму отметку при перемещении скрытого игрока.
             float travel=Flat(where-c.position).magnitude/Mathf.Max(1,c.speed);
             Alert(c,where,Mathf.Clamp(3+travel*1.25f,6,30));
+            if(debug!=null)
+            {
+                debug.lastNoise[c.id]=where;
+                debug.Log(c,$"Шум от #{except} • {where}");
+            }
         }
     }
 
     // DDA в координатах клеток. На границе окна нельзя видеть неизвестную колонку.
-    bool Clear(Vector3 a,Vector3 b,bool bullet=false)
+    bool Clear(Vector3 a,Vector3 b,bool bullet=false)=>Clear(a,b,out _,bullet);
+
+    bool Clear(Vector3 a,Vector3 b,out int obstacle,bool bullet=false)
     {
+        obstacle=-1;
         Vector3 p=a/vs,q=b/vs,d=q-p;
         Vector3Int cell=Vector3Int.FloorToInt(p),end=Vector3Int.FloorToInt(q);
         int sx=d.x>0?1:-1,sy=d.y>0?1:-1,sz=d.z>0?1:-1;
@@ -64,8 +72,13 @@ internal sealed partial class VillagePopulation
             if(!world.In(cell.x,cell.y,cell.z)) return false;
             int index=world.Idx(cell.x,cell.y,cell.z);
             byte id=world.g[index];
-            if(!world.chunkLoaded[world.ChunkOf(index)] || world.PaneAt(index) || BodyManager.IsBodyCell(cell.x,cell.y,cell.z) ||
-                (bullet ? !Projectiles.Passable(registry,id,0) : registry.Walkable(id))) return false;
+            if(!world.chunkLoaded[world.ChunkOf(index)] || world.PaneAt(index) ||
+               BodyManager.IsBodyCell(cell.x,cell.y,cell.z)) return false;
+            if(bullet ? !Projectiles.Passable(registry,id,0) : registry.Walkable(id))
+            {
+                obstacle=index;
+                return false;
+            }
             if(cell==end) return true;
             if(cell.x==end.x) tx=float.PositiveInfinity;
             if(cell.y==end.y) ty=float.PositiveInfinity;
@@ -81,9 +94,10 @@ internal sealed partial class VillagePopulation
         var eye=Eyes(c.body);
         point=foe.Bounds.center;
         var to=point-eye;
-        float radius=c.Person ? (c.skill==Skill.Hunter?34:29) : c.kind==Species.Crow?26:18;
+        float radius=Sight(c);
         if(to.sqrMagnitude>radius*radius) return false;
-        if(to.sqrMagnitude>25 && c.memory<=0 && Vector3.Dot(c.facing,Flat(to).normalized)<-.25f) return false;
+        if(to.sqrMagnitude>CreatureProfile.NearSight*CreatureProfile.NearSight && c.memory<=0 &&
+            Vector3.Dot(c.facing,Flat(to).normalized)<CreatureProfile.SightDot) return false;
         if(Clear(eye,point)) return true;
         point=Eyes(foe);
         if(Clear(eye,point)) return true;
@@ -146,7 +160,7 @@ internal sealed partial class VillagePopulation
         c.aimPoint=contact;
         c.facing=Flat(contact-c.position).normalized;
         c.lastSeen=found.pos;
-        c.memory=c.furious?16:8;
+        c.memory=MemoryDuration(c);
         c.searchTime=0;
     }
 
@@ -168,6 +182,12 @@ internal sealed partial class VillagePopulation
             return c.lastSeen+dir*(1.6f+.35f*(turn%3));
         }
         c.searchTime=0;
+        if(c.meeting!=null && !c.meeting.pier)
+        {
+            bool near=Flat(c.position-c.spawn).sqrMagnitude<.09f;
+            c.intent=near?Intent.Idle:Intent.Return;
+            return near?c.position:c.spawn;
+        }
         if(c.walkUntil>0)
         {
             c.walkUntil-=dt;

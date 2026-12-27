@@ -53,8 +53,21 @@ internal sealed partial class VillagePlan
         foreach(var p in plots)
         {
             var farm=p.farm;
-            if((farm.people>0)!=(p.house.condition==HousePlan.Condition.InUse) || farm.people>2)
+            if((farm.people>0)!=(p.house.condition==HousePlan.Condition.InUse))
                 throw new InvalidOperationException("Состав двора "+farm.lot);
+            for(int i=0;i<farm.people;i++)
+            {
+                var cell=farm.homeCells[i];
+                var local=p.house.Local(cell);
+                if(local.y!=1 || !p.house.FitsResident(local.x,local.z))
+                    throw new InvalidOperationException("Недоступное место жильца "+farm.lot);
+                for(int j=0;j<i;j++)
+                {
+                    var delta=cell-farm.homeCells[j];
+                    if(Math.Abs(delta.x)<7 && Math.Abs(delta.z)<7)
+                        throw new InvalidOperationException("Пересечение мест жильцов "+farm.lot);
+                }
+            }
             foreach(var pen in farm.pens)
             {
                 if(!pen.Disused) gates++;
@@ -110,38 +123,84 @@ public static class StockTests
                 });
                 int generation=0;
                 foreach(var c in pop.all) generation=Math.Max(generation,c.generation);
+                var panel=new VillagePopulation.Inspector(pop,false,false);
+                var steps=new List<StatStep>();
+                var watch=new System.Diagnostics.Stopwatch();
+                var timings=new double[100];
+                var listTimes=new double[100];
+                for(int i=-1;i<timings.Length;i++)
+                {
+                    watch.Restart();
+                    pop.Explain(pop.all[Math.Max(i,0)%pop.all.Count],steps);
+                    if(i>=0) timings[i]=watch.Elapsed.TotalMilliseconds;
+                    watch.Restart();
+                    panel.Refresh("",0);
+                    if(i>=0) listTimes[i]=watch.Elapsed.TotalMilliseconds;
+                }
+                Array.Sort(timings);Array.Sort(listTimes);
+                Debug.Log($"PROFILE p95 {minutes} min, p={chance}, add={growth}, record={timings[94]:F4} ms, list={listTimes[94]:F3} ms, active={pop.active.Count}, archived={pop.archive.Count}");
                 Debug.Log($"LONG {minutes} min, p={chance}, add={growth}, {pop.clock.cycle} cycles, {first} → {pop.all.Count}, generation={generation}, peak={peak:F2} ms, heap={GC.GetTotalMemory(false)/1048576} MiB");
             }
         }
         foreach(int percent in new[]{15,55,85})
         {
-            int wanted=0,placed=0,people=0,dogs=0,total=0,outside=0;
+            int wanted=0,placed=0,people=0,dogs=0,total=0,outside=0,large=0,largest=0;
+            int bedding=0,missing=0,parents=0;
             for(int seed=777;seed<877;seed++)
             {
                 var village=new VillagePlan(catalog,lib,seed,false,percent);
                 placed+=village.CheckStock();
                 wanted+=village.requested;
                 people+=village.residents;
+                foreach(var farm in village.farms)
+                {
+                    if(farm.people>2) large++;
+                    if(farm.people>1 && !farm.pair) parents++;
+                    var home=village.yards[farm.lot];
+                    bedding+=home.bedding.Count;
+                    missing+=Math.Max(0,home.people-home.beds-home.bedding.Count);
+                    largest=Math.Max(largest,farm.people);
+                }
                 using var population=new VillagePopulation(village,.25f);
                 RunTests.Census(village,population);
                 village.CheckPaths(population);
                 var after=new VillagePlan(catalog,lib,seed,true,percent);
                 using var game=new VillagePopulation(after,.25f);
                 RunTests.Census(after,game);
+                if(village.yards.Count!=after.yards.Count || population.groups.Count!=game.groups.Count ||
+                    population.tools.Count!=game.tools.Count || population.ties.Count!=game.ties.Count)
+                    throw new InvalidOperationException($"Разные планы {seed}/{percent}");
+                foreach(var yard in village.yards)
+                {
+                    var other=after.yards[yard.lot];
+                    if(yard.gate!=other.gate || yard.history!=other.history || yard.place?.Top!=other.place?.Top)
+                        throw new InvalidOperationException($"Изменился двор {seed}/{percent}/{yard.lot}");
+                }
+                var ids=new HashSet<int>();
+                foreach(var item in population.tools)
+                    if(!ids.Add(item.id) || !game.tools.Exists(a=>a.id==item.id && a.origin==item.origin))
+                        throw new InvalidOperationException($"Предмет {item.id} в {seed}/{percent}");
+                ids.Clear();
                 foreach(var c in population.all)
                 {
+                    if(!ids.Add(c.id)) throw new InvalidOperationException($"Повтор тела {c.id} в {seed}/{percent}");
                     bool inside=after.InZone(c.position/.25f);
                     if(!inside) outside++;
                     var actual=game.all.Find(a=>a.id==c.id);
                     if(inside!=(actual!=null) || inside && (actual.position!=c.position || actual.kind!=c.kind ||
-                       actual.spouse!=c.spouse || actual.owner!=c.owner || actual.lot!=c.lot))
+                       actual.spouse!=c.spouse || actual.owner!=c.owner || actual.lot!=c.lot ||
+                       actual.name!=c.name || actual.tool?.id!=c.tool?.id || actual.activity!=c.activity ||
+                       actual.resident?.role!=c.resident?.role || actual.alcohol!=c.alcohol ||
+                       actual.company!=c.company || actual.visiting!=c.visiting))
                         throw new InvalidOperationException($"Отбор на границе {seed}, ID {c.id}");
                 }
                 total+=game.all.Count;
                 dogs+=game.all.FindAll(c=>c.kind==Species.Dog).Count;
                 if(seed==777) Debug.Log($"SEED {percent}%, people={after.residents}, enemies={game.all.Count}, dogs={dogs}, rifles={game.rifles.Count}, radius={after.outerRadius}");
             }
-            Debug.Log($"STOCK 100 × {percent}%: жителей {people}, размещено {placed}/{wanted}, собак {dogs}, врагов {total}, за стеной {outside}");
+            if(large==0) throw new InvalidOperationException("Нет дворов с тремя и более жильцами");
+            Debug.Log($"STOCK 100 × {percent}%: жителей {people}, дворов 3+ {large}, максимум {largest}, размещено {placed}/{wanted}, собак {dogs}, врагов {total}, за стеной {outside}");
+            Debug.Log($"YARDS {percent}%: два поколения без пары {parents}, ночных мест на полу {bedding}, не хватило {missing}");
         }
 #endif
     }

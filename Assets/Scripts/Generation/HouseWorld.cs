@@ -41,10 +41,13 @@ internal sealed class HouseWorld : IDisposable
             }
             else
             {
-                village=new VillagePlan(catalog,owner.library,seed,mode==SettlementMode.Impact,owner.occupiedPercent,owner.playerDiameterCells,owner.powerLines);
+                village=new VillagePlan(catalog,owner.library,seed,mode==SettlementMode.Impact,owner.occupiedPercent,owner.playerDiameterCells,owner.powerLines,owner.villageCatalog);
                 houses=village.houses;
                 wicket=catalog.CreateWicket(owner.library);
                 spawn=village.spawn;
+#if UNITY_EDITOR
+                if(StreetReview.Enabled) spawn=StreetReview.StartPoint(village);
+#endif
             }
             w.panes=new WindowPanes(w,village?.panes ?? Home.panes);
         }
