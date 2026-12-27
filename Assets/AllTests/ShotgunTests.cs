@@ -37,6 +37,7 @@ public static class ShotgunTests
     public static void Run()
     {
         Timing();
+        ArtifactOrder();
         var g = new Shotgun();
         var start = g.Build(0);
         Check(start.Count == 1 && start.round.body == GunCard.Stone && start.round.size == .5f, "старт");
@@ -88,7 +89,7 @@ public static class ShotgunTests
             Check(directions.Add((full.Muzzle(i),offset.x,offset.y)), "разные направления при лимите");
         }
         Check(full.Count == Shotgun.Limit && full.shield && full.round.spread < start.round.spread &&
-            full.round.range > start.round.range, "модули");
+            full.round.range == start.round.range && g.CameraPan==2, "прицел смещает камеру без ограничения полёта");
         g.triple = false;
         Check(!g.Shield, "смена ствола");
         g.shield = true;
@@ -115,5 +116,55 @@ public static class ShotgunTests
         g.effects[0] = 0;
         Check(fan.Count == 16 && fan.round.effect == 9 && fan.round.body == custom.body
             && g.Build(0).round.effect == 0, "снимок эффекта при двойном делении");
+    }
+
+    static void ArtifactOrder()
+    {
+        var rack=new ArtifactRack();
+        var g=new Shotgun {rack=rack};
+        g.programs[0]=new[]{GunCard.Stone,GunCard.Blast};
+        const GunNode barrel=GunNode.Barrel;
+        var trace=new GunStep(GunOp.Trail,28);
+        var split=new GunStep(GunOp.Split,4);
+        var copy=new GunStep(GunOp.Multiply,2);
+        int id=rack.Add(new GunArtifact(barrel,trace,split));
+        rack.Put(barrel,0,0,id);
+        var first=g.Build(0);
+        Check(first.Count==4 && first.round.radius==1 && first.round.ImpactDamage==7.5f &&
+            first.round.power==8 && first.round.volume==.25f && first.round.trails[0].amount==.25f,"след до делителя");
+        rack.Flip(id);
+        Check(g.Build(0).round.trails[0].amount==1 && first.round.trails[0].amount==.25f &&
+            g.Build(1).Count==1,"оборот, снимок и второе дуло");
+        int triple=rack.Add(new GunArtifact(barrel,split,trace,copy));
+        rack.Put(barrel,0,0,triple);
+        var shot=g.Build(0);
+        Check(shot.Count==8 && shot.Branch(7).trails[0].amount==1 && shot.Branch(7).damage==.25f,"умножение доли");
+        rack.Flip(triple);
+        Check(g.Build(0).Count==8 && g.Build(0).round.trails[0].amount==.25f,"обратный порядок тройки");
+        int four=rack.Add(new GunArtifact(barrel,copy,new GunStep(GunOp.Alternate),trace,new GunStep(GunOp.Wave)));
+        rack.Put(barrel,0,0,four);
+        shot=g.Build(0);
+        Check(shot.Count==2 && shot.Branch(0).trails==null && shot.Branch(1).trails[0].amount==1 &&
+            shot.Branch(0).sine && shot.Branch(1).sine,"ветви независимы");
+        rack.Flip(four);
+        Check(rack.Step(four,0).op==GunOp.Wave && rack.Step(four,1).op==GunOp.Trail &&
+            rack.Step(four,2).op==GunOp.Alternate && rack.Step(four,3).op==GunOp.Multiply,"оборот четвёрки");
+        rack.Flip(four);
+        rack.Put(barrel,1,1,id);
+        rack.Put(barrel,0,0,id);
+        Check(rack.At(barrel,1,1)==four && rack.At(barrel,0,0)==id,"перестановка без копирования");
+        rack.Put(barrel,0,1,triple);
+        shot=g.Build(0);
+        Check(shot.Count==32 && shot.round.trails.Length==2 && shot.round.trails[0].amount==.25f &&
+            shot.round.trails[1].amount==.25f,"два следа и повторное деление");
+        var isolated=rack.Copy();
+        isolated.Clear();
+        Check(rack.At(barrel,0,1)==triple && isolated.At(barrel,0,1)==-1,"независимость копии");
+        int receiver=isolated.Add(new GunArtifact(GunNode.Receiver,new GunStep(GunOp.Speed,2),new GunStep(GunOp.Repeat)));
+        isolated.Put(GunNode.Receiver,0,0,receiver);
+        g.rack=isolated;
+        Check(g.Preview(0).round.speed==640,"повтор множителя колодки");
+        isolated.Flip(receiver);
+        Check(g.Preview(0).round.speed==320,"повтор до первого свойства");
     }
 }

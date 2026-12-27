@@ -31,6 +31,19 @@ public class BlockModelActor : MonoBehaviour
                 pair.Value.localRotation = Quaternion.Slerp(Quaternion.Euler(a),Quaternion.identity,relax);
     }
 
+    internal ActorMaterials substances;
+    internal readonly Dictionary<int,MeshFilter> Surfaces=new();
+
+    internal void RefreshMaterial(int part)
+    {
+        if(!Surfaces.TryGetValue(part,out var surface) || !surface) return;
+        var mesh=BlockModelMesh.Build(model,part,out _,substances);
+        if(!mesh) return;
+        mesh.hideFlags=HideFlags.HideAndDontSave;
+        Free(surface.sharedMesh);
+        meshes[(model,part)]=surface.sharedMesh=mesh;
+    }
+
     Transform geometry;
     Material material;
     readonly Dictionary<int,Transform> joints = new Dictionary<int,Transform>();
@@ -99,6 +112,7 @@ public class BlockModelActor : MonoBehaviour
         foreach (var mesh in meshes.Values) Free(mesh);
         Free(material);
         meshes.Clear();
+        Surfaces.Clear();
         joints.Clear();
         frames.Clear();
         motion = null;
@@ -155,14 +169,16 @@ public class BlockModelActor : MonoBehaviour
             var key = (source,pair.Key);
             if (!meshes.TryGetValue(key,out var mesh))
             {
-                mesh = BlockModelMesh.Build(source,pair.Key,out _);
+                mesh = BlockModelMesh.Build(source,pair.Key,out _,source==model ? substances : null);
                 if (mesh) mesh.hideFlags = HideFlags.HideAndDontSave;
                 meshes.Add(key,mesh);
             }
             if (!mesh) continue;
             var surface = Child(pair.Value,mesh.name);
             surface.localPosition = -(source.GetPart(pair.Key)?.pivot ?? Vector3.zero);
-            surface.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var filter=surface.gameObject.AddComponent<MeshFilter>();
+            filter.sharedMesh=mesh;
+            if(source==model) Surfaces[pair.Key]=filter;
             surface.gameObject.AddComponent<MeshRenderer>().sharedMaterial = material;
         }
         foreach (var socket in source.attachments)
@@ -248,7 +264,7 @@ public class BlockModelActor : MonoBehaviour
         input.thrust=thrust;
     }
 
-    // В момент нажатия уже нужен новый угол, даже если Shift и выстрел
+    // В момент нажатия уже нужен новый угол, даже если ПКМ и выстрел
     // пришли одним кадром. Фаза ног при этом не продвигается второй раз.
     internal void PoseForShot(Vector3 direction)
     {

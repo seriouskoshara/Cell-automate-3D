@@ -101,7 +101,7 @@ internal sealed partial class VillagePopulation
         get { int count=0; foreach(var c in all) if(c.Alive) count++; return count; }
     }
 
-    internal void Draw()
+    internal void Draw(float top=0)
     {
         if(clock==null) return;
         var color=GUI.color;
@@ -113,9 +113,9 @@ internal sealed partial class VillagePopulation
         GUI.color=clock.Remaining<=config.warningSeconds ? new Color(1,.65f,.35f) : color;
         int left=(int)Math.Ceiling(clock.Remaining);
         float x=Screen.width*.5f-160;
-        GUI.Box(new Rect(x,44,320,25),$"Цикл {clock.cycle}    •    Импульс через {left/60:00}:{left%60:00}    •    Враги {Living}");
+        GUI.Box(new Rect(x,top+44,320,25),$"Цикл {clock.cycle}    •    Импульс через {left/60:00}:{left%60:00}    •    Враги {Living}");
         GUI.color=color;
-        if(!village.ImpactMode && GUI.Button(new Rect(x+65,70,190,24),"Следующий импульс")) advance=true;
+        if(!village.ImpactMode && GUI.Button(new Rect(x+65,top+70,190,24),"Следующий импульс")) advance=true;
     }
 }
 

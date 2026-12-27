@@ -13,7 +13,7 @@ Shader "Hidden/ResidentPortrait"
             {
                 Pixel o;
                 o.pos = UnityObjectToClipPos(v.vertex);
-                float3 n = mul((float3x3)UNITY_MATRIX_IT_MV, v.normal);
+                float3 n = normalize(mul((float3x3)UNITY_MATRIX_IT_MV, v.normal));
                 float key = saturate(dot(n, normalize(float3(-.6,.9,.72))));
                 float edge = saturate(dot(n, normalize(float3(.9,.35,-.3))));
                 float3 light = float3(.51,.56,.63) + float3(.85,.76,.64)*key + float3(.32,.3,.28)*edge;

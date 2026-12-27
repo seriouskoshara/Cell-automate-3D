@@ -71,6 +71,8 @@ public static class HouseCheck
             double begin=EditorApplication.timeSinceStartup;
             int start=Time.frameCount;
             HingeJoint door=null;
+            Rigidbody stool=null;
+            Vector3 stoolStart=default;
             VillageRoute route=null;
             StreetFight fight=SessionState.GetBool(Key+".fight",false) ?
                 new StreetFight {standard=SessionState.GetBool(Key+".standard",false)} : null;
@@ -120,6 +122,9 @@ public static class HouseCheck
                     {
                         if (Time.time-pushedAt<2) return;
                         HouseTests.CheckStop(controller,door);
+                        if (!stool || Vector3.Distance(stool.position,stoolStart)<controller.voxelSize)
+                            throw new InvalidOperationException("Не сдвинулся табурет");
+                        Debug.Log("PASS Пинок сдвинул табурет в кухне");
                         EditorApplication.update-=Tick;
                         EditorApplication.Exit(0);
                         return;
@@ -160,6 +165,8 @@ public static class HouseCheck
                         return;
                     }
                     HouseTests.StandInDoorway(controller,door);
+                    stool=HouseTests.CheckFurniture(controller);
+                    stoolStart=stool.position;
                     pushedAt=Time.time;
                 }
                 catch (Exception e)

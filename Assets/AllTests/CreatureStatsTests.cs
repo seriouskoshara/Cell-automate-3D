@@ -16,7 +16,7 @@ internal sealed partial class VillagePopulation
 
     internal static void CheckBaseline(StringBuilder report)
     {
-        void Sample(Species kind,int root,float hp,int diameter,int height,float mass,float speed,float force)
+        void Sample(Species kind,int root,float hp,float diameter,float height,float mass,float speed,float force)
         {
             var c=new Creature {kind=kind,id=root,root=root};
             Size(c);
@@ -49,9 +49,9 @@ internal sealed partial class VillagePopulation
             c.life.Hit(new ActorHit(5000,DamageType.Physical,"С01"));
             if(!c.life.Dead || deaths!=1) throw new InvalidOperationException(key+" повторная смерть");
         }
-        Sample(Species.Human,3,150,4,11,.5866667f,2.6f,12);
-        Sample(Species.Human,1,210,5,12,1,2.4f,14);
-        Sample(Species.Human,2,330,6,13,1.56f,2.1f,18);
+        Sample(Species.Human,3,150,4.8f,13.2f,.5866667f,2.6f,12);
+        Sample(Species.Human,1,210,6,14.4f,1,2.4f,14);
+        Sample(Species.Human,2,330,6.8f,15.6f,1.56f,2.1f,18);
         Sample(Species.Dog,1,90,3,4,.12f,4.3f,12);
         Sample(Species.Dog,2,140,3,5,.15f,4,16);
         Sample(Species.Dog,3,55,2,3,.12f,4.6f,9);

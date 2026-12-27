@@ -7,6 +7,7 @@ internal sealed partial class VillagePlan
 {
     internal const int Ground=32, Middle=VoxelWorld.MapSide/2, Road=Middle-72;
     readonly int playerWidth,laneWidth;
+    internal int PlayerWidth => playerWidth;
     internal readonly int laneCount,bridgeZ;
     int BridgeHalfWidth => lanes[0].radius+playerWidth+3;
     int RiverHalfWidth => banks[MainX(bridgeZ)];
@@ -86,18 +87,23 @@ internal sealed partial class VillagePlan
                 type=i is 5 or 11 ? HousePlan.Household.Couple : i==6 ? HousePlan.Household.Summer : HousePlan.Household.Single;
             if(garageTrial && i==17) type=HousePlan.Household.Workshop;
             plot.house=houses[i]=new HousePlan(catalog,houseSeed,center,turns,state,shut,type);
+            plot.workshop=data.controlStreet && (i==11 || garageTrial && i==17);
             plot.PlanBuildings();
-            plot.PlanBorder(lanes[0]);
         }
         PlanStock();
+        foreach (var plot in plots)
+        {
+            plot.PlanPaths();
+            plot.PlanBorder(lanes[0]);
+        }
         PlanTracks();
         home=houses[heroLot];
         impact=home.bed;
         int closest=Math.Min(Math.Min(impact.x,impact.z),Size-1-Math.Max(impact.x,impact.z));
         outerRadius=closest-ExitMargin;
         lines=(powerLines ?? new PowerLineSettings()).Snapshot(library);
-        if (lines.enabled) PlanCables();
         PlanYards();
+        if (lines.enabled) PlanCables();
         PlanFences();
         PlanWindows();
         var start=home.layout.Target(HousePlan.Room.Bedroom);
@@ -165,7 +171,12 @@ internal sealed partial class VillagePlan
                 }
                 else neglect=Forest(x,z,site) ? .32f : .57f;
             }
-            if (neglect>0) patches[count++]=(at+(h<<8),neglect);
+            if (neglect>0)
+            {
+                // Узкий порог под закрытой калиткой оставляет место створке.
+                if (site.plot!=null && site.plot.AtSill(x,z)) ids[at+(h<<8)]=wood;
+                else patches[count++]=(at+(h<<8),neglect);
+            }
         }
         Infrastructure(column);
         foreach (var house in houses)
@@ -173,6 +184,7 @@ internal sealed partial class VillagePlan
                 z0<=house.center.z+house.halfZ && z0+15>=house.center.z-house.halfZ)
                 house.Write(column);
         WriteRails(column);
+        WritePower(column);
         Trees(column);
         for (int i=0;i<count;i++)
         {
@@ -203,11 +215,6 @@ internal sealed partial class VillagePlan
         }
         bool worn=house.condition>=Condition.Abandoned;
         bool drive=plot.Opening(s);
-        void Path()
-        {
-            byte cover=RoadSoil(x,z,0,0,out byte subsoil);
-            LaySoil(ids,at+(Ground<<8),cover,subsoil);
-        }
         if (house.Contains(x,z) && house.condition!=Condition.Vacant)
         {
             int back=rear-d;
@@ -230,29 +237,21 @@ internal sealed partial class VillagePlan
             if (canopy>0) { Put(canopy-1,wood); Put(canopy,rock); }
             return;
         }
-        if(plot.waterPath && u>=6 && u<=14 && v<=plot.Back(s))
+        if(plot.PathAt(u,v)==YardPath.Shore)
         {
-            Path();
+            neglect=GrowthOnPath(plot.SurfaceAt(u,v),.82f);
             return;
         }
-        if (Fence(column,at,plot,s,v)) return;
+        if (Fence(column,at,plot,s,v))
+        {
+            // Трава заполняет просветы штакетника и полосу под сеткой.
+            neglect=.1f;
+            return;
+        }
         if(data.controlStreet && ControlDetail(plot,u,d,v,ids,at)) return;
         if(plot.blocked && drive && v>=3 && v<=5)
         {
             Post(10+(u%3),wood);
-            return;
-        }
-        if(plot.unusedPath && v>3 && (drive || plot.Walk(s,v)) && d<rear)
-        {
-            neglect=1;
-            Put(1,grass);
-            return;
-        }
-        if (drive && d<plot.shed.yMin)
-        {
-            // След старого проезда зарастает от краёв. Калитку оставляем свободной.
-            if (worn && v>12 && Math.Abs(s-plot.Entrance)>2) neglect=.35f;
-            else Path();
             return;
         }
         if (house.condition==Condition.Vacant)
@@ -262,7 +261,6 @@ internal sealed partial class VillagePlan
             return;
         }
         if(StockYard(plot,local,ids,at)) return;
-        if(plot.StockPath(u,d)) { Path(); return; }
         var bath=plot.bath;
         if (bath.Contains(local))
         {
@@ -349,13 +347,6 @@ internal sealed partial class VillagePlan
             }
             return;
         }
-        if (d<rear && plot.Walk(s,v) || plot.WellWalk(s,v))
-        {
-            if (worn && v>6 && Math.Abs(s-plot.Door)>3 && Math.Abs(v-Plot.WalkDepth)>3)
-                neglect=.38f;
-            else Path();
-            return;
-        }
         // Лестница во дворе выходит к погребу под задним краем дома.
         // До стенки колодца остаётся не меньше 16 клеток.
         if ((house.seed&2)!=0 && side<=8 && d>rear && d<=rear+48)
@@ -365,13 +356,11 @@ internal sealed partial class VillagePlan
             Put(-steps,wood);
             return;
         }
-        if (Math.Abs(v-149)<=6 && u<126)
-        {
-            if (house.condition!=Condition.InUse) neglect=worn ? .46f : .23f;
-            return;
-        }
+        var footing=plot.SurfaceAt(u,v);
+        if (footing==Footing.Board) { Put(0,wood); return; }
+        if (footing==Footing.Slab) { Put(0,rock); Put(-1,gravel); return; }
         bool tended=house.condition==Condition.InUse;
-        if (tended && u>57 && u<width-18 && v>=188 && v<plot.Back(s)-9 && !plot.Garden(s,v))
+        if (tended && plot.PathAt(u,v)==YardPath.None && u>57 && u<width-18 && v>=188 && v<plot.Back(s)-9 && !plot.Garden(s,v))
         {
             int rows=house.household switch
             {
@@ -390,9 +379,9 @@ internal sealed partial class VillagePlan
         float backLot=Mathf.Clamp01((v-160)/65f);
         float idle=house.condition switch
         {
-            Condition.InUse=>.08f, Condition.Empty=>.46f, Condition.Abandoned=>.78f, _=>.91f
+            Condition.InUse=>.16f, Condition.Empty=>.46f, Condition.Abandoned=>.78f, _=>.91f
         };
-        neglect=Mathf.Clamp01(idle+.31f*margin+.21f*backLot);
+        neglect=GrowthOnPath(footing,Mathf.Clamp01(idle+.31f*margin+.21f*backLot));
     }
 
     const int GardenStep=24, ForestStep=36;
@@ -424,7 +413,7 @@ internal sealed partial class VillagePlan
                 }
                 else if (!Forest(x,z,site)) continue;
                 int h=Elevation(x,z,site,out int surface);
-                if (surface!=0) continue;
+                if (surface!=0 || UnderWire(x,z)) continue;
                 bool spruce=!garden && Math.Abs(z-channel[x])-banks[x]>60 &&
                     VoxelRenderer.Hash(x,seed+11,z)<Mathf.PerlinNoise(x*.006f,noise+z*.006f);
                 var kind=garden ? TreeGenerator.Kind.Orchard : spruce ? TreeGenerator.Kind.Spruce : TreeGenerator.Kind.Broadleaf;

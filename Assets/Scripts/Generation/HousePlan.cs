@@ -16,22 +16,19 @@ internal sealed partial class HousePlan
         internal readonly Role role;
         internal readonly int variant, turns;
         internal readonly Vector3Int origin;
-        readonly Vector3Int local;
-        readonly Finish[,,] paint;
+        internal readonly BlockModel model;
+        internal readonly BoundsInt bounds;
+        internal readonly float windowRadius;
+        internal readonly Finish[,,] paint;
         internal Item(Room room, BlockModel model, Vector3Int origin, int turns,
-            Vector3Int local=default,Finish[,,] paint=null)
+            BoundsInt bounds=default,Finish[,,] paint=null,float windowRadius=0)
         {
             this.room=room; role=model.houseRole; variant=model.houseVariant;
             this.origin=origin; this.turns=turns;
-            this.local=local; this.paint=paint;
+            this.model=model; this.bounds=bounds; this.paint=paint;
+            this.windowRadius=windowRadius;
         }
-        internal Finish FinishAt(Vector3Int cell,int houseTurns)
-        {
-            if(paint==null) return Finish.Raw;
-            var p=Rotate(cell-local,houseTurns-turns);
-            return (uint)p.x<paint.GetLength(0) && (uint)p.y<paint.GetLength(1) &&
-                (uint)p.z<paint.GetLength(2) ? paint[p.x,p.y,p.z] : Finish.Raw;
-        }
+        internal Vector3Int World(Vector3Int p) => origin+Rotate(p,turns);
     }
 
     internal const int Ceiling=26, Height=51, EntryDistance=17;
@@ -50,6 +47,8 @@ internal sealed partial class HousePlan
     internal readonly BlockModel door;
     internal readonly int halfX, halfZ;
     readonly byte[] cells;
+    // Занятость нужна для планировки и расселения. В колонки попадает только конструкция дома.
+    readonly System.Collections.BitArray furnished;
     internal bool HasRoof => condition<Condition.Ruin;
 
     internal static Vector3Int Rotate(Vector3Int p,int turns) => (turns&3) switch
@@ -67,6 +66,11 @@ internal sealed partial class HousePlan
     internal bool Contains(int x,int z) => Math.Abs(x-center.x)<=halfX && Math.Abs(z-center.z)<=halfZ;
     int Index(int x,int y,int z) => ((z+Z)*(2*X+1)+x+X)*Height+y;
     internal byte At(int x,int y,int z) => cells[Index(x,y,z)];
+    internal bool Occupied(int x,int y,int z)
+    {
+        int i=Index(x,y,z);
+        return cells[i]!=0 || furnished[i];
+    }
 
     internal HousePlan(HouseCatalog catalog, int seed, Vector3Int center, int turns,
         Condition condition=Condition.InUse, bool masonry=false, Household household=Household.Single)
@@ -84,6 +88,7 @@ internal sealed partial class HousePlan
         halfX=(turns&1)==0 ? X : Z;
         halfZ=(turns&1)==0 ? Z : X;
         cells=new byte[(2*X+1)*(2*Z+1)*Height];
+        furnished=new System.Collections.BitArray(cells.Length);
         int doorX=layout.X(layout.axis);
         across=Rotate(Vector3Int.right,turns);
         anchor=World(doorX-HouseLayout.DoorHalf-1,1,-Z);
@@ -174,10 +179,25 @@ internal sealed partial class HousePlan
             foreach (var b in model.blocks)
             {
                 var p=origin+Rotate(Vector3Int.RoundToInt(b.min),rot);
-                if (At(p.x,p.y,p.z)!=0) throw new InvalidOperationException("Пересечение мебели " + role);
-                Set(p.x,p.y,p.z,(byte)b.materialId);
+                if (Occupied(p.x,p.y,p.z)) throw new InvalidOperationException("Пересечение мебели " + role);
+                furnished[Index(p.x,p.y,p.z)]=true;
             }
-            items.Add(new Item(room,model,World(origin.x,origin.y,origin.z),(rot+turns)&3,origin,catalog.Paint(model)));
+            var a=center+Rotate(origin+min,turns);
+            var bMax=center+Rotate(origin+max,turns);
+            var lo=Vector3Int.Min(a,bMax);
+            var bounds=new BoundsInt(lo,Vector3Int.Max(a,bMax)-lo+Vector3Int.one);
+            // Телевизор должен войти в окно после тумбы и выйти раньше неё.
+            float radius=((Vector3)bounds.size).magnitude*.5f;
+            if (y>1)
+            foreach (var below in items)
+            {
+                var b=below.bounds;
+                if (b.yMax!=bounds.yMin || b.xMax<=bounds.xMin || b.xMin>=bounds.xMax ||
+                    b.zMax<=bounds.zMin || b.zMin>=bounds.zMax) continue;
+                var offset=b.center-bounds.center;
+                radius=Mathf.Max(radius,below.windowRadius+Mathf.Max(Mathf.Abs(offset.x),Mathf.Abs(offset.z))+1);
+            }
+            items.Add(new Item(room,model,World(origin.x,origin.y,origin.z),(rot+turns)&3,bounds,catalog.Paint(model),radius));
             return origin+min;
         }
 
@@ -186,7 +206,7 @@ internal sealed partial class HousePlan
         var k=layout.kitchen;
         var stove=Put(Room.Kitchen,Role.Heater,k.width-11,k.height-9,2);
         int pipe=stove.y;
-        while (At(stove.x+3,pipe,stove.z+3)!=0) pipe++;
+        while (Occupied(stove.x+3,pipe,stove.z+3)) pipe++;
         chimney=new Vector2Int(stove.x+3,stove.z+3);
         pipeBase=pipe;
         for (int y=pipe;y<Height;y++)
@@ -259,7 +279,7 @@ internal sealed partial class HousePlan
         }
     }
 
-    // У самого крупного жителя диаметр 6 и рост 13 клеток. Центр стоит в середине клетки.
+    // Максимальной комплекции нужен проход 7 × 16 клеток.
     internal bool FitsResident(int x,int z)
     {
         if (WallDepth(x,z)<3) return false;
@@ -267,8 +287,8 @@ internal sealed partial class HousePlan
         for (int dx=x-3;dx<=x+3;dx++)
         {
             if (At(dx,0,dz)==0) return false;
-            for (int y=1;y<=13;y++)
-                if (At(dx,y,dz)!=0) return false;
+            for (int y=1;y<=ResidentLook.Clearance;y++)
+                if (Occupied(dx,y,dz)) return false;
         }
         return true;
     }

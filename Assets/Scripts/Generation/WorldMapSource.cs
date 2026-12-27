@@ -10,7 +10,8 @@ internal static class MapColors
         Meadow=new(142,162,112,255), Field=new(196,172,105,255), Road=new(226,209,165,255),
         Asphalt=new(79,83,91,255), Yard=new(165,156,111,255), Wall=new(48,47,56,255), Roof=new(181,90,57,255),
         Empty=new(197,152,112,255), Ruin=new(110,97,81,255), Timber=new(118,81,57,255),
-        Rock=new(140,138,129,255), Soil=new(165,138,99,255), Sand=new(214,191,136,255);
+        Rock=new(140,138,129,255), Soil=new(165,138,99,255), Sand=new(214,191,136,255),
+        Trail=new(150,148,88,255);
 
     internal static Color32 Tint(Color32 c,int d) => new((byte)Math.Clamp(c.r+d,0,255),
         (byte)Math.Clamp(c.g+d,0,255),(byte)Math.Clamp(c.b+d,0,255),255);
@@ -40,8 +41,10 @@ internal sealed partial class VillagePlan
         if (Pier(x,z)) return MapColors.Timber;
         if (site.DirtRoad) return MapColors.Road;
         int front=site.plot?.lane.front ?? 0;
-        if (site.plot!=null && site.street<front && site.plot.Opening(site.plot.lane.S(x,z)))
-            return site.plot.lane==lanes[0] ? MapColors.Rock : MapColors.Soil;
+        if (site.plot!=null && site.plot.AtSill(x,z)) return MapColors.Timber;
+        if (site.plot!=null && site.street<front &&
+            site.plot.SurfaceAt(site.plot.lane.S(x,z)-site.plot.start,site.street-front)!=Footing.Grass)
+            return MapColors.Trail;
         if (site.plot!=null && site.street>=front)
         {
             var h=site.plot.house;
@@ -49,7 +52,11 @@ internal sealed partial class VillagePlan
                 return MapColors.House(h.condition);
             int s=site.plot.lane.S(x,z),u=s-site.plot.start;
             int v=site.street-site.plot.lane.front;
-            if (u<3 || site.street==front || v>=site.plot.Back(s)-2) return MapColors.Timber;
+            var footing=site.plot.SurfaceAt(u,v);
+            if (site.plot.PathAt(u,v)==YardPath.Shore)
+                return footing==Footing.Grass ? MapColors.Meadow : MapColors.Trail;
+            if (u<3 || v==0 && !site.plot.Opening(s) || v>=site.plot.Back(s)-2)
+                return VillagePalette.Color(site.plot.fencePaint);
             var local=site.plot.Local(x,z);
             if (h.condition!=HousePlan.Condition.Vacant && (site.plot.shed.Contains(local) || site.plot.bath.Contains(local)))
                 return MapColors.Ruin;
@@ -57,12 +64,11 @@ internal sealed partial class VillagePlan
             {
                 if (Math.Abs(local.x-site.plot.well.x)<=8 && Math.Abs(local.y-site.plot.well.y)<=8 ||
                     site.plot.pile.Contains(local) || h.Porch(x,z,out _)) return MapColors.Timber;
-                if (site.plot.Opening(s) && local.y<site.plot.shed.yMin ||
-                    local.y<site.plot.houseRear && site.plot.Walk(s,v) || site.plot.WellWalk(s,v))
-                    return MapColors.Soil;
+                if (footing==Footing.Slab) return MapColors.Rock;
+                if (footing==Footing.Board) return MapColors.Timber;
+                if (footing!=Footing.Grass) return MapColors.Trail;
             }
             if (site.plot.StockClear(local.x,local.y)) return MapColors.Timber;
-            if (site.plot.StockPath(local.x,local.y)) return MapColors.Soil;
             if (site.plot.Garden(s,v))
             {
                 return GardenTree(x/GardenStep,z/GardenStep) ? new Color32(77,119,76,255) : new Color32(128,151,87,255);
@@ -73,6 +79,8 @@ internal sealed partial class VillagePlan
             return MapColors.Tint(MapColors.Yard,(h.seed%24)-12);
         }
         int yardX=x-FarmX,yardZ=z-FarmZ;
+        if (StationAt(x,z)) return MapColors.Ruin;
+        if (StationDrive(x,z)) return MapColors.Rock;
         if (StopAt(yardX,yardZ)) return MapColors.Rock;
         if (BarnAt(yardX,yardZ))
             return MapColors.Ruin;

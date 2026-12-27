@@ -36,6 +36,17 @@ public sealed class RunScenario
         owner.JoinSimulation();
         var p=owner.Population;
         if(p==null || !p.Run) throw new InvalidOperationException("Нет забега");
+        if(original!=p)
+        {
+            var actor=owner.Player.Actor;
+            var resident=p.residents[0];
+            if(!actor || !actor.model.residentGrid || actor.model.name!=resident.fullName ||
+                !Mathf.Approximately(owner.Player.height,resident.look.Height/16f*actor.ModelUnit) ||
+                !Mathf.Approximately(actor.ModelUnit,1.2f*owner.voxelSize) ||
+                !new WeaponMount(actor).Ready || p.all.Any(c=>c.root==0))
+                throw new InvalidOperationException("Управляемый житель, рост, оружие или двойник");
+            Debug.Log($"PASS Игрок из переписи двора 0 • {resident.fullName}, {resident.look.build}, ТОЗ закреплён");
+        }
         if(original==null)
         {
             original=p;
@@ -70,6 +81,7 @@ public sealed class RunScenario
             if(!owner.paused || owner.inspector.Focus==null || Time.timeScale!=0)
                 throw new InvalidOperationException("С04 закрепление и пауза");
             int count=p.active.Count;
+            owner.CheckSessionMenu();
             owner.Inspect(false);
             if(owner.Inspecting || owner.paused || Time.timeScale!=1 || p.active.Count!=count)
                 throw new InvalidOperationException("С04 выход");
@@ -172,10 +184,35 @@ public sealed class RunScenario
         }
         if(frames.Count<220) return false;
         if(p==original || p.Ended || owner.paused || p.clock.cycle!=0 || p.bag.Count!=0 ||
+            p.RunShards!=0 || p.RunArtifacts!=0 ||
             owner.Player.life.Max!=owner.playerVitals.maxHP || owner.Player.life.HP!=owner.Player.life.Max)
             throw new InvalidOperationException("Сброс попытки");
         Debug.Log("PASS Смерть, сброс таймера, добычи, здоровья и реестра");
         return true;
+    }
+}
+
+public partial class WorldController
+{
+    internal void CheckSessionMenu()
+    {
+        var saved=inspector;
+        var person=saved.Focus;
+        saved.CheckResidentGraph();
+        OpenMap();
+        if(!MapOpen || !WorldBlocked || Population.debug!=null || Time.timeScale!=0)
+            throw new InvalidOperationException("Переход из дерева на карту");
+        CloseMap();
+        if(!Inspecting || inspector!=saved)throw new InvalidOperationException("Возврат с карты");
+        SwitchMenu(MenuPage.Workshop);
+        if(fieldWorkshop==null || !paused)throw new InvalidOperationException("Полевая мастерская");
+        requestedPage=MenuPage.Settings;
+        HandleMenu();
+        if(!SettingsOpen || !paused || fieldWorkshop!=null)throw new InvalidOperationException("Переход в настройки");
+        SwitchMenu(MenuPage.Residents);
+        if(inspector!=saved || Population.debug!=saved || saved.Focus!=person || !saved.freeze || Time.timeScale!=0)
+            throw new InvalidOperationException("Вкладки сбросили выбор или паузу");
+        Debug.Log("PASS Меню • дерево, карта и возврат, мастерская, настройки и выбор жителя");
     }
 }
 
@@ -188,8 +225,57 @@ internal sealed partial class VillagePopulation
 {
     internal sealed partial class Inspector
     {
+        internal void CheckResidentGraph()
+        {
+            OpenTree();
+            if(tree.nodes.Count!=pop.residents.Count || !tree.nodes.ContainsKey(0) ||
+                tree.edges.Any(e=>e.a==e.b) || tree.nodes[0].edges.Any(e=>e.Family || e.social=="Родня"))
+                throw new InvalidOperationException("Перепись или ложное родство с героем");
+            void Layout(bool whole,int count)
+            {
+                tree.Layout(whole,1.65f);
+                if(tree.visible.Count!=count || tree.visible.Distinct().Count()!=count)
+                    throw new InvalidOperationException("Пропуск или повтор жителя");
+                foreach(var n in tree.visible)
+                foreach(var other in tree.visible)
+                {
+                    var delta=n.at-other.at;
+                    if(n!=other && Mathf.Abs(delta.x)<ResidentGraph.CardWidth && Mathf.Abs(delta.y)<ResidentGraph.CardHeight)
+                        throw new InvalidOperationException("Наложение узлов дерева");
+                }
+            }
+            Layout(true,pop.residents.Count);
+            foreach(var pair in pop.ties)
+            {
+                var from=tree.nodes[pair.Key.from];
+                var e=from.edges.Single(edge=>edge.Touches(tree.nodes[pair.Key.to]));
+                if((e.a==from?e.ab:e.ba)!=pair.Value)throw new InvalidOperationException("Направление доверия");
+            }
+            foreach(var n in tree.nodes.Values)
+            {
+                if(n.person.parents.Any(id=>tree.nodes[id].at.y>=n.at.y))throw new InvalidOperationException("Поколения");
+                var family=n.edges.Where(e=>e.Family).Select(e=>e.Other(n).person);
+                if(!new HashSet<Resident>(family).SetEquals(pop.Kin(n.person)))throw new InvalidOperationException("Родство");
+            }
+            foreach(var n in tree.nodes.Values)
+            {
+                tree.focus=n;
+                Layout(false,n.edges.Count+1);
+            }
+            Debug.Log($"PASS Дерево • жителей {tree.nodes.Count}, пар {tree.edges.Count}, направленных связей {pop.ties.Count}");
+        }
+
         internal void CheckRoster()
         {
+            var displayed=sections.SelectMany(group=>group.stats).OrderBy(s=>s);
+            if(!displayed.SequenceEqual(Enum.GetValues(typeof(Stat)).Cast<Stat>()))
+                throw new InvalidOperationException("С05 пропуск или повтор характеристики");
+            foreach(var size in new[]{new Vector2(800,480),new Vector2(1280,720),new Vector2(1920,1080),new Vector2(3840,2160)})
+            {
+                var area=PanelRect(size.x,size.y);
+                if(area.xMin<0 || area.yMin<0 || area.yMax>size.y || area.xMax>size.x*.6f)
+                    throw new InvalidOperationException("С04 размер профайлера "+size);
+            }
             if(rows.Count!=pop.all.Count+pop.archive.Count || rows.Select(c=>c.id).Distinct().Count()!=rows.Count ||
                 !rows.Any(c=>c.retired) || !rows.Any(c=>c.life.Dead) || !rows.Any(c=>c.Alive && c.body==null))
                 throw new InvalidOperationException("С05 неполный реестр после митоза");
@@ -210,7 +296,41 @@ internal sealed partial class VillagePopulation
             if(rows.Count!=1 || rows[0]!=sample) throw new InvalidOperationException("С05 поиск по ID");
             Select(sample);
             Refresh("",0);
+            if(SystemInfo.graphicsDeviceType!=UnityEngine.Rendering.GraphicsDeviceType.Null)
+                CheckPortraits(sample);
             Debug.Log($"PASS С05 все карточки {rows.Count}, архив {pop.archive.Count}, виды {rows.Select(c=>c.kind).Distinct().Count()}");
+        }
+
+        void CheckPortraits(Creature live)
+        {
+            var prior=RenderTexture.active;
+            var pixels=new Texture2D(128,160,TextureFormat.RGBA32,false);
+            try
+            {
+                foreach(var c in new[]{live,rows.First(a=>a.body==null && a.Person),rows.First(a=>a.body==null && !a.Person)})
+                {
+                    var body=c.body;
+                    var model=c.dressed;
+                    var position=c.position;
+                    preview.Select(c);
+                    var frame=preview.Render(pop,pixels.width,pixels.height);
+                    if(!frame || RenderTexture.active!=prior || body!=c.body || model!=c.dressed || c.position!=position)
+                        throw new InvalidOperationException("С04 предпросмотр изменил состояние #"+c.id);
+                    RenderTexture.active=frame;
+                    pixels.ReadPixels(new Rect(0,0,pixels.width,pixels.height),0,0);
+                    RenderTexture.active=prior;
+                    var image=pixels.GetPixels32();
+                    if(!image.Any(p=>p.a==0) || image.Count(p=>p.a>0)<100)
+                        throw new InvalidOperationException("С04 пустой кадр #"+c.id);
+                }
+                Debug.Log("PASS С04 3D-просмотр активного существа, выгруженного жителя и животного");
+            }
+            finally
+            {
+                RenderTexture.active=prior;
+                UnityEngine.Object.Destroy(pixels);
+                preview.Select(live);
+            }
         }
     }
 
@@ -220,7 +340,7 @@ internal sealed partial class VillagePopulation
         var people=all.Where(c=>c.Person).ToArray();
         var variants=people.Select(FacingModel).Distinct().ToList();
         if(variants.Count<2 || variants.Contains(human) || human.blocks.Count!=blocks ||
-            people.Any(c=>!c.dressed || Mathf.Abs(BlockModelActor.ModelBounds(c.dressed).size.y-c.height)>.001f ||
+            people.Any(c=>!c.dressed || Mathf.Abs(BlockModelActor.ModelBounds(c.dressed).size.y*1.2f-c.height)>.001f ||
                 Mathf.Abs(c.resident.look.heightOffset)>5))
             throw new InvalidOperationException("С10 модели");
         report.AppendLine($"PASS С10 Внешность, рост и независимость от героя • вариантов {variants.Count}");
@@ -344,18 +464,31 @@ internal sealed partial class VillagePopulation
             Mathf.Approximately(husband.reserve,12-emitted),"Баланс источника");
         Debug.Log($"PASS Две выгрузки, позиция, покрытие, ТОЗ, дружественный огонь, эмиттер воды {emitted}");
         husband.life.Hit(new ActorHit(10000,DamageType.Physical,"Проверка смерти"));
+        int previousShards=loadout.rack.shards;
         Death(husband);
+        Assert(loadout.rack.shards==previousShards+1 && !AwardShard(husband.id),"Повтор осколка за гибель");
+        var forge=new Draft(this);
+        int item=forge.CreateArtifact(GunNode.Barrel);
+        Assert(item>=0,"Создание за осколок");
+        forge.build.manual=true;
+        forge.Rack.Put(GunNode.Barrel,0,0,item);
+        forge.Rack.Flip(item);
+        forge.Refresh();
+        Assert(forge.Commit(shooter.RunGun) && shooter.RunGun.rack.Reversed(item) && shooter.RunGun.rack.At(GunNode.Barrel,0,0)==item,"Переворот в забеге");
         Assert(partner.furious && gun.holder==0,"Ярость супруга или освобождение ружья");
         Sleep(active.IndexOf(husband));
         var opts=new EvolutionSettings { division=1,pool=new[]{Mutation.Vitality} };
         Configure(opts);
         int before=all.Count;
         clock.Advance(60,Impulse);
+        Assert(loadout.rack.shards==previousShards,"Митоз начислил осколки");
+        Debug.Log("PASS Гибель → осколок → создание → переворот, митоз без повторной платы");
         Assert(all.Count==before*2-1 && husband.cycle==0,"Митоз погибшего");
         refresh=0;
         Tick(.01f);
         Assert(active.Exists(c=>c.root==partner.root && c.growing>0),"Активная ветвь после митоза");
-        Apply(new Relic {kind=Mutation.Vitality},true);
+        hero.life.settings=hero.life.settings.Copy();
+        hero.life.settings.maxHP+=20;
         bag.Add(new Relic {kind=Mutation.Armor});
         Debug.Log("PASS Ярость супруга, гибель, пропуск погибшего, митоз активной модели");
     }

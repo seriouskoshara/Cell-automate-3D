@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 #endif
 
-// WASD — ходьба, ПКМ с оружием — уклонение, пробел — прыжок, перелезание и всплытие, левый Ctrl — пинок.
+// WASD — ходьба, Shift — бег, двойной Shift — рывок, пробел — прыжок, перелезание и всплытие, левый Ctrl — пинок.
 public partial class PlayerController
 {
     readonly VoxelWorld w;
@@ -12,6 +12,7 @@ public partial class PlayerController
     readonly bool faceCameraHeading;
     internal Transform Visual => body.transform;
     readonly BlockModelActor actor;
+    BlockModel residentModel;
     public BlockModelActor Actor => actor;
     bool shooting;
     Vector3 travelled;
@@ -64,6 +65,19 @@ public partial class PlayerController
 
     const float Eps = 0.001f;
 
+    // Стационарная цель полигона не создаёт модель, коллайдер или камеру в сцене.
+    internal static PlayerController Stationary(VoxelWorld world,MaterialRegistry registry,Vector3 position)
+        =>new PlayerController(world,registry,position);
+    PlayerController(VoxelWorld world,MaterialRegistry registry,Vector3 position)
+    {
+        w=world;
+        reg=registry;
+        pos=position;
+        height=3;
+        radius=.625f;
+        life=new ActorLife();
+    }
+
     public PlayerController(VoxelWorld world, MaterialRegistry registry, BlockModel source = null,
         float cellSize = .25f, float diameter = 5, VitalSettings vitals = null,bool cameraTarget=false, ActorLife persistentLife=null,bool fitPlayer=true)
     {
@@ -80,6 +94,7 @@ public partial class PlayerController
             body = new GameObject("Player");
             actor = body.AddComponent<BlockModelActor>();
             actor.model = source;
+            actor.substances=life.substances;
             actor.fitPlayer = fitPlayer;
             actor.cameraTarget = cameraTarget;
             actor.controlled = true;
@@ -104,11 +119,27 @@ public partial class PlayerController
         body.GetComponent<Renderer>().sharedMaterial = mat;
     }
 
+    internal void SetResident(VillagePopulation.Resident resident, BlockModel template, float diameter,float vs)
+    {
+        height=resident.look.HeightCells()*vs;
+        radius=ResidentLook.DiameterCells(Mathf.Clamp(diameter,4,6))*.5f*vs;
+        if (!actor) return;
+        var previous = residentModel;
+        residentModel = ResidentModel.Create(resident.look, default, template);
+        residentModel.name = resident.fullName;
+        actor.model = residentModel;
+        actor.fitPlayer = false;
+        actor.startClip = residentModel.idleClip;
+        actor.Rebuild();
+        ResidentModel.Release(previous);
+    }
+
     public void Dispose()
     {
         life.Damaged-=Hurt;
         feedback?.Dispose();
         if (body != null) Object.Destroy(body);
+        ResidentModel.Release(residentModel);
         if (capsuleMaterial) Object.Destroy(capsuleMaterial);
     }
 
@@ -116,12 +147,12 @@ public partial class PlayerController
 
     bool SolidCell(int x,int y,int z,out bool shrub)=>SolidCell(w,reg,x,y,z,out shrub);
 
-    static bool SolidCell(VoxelWorld w,MaterialRegistry reg,int x,int y,int z,out bool shrub)
+    static bool SolidCell(VoxelWorld w,MaterialRegistry reg,int x,int y,int z,out bool shrub,PlayerController moving=null)
     {
         shrub = false;
         if (!w.ContainsXZ(x,z) || y < 0) return true;
         if (y >= w.sy) return false;
-        if (BodyManager.IsBodyCell(x, y, z)) return true;
+        if (BodyManager.IsBodyCell(w,x,y,z,moving)) return true;
         int i = w.Idx(x,y,z);
         if (w.PaneAt(i)) return true;
         byte id = w.g[i];
@@ -140,22 +171,22 @@ public partial class PlayerController
 
     bool Blocked(Vector3 p, float vs) => Blocked(p,vs,out _);
 
-    bool Blocked(Vector3 p, float vs, out float pace)=>Blocked(w,reg,p,vs,radius,height,out pace);
+    bool Blocked(Vector3 p, float vs, out float pace)=>Blocked(w,reg,p,vs,radius,height,out pace,this);
 
-    internal static bool Blocked(VoxelWorld w,MaterialRegistry reg,Vector3 p,float vs,float radius,float height,out float pace)
+    internal static bool Blocked(VoxelWorld w,MaterialRegistry reg,Vector3 p,float vs,float radius,float height,out float pace,PlayerController moving=null)
     {
         pace = 1;
-        int x0 = Mathf.FloorToInt((p.x - radius) / vs);
+        int x0 = Mathf.FloorToInt((p.x - radius + 0.0001f) / vs);
         int x1 = Mathf.FloorToInt((p.x + radius - 0.0001f) / vs);
         int y0 = Mathf.FloorToInt(p.y / vs + Eps);
         int y1 = Mathf.FloorToInt((p.y + height - 0.0001f) / vs);
-        int z0 = Mathf.FloorToInt((p.z - radius) / vs);
+        int z0 = Mathf.FloorToInt((p.z - radius + 0.0001f) / vs);
         int z1 = Mathf.FloorToInt((p.z + radius - 0.0001f) / vs);
         for (int y = y0; y <= y1; y++)
             for (int z = z0; z <= z1; z++)
                 for (int x = x0; x <= x1; x++)
                 {
-                    if (SolidCell(w,reg,x,y,z,out bool shrub)) return true;
+                    if (SolidCell(w,reg,x,y,z,out bool shrub,moving)) return true;
                     if (shrub) pace = ShrubPace;
                 }
         var box = new Bounds(p+Vector3.up*(height*.5f),new Vector3(2*radius,height,2*radius));
@@ -168,11 +199,11 @@ public partial class PlayerController
     bool FindBodyCell(Vector3 p, float vs, out int bx, out int by, out int bz)
     {
         bx = by = bz = 0;
-        int x0 = Mathf.FloorToInt((p.x - radius) / vs);
+        int x0 = Mathf.FloorToInt((p.x - radius + 0.0001f) / vs);
         int x1 = Mathf.FloorToInt((p.x + radius - 0.0001f) / vs);
         int y0 = Mathf.FloorToInt(p.y / vs + Eps);
         int y1 = Mathf.FloorToInt((p.y + height - 0.0001f) / vs);
-        int z0 = Mathf.FloorToInt((p.z - radius) / vs);
+        int z0 = Mathf.FloorToInt((p.z - radius + 0.0001f) / vs);
         int z1 = Mathf.FloorToInt((p.z + radius - 0.0001f) / vs);
         float best = float.PositiveInfinity;
         Vector3 center = (p + Vector3.up * (height * .5f)) / vs;
@@ -180,7 +211,7 @@ public partial class PlayerController
             for (int z = z0; z <= z1; z++)
                 for (int x = x0; x <= x1; x++)
                 {
-                    if (!BodyManager.IsBodyCell(x, y, z)) continue;
+                    if (!BodyManager.IsBodyCell(w,x,y,z,this)) continue;
                     float distance = (new Vector3(x + .5f, y + .5f, z + .5f) - center).sqrMagnitude;
                     if (distance >= best) continue;
                     best = distance;
@@ -250,6 +281,7 @@ public partial class PlayerController
 
     void UpdateBody()
     {
+        if(!body) return; // У манекена полигона нет объекта в основной сцене.
         if (actor) { body.transform.position = pos; return; }
         body.transform.position = pos + Vector3.up * (height * 0.5f);
         body.transform.localScale = new Vector3(radius * 2f, height * 0.5f, radius * 2f);
@@ -274,7 +306,7 @@ public partial class PlayerController
         if (!aiming) return;
         aimPitch = Mathf.Asin(Mathf.Clamp(direction.normalized.y,-1,1))*Mathf.Rad2Deg;
         direction.y = 0;
-        if (!faceCameraHeading && direction.sqrMagnitude > .0001f) body.transform.forward = direction;
+        if (direction.sqrMagnitude > .0001f) body.transform.forward = direction;
     }
 
     public void PrepareRig(float dt, float vs)
@@ -313,7 +345,7 @@ public partial class PlayerController
         if(dt>0) Step(dt,yaw,vs,0,0,false);
     }
 
-    public void Tick(float dt, float yaw, float vs, System.Action reset = null, bool allowDodge = false)
+    public void Tick(float dt, float yaw, float vs, System.Action reset = null)
     {
 #if UNITY_EDITOR
         // На маршруте HouseCheck шаг уже делает сценарий. Нулевой ввод
@@ -321,8 +353,9 @@ public partial class PlayerController
         if (scriptedWalk) return;
 #endif
         float mx = 0f, mz = 0f;
-        bool jump = false, pressed = false, respawn = false, kick = false, dodge = false;
-        bool typing = GUIUtility.keyboardControl != 0;
+        bool jump = false, pressed = false, respawn = false, kick = false, sprint = false, shiftDown = false;
+        bool typing = GUIUtility.keyboardControl != 0 || !Application.isFocused;
+        if (typing || dt <= 0 || life.Dead || Climbing) CancelShiftTap();
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current;
         if (kb != null && !typing)
@@ -334,7 +367,8 @@ public partial class PlayerController
             jump = kb.spaceKey.isPressed;
             pressed = kb.spaceKey.wasPressedThisFrame;
             kick = kb.leftCtrlKey.wasPressedThisFrame;
-            dodge = allowDodge && Mouse.current?.rightButton.wasPressedThisFrame == true;
+            sprint = kb.shiftKey.isPressed;
+            shiftDown = kb.shiftKey.wasPressedThisFrame;
             respawn = kb.tKey.wasPressedThisFrame;
         }
 #else
@@ -347,7 +381,8 @@ public partial class PlayerController
             jump = Input.GetKey(KeyCode.Space);
             pressed = Input.GetKeyDown(KeyCode.Space);
             kick = Input.GetKeyDown(KeyCode.LeftControl);
-            dodge = allowDodge && Input.GetMouseButtonDown(1);
+            sprint = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            shiftDown = Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift);
             respawn = Input.GetKeyDown(KeyCode.T);
         }
 #endif
@@ -359,12 +394,13 @@ public partial class PlayerController
         }
         if (dt <= 0) return;
         if (kick) BeginKick();
-        Step(dt, yaw, vs, mx, mz, jump, pressed, dodge);
+        bool dodge = shiftDown && !life.Dead && !Climbing && PressShift(Time.unscaledTimeAsDouble);
+        Step(dt, yaw, vs, mx, mz, jump, pressed, dodge, sprint);
     }
 
     // Один шаг движения (используется и тестами без ввода с клавиатуры)
     public void Step(float dt, float yaw, float vs, float mx, float mz, bool jump, bool pressed = false,
-        bool dodge = false)
+        bool dodge = false, bool sprint = false)
     {
         if (life.Dead) return;
         dt = Mathf.Min(dt, 0.05f);
@@ -401,7 +437,7 @@ public partial class PlayerController
 
         terrainPace = pace;
         float speed = GroundSpeed(walkSpeed);
-        Vector3 d = GroundMove(wish,fwd,speed,dodge,dt) + (current + life.impulse)*dt;
+        Vector3 d = GroundMove(wish,fwd,speed,dodge,sprint,dt) + (current + life.impulse)*dt;
         vy += life.impulse.y;
         life.impulse.y = 0;
         life.impulse *= Mathf.Exp(-6*dt);
@@ -415,7 +451,7 @@ public partial class PlayerController
             MoveHoriz(dz, vs);
         }
 
-        if (pushFound) BodyManager.PushFromPlayer(pushX, pushY, pushZ, pushDir, dt);
+        if (pushFound && !w.rangeBodies) BodyManager.PushFromPlayer(pushX, pushY, pushZ, pushDir, dt);
         // Не копим скорость поперёк стены. Вдоль неё движение продолжается.
         if (pos.x == previous.x && d.x != 0) drive.x = 0;
         if (pos.z == previous.z && d.z != 0) drive.z = 0;

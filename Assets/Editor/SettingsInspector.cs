@@ -206,8 +206,9 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
             Field(group+".suffocation",label+" • удушье");
         }
         Startup("useBlockPlayer", "Блочная модель", w => w.playerEnabled);
-        Startup("playerModel", "Модель игрока", BlockPlayer, "Если модель не задана, используется встроенный пример.");
+        Startup("playerModel", "Модель игрока", BlockPlayer, "В деревне задаёт скелет и анимации жителя двора 0. Если модель не задана, используется встроенный пример.");
         Field("playerDiameterCells", "Диаметр игрока, кл.", w => BlockPlayer(w) || Village(w), "Также задаёт ширину проходов в деревне.");
+        Field("dodgeDistance", "Дальность рывка, м", w => w.playerEnabled, "Двойной Shift. На ровной земле без замедления.");
         Startup("shooterEnabled", "Разрешить стрельбу", w => w.playerEnabled);
         Startup("weaponModel", "Модель оружия", w => BlockPlayer(w) && w.shooterEnabled);
         Field("brush", "Радиус кисти, кл.");
@@ -226,6 +227,8 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
         Group("Камера");
         Field("cameraPitch", "Наклон, °");
         Field("mouseSensitivity", "Чувствительность мыши");
+        Field("playerScreenY", "Игрок от низа экрана", w => w.playerEnabled, "Доля высоты кадра. 0,5 — центр.");
+        Field("aimPan", "Сдвиг при прицеливании", w => w.playerEnabled, "Максимальное смещение в долях высоты кадра. 0 отключает сдвиг.");
         Field("lockCameraDist", "Фикс. дистанция, кл.");
         Field("maxCameraDist", "Предел зума, кл.", w => w.lockCameraDist <= 0);
         Field("cameraHeightMode", "Высота камеры", w => w.playerEnabled);

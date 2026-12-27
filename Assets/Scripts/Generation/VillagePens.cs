@@ -107,15 +107,6 @@ internal sealed partial class VillagePlan
             }
             return false;
         }
-        internal bool StockPath(int u,int d)
-        {
-            if(farm==null || farm.pens.Count==0) return false;
-            int front=farm.pens[0].bounds.yMin;
-            if(u>=52 && u<=60 && d>=houseRear-1 && d<front) return true;
-            foreach(var pen in farm.pens)
-                if(u>=52 && u<=pen.bounds.xMin+pen.Half+4 && d>=front-9 && d<front) return true;
-            return false;
-        }
     }
 }
 

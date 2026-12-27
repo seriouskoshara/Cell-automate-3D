@@ -263,6 +263,13 @@ internal sealed class MaterialCard
         var heading = Row(box);
         ui.Label(heading, "Физические свойства", size: 18, bold: true);
         var (left, right) = Columns(box);
+        Range(left,"Ударная прочность",()=>mat.ImpactStrength,v=>{mat.customImpact=true;mat.impactStrength=v;},250,.01f);
+        Range(right,"Упругость",()=>mat.Elasticity,v=>{mat.customElasticity=true;mat.elasticity=v;});
+        if(mat.customImpact || mat.customElasticity)
+            ui.Button(right,"Вернуть прочность и отскок",()=>{mat.customImpact=mat.customElasticity=false;ChangedLayout();});
+        Range(right,"Удар, HP",()=>mat.ShotDamage,v=>{mat.customShotDamage=true;mat.shotDamage=v;},150);
+        if(mat.customShotDamage)
+            ui.Button(right,"Урон по материалу",()=>{mat.customShotDamage=false;ChangedLayout();});
         Range(right, mat.kind == MatKind.Liquid ? "Сила течения" : "Снос течением", () => mat.currentResponse, v => mat.currentResponse = v, 3);
         Action syncMass = null;
         var syncDensity = ui.Range(left, "Плотность", () => mat.density, v =>

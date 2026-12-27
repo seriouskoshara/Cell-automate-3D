@@ -11,7 +11,7 @@ internal static class ResidentSurface
     static readonly List<int> indices=new();
     static readonly Color32[] palette=new Color32[256];
 
-    internal static bool TryBuild(BlockModel source,int part,out Mesh mesh,out int original)
+    internal static bool TryBuild(BlockModel source,int part,out Mesh mesh,out int original,ActorMaterials substances=null)
     {
         mesh=null;
         original=0;
@@ -51,14 +51,16 @@ internal static class ResidentSurface
         {
             if(b.partId!=part)continue;
             int first=Address(Vector3Int.RoundToInt(b.min*16)-min),d=16/b.divisions;
+            Color32 tint=palette[b.materialId];
+            if(substances!=null) tint=substances.Tint(b,tint);
             for(int axis=0;axis<3;axis++)
             {
                 int step=axis==0?1:axis==1?size.x:slice;
                 int u=axis==0?size.x:axis==1?slice:1;
                 int v=axis==0?slice:axis==1?1:size.x;
-                Face(first-step,u,v,b.min,axis,-1,d,palette[b.materialId]);
+                Face(first-step,u,v,b.min,axis,-1,d,tint);
                 var far=b.min; far[axis]+=d/16f;
-                Face(first+d*step,u,v,far,axis,1,d,palette[b.materialId]);
+                Face(first+d*step,u,v,far,axis,1,d,tint);
             }
         }
         mesh=new Mesh {name=source.name+" #"+part};

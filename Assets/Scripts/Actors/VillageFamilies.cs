@@ -17,17 +17,35 @@ internal sealed partial class VillagePopulation
     internal sealed partial class Creature { internal Resident resident; }
 
     internal IEnumerable<Resident> Kin(Resident r) => residents.Values.Where(a=>a!=r &&
-        (a.id==r.spouse || a.parents.Contains(r.id) || r.parents.Contains(a.id) ||
+        (r.spouse!=0 && a.id==r.spouse || a.parents.Contains(r.id) || r.parents.Contains(a.id) ||
         r.parents.Any(parent=>a.parents.Contains(parent))));
+
+    static readonly string[] men={"Алексей","Григорий","Виктор","Николай","Леонид","Василий","Сергей","Валерий","Иван","Андрей"};
+    static readonly string[] women={"Надежда","Валентина","Анна","Людмила","Мария","Вера","Елена","Нина","Ольга","Татьяна"};
+    static readonly string[] surnames={"Орлов","Белов","Фомин","Тихонов","Кузнецов","Игнатов","Соколов","Воронов","Ершов","Морозов"};
+
+    // У двора 0 есть житель в переписи, но его телом управляет только игрок.
+    // Тот же житель нужен до падения при выключенных NPC.
+    internal static Resident PlayerResident(VillagePlan plan,float scale)
+    {
+        var rng=new SimRandom((uint)plan.Seed);
+        rng.Seed(1511,0);
+        string surname=surnames[rng.Ri(surnames.Length)];
+        bool woman=rng.Ri(2)==0;
+        var r=new Resident {id=0,lot=0,woman=woman,present=true,origin="Местный",
+            home=(Vector3)plan.spawn*scale,settings=plan.data,
+            fullName=(woman?women:men)[rng.Ri(men.Length)]+" "+surname+(woman?"а":"")};
+        rng.Seed(1610,0);
+        r.role=plan.data.roles[rng.Ri(plan.data.roles.Length)].id;
+        r.years=r.age=r.role=="role.pensioner" ? 60+rng.Ri(20) : 25+rng.Ri(35);
+        r.GenerateLook(plan,plan.PlayerWidth-4);
+        return r;
+    }
 
     void Families()
     {
-        string[] men={"Алексей","Григорий","Виктор","Николай","Леонид","Василий","Сергей","Валерий","Иван","Андрей"};
-        string[] women={"Надежда","Валентина","Анна","Людмила","Мария","Вера","Елена","Нина","Ольга","Татьяна"};
-        string[] surnames={"Орлов","Белов","Фомин","Тихонов","Кузнецов","Игнатов","Соколов","Воронов","Ершов","Морозов"};
         var rng=new SimRandom((uint)village.Seed);
-        residents.Add(0,new Resident {id=0,lot=0,age=36,origin="Местный",fullName="Герой",
-            present=true,home=(Vector3)village.spawn*vs});
+        residents.Add(0,PlayerResident(village,vs));
         foreach(var f in village.farms)
         {
             if(f.people==0 || f.lot==0) continue;

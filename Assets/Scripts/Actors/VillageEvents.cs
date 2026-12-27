@@ -211,11 +211,11 @@ internal sealed partial class VillagePopulation
         // Кромки и проходы к обоим рядам. Не считаем пустую память непроходимой.
         foreach(int x in new[]{VillagePlan.StreetPlace.LeftSeat,VillagePlan.StreetPlace.RightSeat})
         {
-            for(int z=-VillagePlan.StreetPlace.HalfStrip;z<=VillagePlan.StreetPlace.BodyRadius;z++)
+            for(int z=-VillagePlan.StreetPlace.HalfStrip;z<=VillagePlan.StreetPlace.SeatOffset;z++)
             {
                 var cell=place.Point(x,1,z);
                 if(!Loaded((Vector3)cell*vs)) return null;
-                for(int y=2;y<=11;y++)
+                for(int y=2;y<ResidentLook.Clearance;y++)
                     if(!Free(cell+Vector3Int.up*y)) return false;
             }
         }

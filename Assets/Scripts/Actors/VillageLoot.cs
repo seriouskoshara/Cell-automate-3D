@@ -12,29 +12,49 @@ internal sealed partial class VillagePopulation
     readonly HashSet<long> paid=new();
     readonly HashSet<int> splits=new();
     readonly HashSet<int> forkRoots=new();
+    readonly HashSet<int> rewardedDeaths=new();
+    internal int RunShards=>loadout.rack.shards;
+    internal int RunArtifacts=>loadout.rack.items.Count;
+    internal bool AwardShard(int creatureId)
+    {
+        if(!Run || !rewardedDeaths.Add(creatureId)) return false;
+        loadout.rack.shards++;
+        pickup=$"+1 осколок   •   Всего {loadout.rack.shards}";
+        pickupTime=2.2f;
+        return true;
+    }
     string pickup;
     float pickupTime;
     void Stash(Relic item)
     {
-        if(item.slot)
+        var bundle=item.Part switch
         {
-            parts.Unlock(item);
+            GunPart.Artifact=>item.artifact,
+            GunPart.Timer=>new GunArtifact(GunNode.Barrel,new GunStep(GunOp.Timer),new GunStep(GunOp.Guide)),
+            GunPart.Split=>new GunArtifact(GunNode.Barrel,new GunStep(GunOp.Split,4),new GunStep(GunOp.Fan)),
+            GunPart.Trail when item.substance!=0=>new GunArtifact(GunNode.Barrel,new GunStep(GunOp.Trail,item.substance),new GunStep(GunOp.Wave)),
+            GunPart.Boost or GunPart.Trail=>new GunArtifact(GunNode.Receiver,new GunStep(GunOp.Damage,1.1f),new GunStep(GunOp.Stability,1.25f)),
+            _=>null
+        };
+        if(bundle!=null) loadout.rack.Add(bundle);
+        else if(item.slot || item.Part is GunPart.Substance or GunPart.Power ||
+            RunParts.Shell(item.Part)!=GunCard.Empty && !item.component)
+        {
+            Apply(item);
             if(shooter!=null) Assemble(shooter.RunGun);
         }
         else
         {
-            if(item.WeaponOnly)
-            {
-                // На второй стороне улицы лежит запасной комплект. Не забивать сумку копиями.
-                int count=item.Part==GunPart.Power ? parts.power : parts.Has(item.Part) ? 1 : 0;
-                foreach(var other in bag) if(other.WeaponOnly && other.Part==item.Part) count++;
-                if(count>=(item.Part==GunPart.Power ? 3 : 1)) return;
-            }
+            if(parts.Has(item.Part) || bag.Exists(other=>other.Part==item.Part)) return;
             bag.Add(item);
         }
         pickup=item.Title;
         pickupTime=2.2f;
     }
+
+    static readonly GunPart[] finds={GunPart.Spray,GunPart.Generator,GunPart.Displacer,
+        GunPart.Absorber,GunPart.Compressor,GunPart.Exchange,GunPart.Replicator,GunPart.Reflector,
+        GunPart.LongScope,GunPart.Damper,GunPart.Converter,GunPart.Blast,GunPart.Scope,GunPart.Stock};
 
     internal void Components()
     {
@@ -51,9 +71,17 @@ internal sealed partial class VillagePopulation
         {
             if(village.InZone(at)) drops.Add(new Relic {position=((Vector3)at+Vector3.one*.5f)*vs,fixedPart=part});
         }
+        for(int j=0;j<10;j++)
+        {
+            int side=(j&1)==0 ? 1 : -1;
+            int x=start.x+side*(70+48*(j/2));
+            Cache(new Vector3Int(x,VillagePlan.Ground+1,village.RouteZ(x)+side*4),finds[j]);
+        }
         // Центр удара совпадает с кроватью. Образец лежит на удалённом конце улицы.
         int site=start.x+460;
         Cache(new Vector3Int(site,VillagePlan.Ground+1,village.RouteZ(site)),GunPart.Sample);
+        int converter=start.x-215;
+        Cache(new Vector3Int(converter,VillagePlan.Ground+1,village.RouteZ(converter)),GunPart.Converter);
         for(int i=1;i<village.houses.Length;i++)
         {
             var house=village.houses[i];
@@ -66,6 +94,33 @@ internal sealed partial class VillagePopulation
     internal void Loot(Creature c)
     {
         var random=new SimRandom((uint)village.Seed);
+        if(Run && library!=null && registry!=null)
+        {
+            random.Seed(1939,c.id);
+            int roll=random.Ri(4);
+            if(roll==0)
+                drops.Add(new Relic {position=c.position,fixedPart=finds[random.Ri(finds.Length)]});
+            else if(roll==1)
+            {
+                var node=(GunNode)random.Ri(2);
+                drops.Add(new Relic {position=c.position,fixedPart=GunPart.Artifact,
+                    artifact=GunArtifact.Generate(village.Seed,~c.id,node,library)});
+            }
+            else if(registry.n>1)
+            {
+                int start=random.Ri(registry.n-1);
+                for(int i=0;i<registry.n-1;i++)
+                {
+                    byte id=(byte)(1+(start+i)%(registry.n-1));
+                    var mat=library.materials[id];
+                    if(mat.name is "Stone" or "Sand" or "Oil" or "Water" ||
+                        parts.bodies.Contains(GunMaterial.Body(id))) continue;
+                    drops.Add(new Relic {position=c.position,fixedPart=GunPart.Substance,
+                        substance=id,substanceName=mat.name});
+                    break;
+                }
+            }
+        }
         random.Seed(781,c.id);
         int n=c.traits.Count;
         if(n>0 && random.Rf()<Mathf.Min(1,.1f+.15f*n))
@@ -101,7 +156,8 @@ internal sealed partial class VillagePopulation
         if(won) return;
         float r=Radius(position),before=Radius(previous);
         // Переход через стену занимает несколько шагов. Скачок координат не засчитываем.
-        bool step=(position-previous).sqrMagnitude <= Mathf.Pow(.5f+Mathf.Min(.05f,dt)*30,2);
+        float speedLimit=Mathf.Max(30,hero?.DodgeSpeedLimit??0);
+        bool step=(position-previous).sqrMagnitude <= Mathf.Pow(.5f+Mathf.Min(.05f,dt)*speedLimit,2);
         if(!step || r<village.InsideRadius) traversing=false;
         else if(before<village.InsideRadius) traversing=true;
         if(traversing && r>=village.outerRadius+radius/vs) won=true;
@@ -154,11 +210,12 @@ internal sealed partial class VillagePopulation
             goal+="   "+"→↗↑↖←↙↓↘"[(Mathf.RoundToInt(Mathf.Atan2(dir.y,dir.x)*4/Mathf.PI)+8)%8];
         }
         shooter?.DrawRunHud();
-        if(pickupTime>0) GUI.Box(new Rect(Screen.width/2-145,102,290,25),pickup+"   ·   G");
-        string status=paused?"Пауза":gun?.Remaining>0?"Перелом":$"Патрон {gun?.Next+1}";
-        GUI.Box(new Rect(Screen.width/2-300,8,600,32),
-            $"{status}    ПКМ — уклонение    G — мастерская ({bag.Count})    L — зарядить");
-        GUI.Box(new Rect(Screen.width/2-220,71,440,24),goal+"    •    R — заново");
+        float top=paused?GameTabs.Height:0;
+        if(pickupTime>0) GUI.Box(new Rect(Screen.width/2-145,top+102,290,25),pickup+"   ·   G");
+        string status=paused?"Пауза · "+residents[0].fullName:gun?.Remaining>0?"Перелом":$"Патрон {gun?.Next+1}";
+        GUI.Box(new Rect(Screen.width/2-300,top+8,600,32),
+            $"{status}    ПКМ прицел   Shift бег   G мастерская ({bag.Count})   Осколки {loadout.rack.shards}   L зарядить");
+        GUI.Box(new Rect(Screen.width/2-220,top+71,440,24),goal+"    •    R — заново");
     }
 
     void Collect(float dt)
@@ -185,7 +242,6 @@ internal sealed partial class VillagePopulation
             drops.RemoveAt(i);
         }
         if(picked) world?.sound?.Cue("Pickup",.52f);
-        hero.life.Heal(recovery*dt);
     }
 
     internal void Markers(Camera camera)

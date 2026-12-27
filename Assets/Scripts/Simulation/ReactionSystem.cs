@@ -180,6 +180,8 @@ internal sealed class ReactionSystem
             uint setHash = Mix(h ^ (uint)(k + 1) * 0x9E3779B9u);
             var set = card.sets[k];
             bool done = false;
+            var glow=stored==null ? ops.weaponResidue : null;
+            var tag=glow==null ? default : glow.Match(x,(byte)card.mx,y,my);
             for (int p = 0; p < set.Length; p++)
             {
                 var result = set[p];
@@ -201,7 +203,9 @@ internal sealed class ReactionSystem
                         t = Place(env, row.direction);
                         if (t < 0) continue;
                     }
-                    done |= Execute(env, t);
+                    bool changed=Execute(env,t);
+                    if(changed && tag.substance!=0)glow.React(t,tag);
+                    done |= changed;
                 }
             }
             if (done) return true;

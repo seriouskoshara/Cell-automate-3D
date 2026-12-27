@@ -12,6 +12,7 @@ public partial class BodyManager
         // Зажимы на обращённых друг к другу краях изоляторов.
         // Свободный конец может повиснуть вертикально у грани опоры.
         Vector3 delta=b-a;
+        delta.y=0;
         Vector3 edge=delta*(.5f/Mathf.Max(Mathf.Abs(delta.x),Mathf.Abs(delta.z)));
         Vector3 top=new Vector3(.5f,1+.5f/BlockModel.ClothDefinition.MaterialDivisions(wire),.5f);
         Vector3 start=(a+top+edge)*vs;

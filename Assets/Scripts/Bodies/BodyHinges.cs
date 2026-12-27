@@ -326,7 +326,7 @@ public partial class BodyManager
     // Стендовая дверь. Клетка под курсором служит косяком или нижней опорой.
     bool SpawnDoor(Vector3Int anchor, Vector3Int direction)
     {
-        if (bodies.Count >= maxBodies || !AnchorPresent(anchor) ||
+        if (BudgetedBodies >= maxBodies || !AnchorPresent(anchor) ||
             direction.y != 0 || Mathf.Abs(direction.x) + Mathf.Abs(direction.z) != 1) return false;
         int width = Mathf.Clamp(doorWidth, 2, 32);
         int height = Mathf.Clamp(doorHeight, 2, 48);

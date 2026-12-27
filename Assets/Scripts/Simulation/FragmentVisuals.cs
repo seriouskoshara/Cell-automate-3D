@@ -4,13 +4,23 @@ using UnityEngine.Rendering;
 public partial class FreeParticles
 {
     // Симуляция создаёт только метку. Библиотека и графика используются на главном потоке.
-    struct FragmentVisual { public uint seed; public bool scattered, touchedActor, shard; }
+    struct FragmentVisual
+    {
+        public uint seed;
+        public bool scattered, touchedActor, shard, fromMuzzle;
+        public float? shotDamage, elasticity;
+        public float coating,shotPower;
+        public Color32 light;
+        public bool payload;
+    }
     struct Detail
     {
         public Vector3 position, velocity, size;
         public Color tint;
         public float age, lifetime, gravity, spin;
         public byte material;
+        public Color32 light;
+        public bool payload;
     }
 
     FragmentVisual[] visuals;
@@ -20,6 +30,35 @@ public partial class FreeParticles
     public int detailBudget = 2048;
     public bool animateFragments = true;
     public int DetailCount => detailCount;
+    float Afterglow(int k) => Mathf.Clamp01(1-page[k]/(.34f+.28f*(visuals[k].seed&255)/255f));
+    internal Color32 FragmentLight(int k) => Afterglow(k)>0 ? visuals[k].light : default;
+
+    // Ограничиваем число кандидатов независимо от размера физического пула.
+    internal void FragmentHalos(Projectiles shots,float unit)
+    {
+        int remaining=48;
+        for(int i=count-1;i>=Mathf.Max(0,count-384) && remaining>0;i--)
+        {
+            if(visuals[i].light.a==0)continue;
+            float fade=Afterglow(i);
+            if(fade<=.05f || !w.ContainsXZ((int)px[i],(int)pz[i]))continue;
+            shots.Halo(new Vector3(px[i],py[i],pz[i]),unit,visuals[i].light,
+                visuals[i].payload?4.6f:3.4f,fade*fade*(visuals[i].payload?.78f:.54f));
+            remaining--;
+        }
+    }
+    internal void IlluminateLast(Color color,bool payload=true)
+    {
+        visuals[count-1].light=color;
+        visuals[count-1].payload=payload;
+    }
+
+    // Маркируем только частицы, созданные синхронно конкретным воздействием.
+    internal void IlluminateDebris(int firstParticle,int firstDetail,Color color)
+    {
+        for(int i=firstParticle;i<count;i++)visuals[i].light=color;
+        for(int i=firstDetail;i<detailCount;i++)details[i].light=color;
+    }
 
     int NewSlot()
     {
@@ -146,7 +185,8 @@ public partial class FreeParticles
                 velocity = (landing ? Vector3.zero : velocity * .38f) + scatter * (spark ? 10 : 4),
                 gravity = liquid ? 36 : spark ? 24 : 9,
                 size = new Vector3(width, width, width * (spark ? 5 : liquid ? 1.8f : 1)),
-                lifetime = .16f + .28f * Sample(ref seed), tint = color
+                lifetime = .16f + .28f * Sample(ref seed), tint = color,
+                light = FragmentLight(k), payload = visuals[k].payload
             };
         }
     }
@@ -169,9 +209,25 @@ public partial class FreeParticles
         }
     }
 
+    readonly Vector4[] fragmentEdges=new Vector4[1023],fragmentCores=new Vector4[1023];
+
+    void LightFragment(int slot, Color32 light,bool payload,float fade)
+    {
+        if(light.a==0 || fade<=0)
+        {
+            fragmentEdges[slot]=fragmentCores[slot]=default;
+            return;
+        }
+        Color c=light;
+        fragmentEdges[slot]=new Vector4(c.r,c.g,c.b,fade*(payload?3.5f:2.8f));
+        fragmentCores[slot]=new Vector4(c.r,c.g,c.b,fade*(payload?1.55f:.18f));
+    }
+
     void Flush(int n)
     {
         properties.SetVectorArray("_Tint", colors);
+        properties.SetVectorArray("_ShotEdge",fragmentEdges);
+        properties.SetVectorArray("_ShotCore",fragmentCores);
         Graphics.DrawMeshInstanced(mesh, 0, particleMaterial, buf, n, properties, ShadowCastingMode.Off, true);
     }
 
@@ -227,7 +283,9 @@ public partial class FreeParticles
                 scale.x *= width;
                 scale.y *= width;
             }
-            color.a = glow;
+            float fade=Afterglow(k);
+            LightFragment(n,visuals[k].light,visuals[k].payload,fade);
+            color.a = visuals[k].light.a>0 && fade>0 ? (d?.glow??0) : glow;
             colors[n] = color;
             buf[n++] = Matrix4x4.TRS(new Vector3(px[k], py[k], pz[k]) * vs, rotation, scale * vs);
             if (n == buf.Length) { Flush(n); n = 0; }
@@ -238,7 +296,9 @@ public partial class FreeParticles
             float shrink = 1 - d.age / d.lifetime;
             var rotation = d.velocity.sqrMagnitude > .001f ? Quaternion.FromToRotation(Vector3.forward, d.velocity) : Quaternion.identity;
             if (d.spin != 0) rotation *= Quaternion.Euler(d.age * d.spin, 0, d.age * d.spin * .55f);
+            LightFragment(n,d.light,d.payload,shrink);
             colors[n] = d.tint;
+            if(d.light.a>0) colors[n].w=0;
             buf[n++] = Matrix4x4.TRS(d.position * vs, rotation, d.size * (vs * shrink));
             if (n == buf.Length) { Flush(n); n = 0; }
         }

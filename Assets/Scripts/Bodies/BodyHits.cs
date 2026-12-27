@@ -63,6 +63,45 @@ public partial class BodyManager
     }
 
     // Занята ли клетка вокселем тела (для персонажа, снарядов, частиц)
+    internal static bool IsBodyCell(VoxelWorld world,int x,int y,int z,PlayerController moving=null)
+    {
+        var manager=InWorld(world);
+        if(!manager || manager.cellMap.Count==0 || !world.In(x,y,z) ||
+            !manager.cellMap.TryGetValue(world.Idx(x,y,z),out var hit)) return false;
+        return moving==null || hit.b.insideAtCreation==null || !hit.b.insideAtCreation.Contains(moving);
+    }
+
+    // Для жидкой основы вытесняем воксель из тела. Пересобираем каждое тело один раз.
+    internal static bool ConvertBody(VoxelWorld world,int cell,byte material,byte hull)
+    {
+        var m=InWorld(world);
+        if(!m || m.w!=world || !m.cellMap.TryGetValue(cell,out var hit) || !hit.b.go) return false;
+        var b=hit.b;
+        int k=hit.k, vi=b.ptsVox[k];
+        byte old=b.vox[vi];
+        if(old==0 || old==hull || float.IsInfinity(m.reg.strength[old])) return false;
+        if(m.isSol[material]) SetSolidMaterial(b,k,material);
+        else
+        {
+            b.vox[vi]=b.ptsMat[k]=0;
+            b.vm[vi]=0;
+            m.cellMap.Remove(cell);
+            if(!m.blastTmp.Contains(b)) m.blastTmp.Add(b);
+        }
+        b.cellState[vi]=0;
+        world.MarkDirty(cell);
+        return !m.isSol[material];
+    }
+
+    internal static void FinishConversion(VoxelWorld world)
+    {
+        var m=InWorld(world);
+        if(!m || m.w!=world || m.blastTmp.Count==0) return;
+        foreach(var body in m.blastTmp) if(body.go) m.Reshape(body);
+        m.blastTmp.Clear();
+        m.stCount=0;
+    }
+
     public static bool IsBodyCell(int x, int y, int z)
     {
         var m = Instance;
@@ -79,7 +118,7 @@ public partial class BodyManager
         id = 0;
         mass = 0;
         velocity = default;
-        var m = Instance;
+        var m = InWorld(world);
         if (!m || m.w != world || !m.cellMap.TryGetValue(cell,out var hit) || !hit.b.go) return false;
         id = hit.b.ptsMat[hit.k];
         if (hit.b.rb && !hit.b.rb.IsSleeping())
@@ -93,12 +132,13 @@ public partial class BodyManager
     static void SetSolidMaterial(Body b, int k, byte id)
     {
         b.vox[b.ptsVox[k]] = b.ptsMat[k] = id;
+        if (b.paint!=null) b.paint[b.ptsVox[k]]=0;
         b.materialsDirty = true;
     }
 
     internal static bool ReactToShot(VoxelWorld world, int cell, byte source, uint seed, FreeParticles particles, Vector3 velocity)
     {
-        var m = Instance;
+        var m = InWorld(world);
         if (m == null || m.w != world || !m.cellMap.TryGetValue(cell, out var hit) ||
             hit.b.go == null) return false;
         // Контакт видим и при реакции без взрыва, и при недостаточном уроне.
@@ -124,7 +164,7 @@ public partial class BodyManager
     // Взрыв или попадание в точке (клетки сетки): ломает воксели тел и толкает их
     internal static void Blast(VoxelWorld world, FreeParticles particles, int cx, int cy, int cz, float radius, float power, Vector3 dir)
     {
-        var m = Instance;
+        var m = InWorld(world);
         if (m == null || m.w != world) return;
         m.BlastCloth(new Vector3(cx + .5f, cy + .5f, cz + .5f), radius, power);
         if (m.bodies.Count == 0) return;

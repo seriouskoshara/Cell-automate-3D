@@ -166,7 +166,7 @@ public class SandboxUI
     }
 
     public void Draw(SandboxState s, MaterialLibrary library, MaterialRegistry reg, CellOperations ops,
-        bool liquidControls = false)
+        bool liquidControls = false,float top=0)
     {
         regenRequested = mapRequested = settingsRequested = hideRequested = false;
         if (RulesOpen) return;
@@ -174,7 +174,8 @@ public class SandboxUI
 
         var previousMatrix = GUI.matrix;
         GUI.matrix = Matrix4x4.Scale(new Vector3(s.uiScale, s.uiScale, 1f));
-        panel.height = Screen.height / s.uiScale - 20f;
+        panel.y = 10 + top/s.uiScale;
+        panel.height = (Screen.height-top) / s.uiScale - 20f;
         GUI.Box(panel, "");
         GUILayout.BeginArea(new Rect(panel.x + 8, panel.y + 8, panel.width - 16, panel.height - 16));
         scrollPos = GUILayout.BeginScrollView(scrollPos);

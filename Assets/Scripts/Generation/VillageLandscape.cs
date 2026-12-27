@@ -246,6 +246,7 @@ internal sealed partial class VillagePlan
         var site=new Site(this,x,z);
         bool river=Math.Abs(z-channel[x])<=banks[x];
         if (OnBridge(x,z)) return "Мост";
+        if (StationAt(x,z)) return "Трансформаторная будка";
         if (site.asphalt) return "Асфальт";
         if (Pier(x,z)) return "Мостки";
         if (site.DirtRoad) return "Просёлок";

@@ -21,6 +21,8 @@ internal sealed partial class VillagePopulation
         internal string mapTitle;
         int yard,period;
         static readonly string[] periods={"До встречи","Падение","Сейчас"};
+        static readonly string[] shelters={"Конура","Курятник","Птичник","Крольчатник","Свинарник",
+            "Загон для коз","Овчарня","Коровник","Загон для быка","Конюшня"};
         bool street,outline=true,positions=true,buildings=true,requests=true;
         VillagePlan.Walk selectedRoute;
         VillagePlan.SiteOption selectedOption;
@@ -30,14 +32,15 @@ internal sealed partial class VillagePopulation
         string address="";
         void VisitYard(int id,bool common)
         {
-            yard=id;street=common;tab=8;scroll=default;
+            yard=id;street=common;tab=Page.Yard;scroll=default;
             selectedRoute=null;selectedOption=null;
         }
-        internal void ChooseYard(Vector3Int point)
+        internal bool ChooseYard(Vector3Int point)
         {
             int id=pop.village.Address(point,out bool common);
-            if(id<0) return;
+            if(id<0) return false;
             VisitYard(id,common);
+            return true;
         }
 
         void Locate(Vector3Int p,string title)
@@ -50,6 +53,16 @@ internal sealed partial class VillagePopulation
         {
             network=person;
             Locate(pop.village.yards[person.lot].gate,person.fullName);
+        }
+
+        internal void ApplyMapSelection(WorldMapView map)
+        {
+            var c=mapTarget;
+            map.resident=mapPoint??new Vector2(c.position.x,c.position.z)/pop.vs;
+            map.residentName=c==null?mapTitle:Title(c);
+            MapLayers(map);
+            mapPoint=null;
+            mapTarget=null;
         }
 
         void Layers(Action<Vector3Int,Vector3Int,Color> line)
@@ -95,26 +108,28 @@ internal sealed partial class VillagePopulation
             {
                 var r=network;network=null;
                 var from=pop.village.yards[r.lot].gate;
-                var links=pop.ties.Where(p=>p.Key.from==r.id).GroupBy(p=>pop.residents[p.Key.to].lot);
+                tree??=new ResidentGraph(pop);
+                var person=tree.nodes[r.id];
+                var links=person.edges.Where(e=>tab!=Page.Tree || Visible(e)).GroupBy(e=>e.Other(person).person.lot);
                 foreach(var address in links)
                 {
                     if(address.Key<0 || address.Key==r.lot) continue;
                     var to=pop.village.yards[address.Key].gate;
-                    var tint=address.Any(p=>p.Value.reasons.Contains("Спор о меже"))?Color.red:
-                        address.Any(p=>p.Value.reasons.Contains("Родня"))?Color.green:Color.yellow;
+                    var tint=address.Any(e=>e.conflict)?dispute:address.Any(e=>e.Family) && (tab!=Page.Tree || showKin)?
+                        GunPaint.Gold:GunPaint.Mint;
                     map.traces.Add((from,to,tint));
-                    map.labels.Add((to,"№"+address.Key+" • "+string.Join(", ",address.Select(p=>pop.residents[p.Key.to].fullName)),tint));
+                    map.labels.Add((to,"№"+address.Key+" • "+string.Join(", ",address.Select(e=>e.Other(person).person.fullName)),tint));
                 }
-                foreach(var group in pop.groups.Where(g=>g.members.Contains(r.id)))
+                foreach(var group in pop.groups.Where(g=>g.members.Contains(r.id) && (tab!=Page.Tree || showSocial)))
                 {
                     var p=group.initial.center;
-                    map.labels.Add((p,group.title,Color.cyan));
+                    map.labels.Add((p,group.title,GunPaint.Mint));
                     var route=group.routes[r.id].points;
                     for(int i=1;i<route.Count;i++) map.traces.Add((route[i-1],route[i],Color.cyan));
                 }
                 map.fitRoutes=true;
             }
-            else if(tab==8)
+            else if(tab==Page.Yard)
             {
                 Layers((a,b,c)=>map.traces.Add((a,b,c)));
                 map.fitRoutes=selectedRoute!=null;
@@ -123,7 +138,7 @@ internal sealed partial class VillagePopulation
 
         void Occupants(VillagePlan.YardPlan y)
         {
-            period=GUILayout.SelectionGrid(period,periods,3);
+            period=Grid(period,periods,3);
             int present=0;
             bool Here(Vector3 point)
             {
@@ -167,22 +182,22 @@ internal sealed partial class VillagePopulation
             var v=pop.village;
             var y=v.yards[yard];
             var site=y.place;
-            GUILayout.BeginHorizontal();
-            if(GUILayout.Button("‹")) VisitYard((yard+v.yards.Count-1)%v.yards.Count,street);
-            street=GUILayout.Toggle(street,street?$"Улица {y.street} • у №{y.lot}":$"Двор №{y.lot}","button");
-            if(GUILayout.Button("›")) VisitYard((yard+1)%v.yards.Count,street);
-            GUILayout.EndHorizontal();
-            Row(street?"Общая полоса • доступ с дороги":$"{y.history} • без жильцов {y.years} лет • {y.use}");
+            var nav=Take(34);
+            if(Key(new Rect(0,nav.y,48,34),"‹",false,20)) VisitYard((yard+v.yards.Count-1)%v.yards.Count,street);
+            if(Key(new Rect(52,nav.y,Column-104,34),street?$"Улица {y.street} • у №{y.lot}":$"Двор №{y.lot}",street))street=!street;
+            if(Key(new Rect(Column-48,nav.y,48,34),"›",false,20)) VisitYard((yard+1)%v.yards.Count,street);
+            Row(street?"Общая полоса • доступ с дороги":$"{y.history} • без жильцов {Years(y.years)} • {y.use}");
+            Heading("Кто здесь");
             Occupants(y);
             if(street)
             {
                 var row=v.yards.Where(a=>a.street==y.street).ToArray();
                 Row($"Адресов {row.Length} • постоянных {row.Count(a=>a.people>0 && a.history!="Летом")} • летних {row.Count(a=>a.history=="Летом")} • пустых {row.Count(a=>a.people==0)}");
             }
-            requests=GUILayout.Toggle(requests,"Заявки и варианты • зелёный принят, красный отклонён");
+            requests=Toggle(requests,"Заявки и варианты • зелёный принят, красный отклонён");
             if(requests) foreach(var option in y.options)
             {
-                if(!GUILayout.Button(option.title+" • "+(option.reason??"на месте"))) continue;
+                if(!Button(option.title+" • "+(option.reason??"на месте"))) continue;
                 selectedOption=option;selectedRoute=null;
                 Locate(option.point,option.reason??option.title);
             }
@@ -193,7 +208,7 @@ internal sealed partial class VillagePopulation
                 foreach(var bed in y.bedding) Row($"Свободный пол {bed.start} — {bed.end}");
                 foreach(var reason in v.refusals.Where(r=>r.StartsWith($"Двор {y.lot},"))) Row(reason);
                 foreach(var pen in v.farms[y.lot].pens)
-                    Row($"{pen.kind} • {pen.group.Length} из {pen.capacity} • {(pen.Disused?"пустует":"используют")}");
+                    Row($"{shelters[(int)pen.kind]} • {pen.group.Length} из {pen.capacity} • {(pen.Disused?"пустует":"используют")}");
                 Row($"Калитка {y.gate} • дом {v.houses[y.lot].center}");
                 if(v.houses[y.lot].condition!=HousePlan.Condition.Vacant)
                     Row($"Сарай {y.shed} • колодец {y.well} • дрова {y.woodpile}");
@@ -217,7 +232,7 @@ internal sealed partial class VillagePopulation
                 Row($"Скамьи • высота {VillagePlan.StreetPlace.BenchHeight} кл.");
                 Row($"Столешница {site.Top} • подход {site.approach}");
                 foreach(var rejected in pop.deniedWalks.Where(a=>a.Key.site==site.id))
-                    if(GUILayout.Button(pop.residents[rejected.Key.root].fullName+" • "+rejected.Value.denied))
+                    if(Button(pop.residents[rejected.Key.root].fullName+" • "+rejected.Value.denied))
                     {
                         selectedRoute=rejected.Value;
                         Locate(selectedRoute.stop,selectedRoute.denied);
@@ -236,7 +251,7 @@ internal sealed partial class VillagePopulation
                         Row(g.roles[id]);
                         Jump(id,this);
                         int home=pop.residents[id].lot;
-                        if(GUILayout.Button($"Путь от №{home} на карте"))
+                        if(Button($"Путь от №{home} на карте"))
                         {
                             selectedRoute=site==g.initial?g.routes[id]:v.WalkTo(home,site,g.seats[id]);
                             selectedOption=null;
@@ -245,21 +260,22 @@ internal sealed partial class VillagePopulation
                         }
                     }
                 }
-                if(GUILayout.Button("Общая площадка")) street=true;
+                if(Button("Общая площадка")) street=true;
             }
             else Row("Общий стол отсутствует • "+(y.rejection??"нет следов встреч"));
-            if(GUILayout.Button("На карту • ПКМ выбирает двор или улицу"))
+            if(Button("На карту • ПКМ выбирает двор или улицу"))
             {
                 var cell=street && site!=null?site.center:y.gate;
                 mapPoint=new Vector2(cell.x,cell.z);
                 mapTitle=street?$"Улица {y.street} • у №{yard}":$"Двор №{yard}";
             }
-            outline=GUILayout.Toggle(outline,"Границы, въезд и калитка");
-            buildings=GUILayout.Toggle(buildings,"Хозяйство");
-            positions=GUILayout.Toggle(positions,"Места и направление взгляда");
-            Row("Поиск по адресу, улице, состоянию и месту");
-            address=GUILayout.TextField(address);
-            filter=GUILayout.SelectionGrid(filter,filters,4);
+            Heading("Метки хозяйства");
+            outline=Toggle(outline,"Границы, въезд и калитка");
+            buildings=Toggle(buildings,"Хозяйство");
+            positions=Toggle(positions,"Места и направление взгляда");
+            Heading("Поиск по адресу, улице, состоянию и месту");
+            address=Search(address);
+            filter=Grid(filter,filters,4);
             foreach(var a in v.yards)
             {
                 bool show=filter switch
@@ -274,7 +290,7 @@ internal sealed partial class VillagePopulation
                     !pop.residents.Values.Any(r=>r.lot==a.lot && r.fullName.IndexOf(address,StringComparison.OrdinalIgnoreCase)>=0) &&
                     !pop.groups.Any(g=>g.place==a.place && g.title.IndexOf(address,StringComparison.OrdinalIgnoreCase)>=0) &&
                     !(a.place!=null && a.place.id.ToString()==address)) continue;
-                if(GUILayout.Button(key)) VisitYard(a.lot,false);
+                if(Button(key)) VisitYard(a.lot,false);
             }
         }
 

@@ -11,7 +11,8 @@ internal enum Finish
     Oxide, Ridge, Paper, Stripe, Mint, Dado, Blush, Boards, Oak, Wine, Border, Tile, TileDark,
     Tar, Patch, Dust, Log, Sedge, Olive, Hay, Straw, Rut,
     Enamel, Linen, Quilt, Seam, Walnut, Brass, Upholstery, Velour, GlassBlue, CastIron,
-    Fern, Moss, Meadow, GrassTip, Stubble
+    Fern, Moss, Meadow, GrassTip, Lawn, Paver, PaverLight, PaverDark, Signal,
+    Brushed, Pressed, Trodden, TroddenShade
 }
 
 internal static class VillagePalette
@@ -49,7 +50,11 @@ internal static class VillagePalette
         Set(Finish.GlassBlue,0x74a7b3); Set(Finish.CastIron,0x292c33);
         Set(Finish.Fern,0x547542); Set(Finish.Moss,0x394d34);
         Set(Finish.Meadow,0x6a8b4e); Set(Finish.GrassTip,0x9ca652);
-        Set(Finish.Stubble,0x625133);
+        Set(Finish.Lawn,0x405636);
+        Set(Finish.Paver,0xa39e92); Set(Finish.PaverLight,0xb7b2a7); Set(Finish.PaverDark,0x88877f);
+        Set(Finish.Signal,0xffc635);
+        Set(Finish.Brushed,0x485a36); Set(Finish.Pressed,0x5c6637); Set(Finish.Trodden,0x75753f);
+        Set(Finish.TroddenShade,0x696e3c);
     }
     internal static void Bind() => Shader.SetGlobalVectorArray("_VillagePalette",colors);
     internal static Color32 Color(Finish f)
@@ -202,17 +207,6 @@ internal sealed partial class HousePlan
         return 0;
     }
 
-    int FurnitureAt(int x,int y,int z)
-    {
-        var p=new Vector3Int(x,y,z);
-        foreach(var item in items)
-        {
-            var f=item.FinishAt(p,turns);
-            if(f!=Finish.Raw) return -(int)f;
-        }
-        return 0;
-    }
-
     internal int Coating(int x,int y,int z,byte id)
     {
         if ((uint)y>=Height || !HasRoof || Math.Abs(x)>X || Math.Abs(z)>Z ||
@@ -227,7 +221,7 @@ internal sealed partial class HousePlan
             int roof=Roof(z);
             if (y==roof+1) return -(int)Sheet(x,z);
             if (y==roof) return end || front ? -(int)trim : 0;
-            if (!outer && y<roof) return FurnitureAt(x,y,z);
+            if (!outer && y<roof) return 0;
             if (!end || y>roof) return 0;
         }
         if (y>=Ceiling && y<29) return end || front ? -(int)(y==Ceiling ? Finish.Umber : trim) : 0;
@@ -240,7 +234,7 @@ internal sealed partial class HousePlan
             bool jamb=v<0 && Math.Abs(u-layout.axis)<=HouseLayout.DoorHalf+1 && y<=HouseLayout.DoorHeight+1;
             if (frame || jamb || end && front) return -(int)trim;
         }
-        else if (!layout.Partition(u,v,out bool opening)) return FurnitureAt(x,y,z);
+        else if (!layout.Partition(u,v,out bool opening)) return 0;
         else if (opening && y==HouseLayout.DoorHeight+1) return -(int)Finish.Oak;
 
         int Face(int dx,int dz,int side)
@@ -279,6 +273,7 @@ internal sealed partial class VillagePlan
                 return -(int)Finish.Patch;
             return Math.Abs(Math.Abs(across-.5f)-.27f)<.065f ? -(int)Finish.Tar : 0;
         }
+        if (id==paint && StationAt(x,z)) return -(int)Finish.Signal;
         if (id!=wood && id!=rock && id!=dirt) return 0;
         if (id==dirt && y<=Ground) return 0;
         int dx=x-FarmX,dz=z-FarmZ;
@@ -295,7 +290,20 @@ internal sealed partial class VillagePlan
         int distance=int.MaxValue;
         var plot=FindPlot(x,z,ref distance,out int street);
         if (plot==null) return 0;
-        if (street<plot.lane.front)
+        int s=plot.lane.S(x,z), v=street-plot.lane.front;
+        if (v>=0 && y==Ground && !plot.house.Contains(x,z))
+        {
+            var footing=plot.SurfaceAt(s-plot.start,v);
+            int row=v+plot.Offset(s);
+            if (id==wood && footing==Footing.Board)
+                return -(int)((row&1)==0 ? Finish.Log : Finish.Umber);
+            if (id==rock && footing==Footing.Slab)
+            {
+                int course=(row-plot.firstBoard)/3;
+                return -(int)(course==0 ? Finish.PaverDark : course==1 ? Finish.Paver : Finish.PaverLight);
+            }
+        }
+        if (v<0)
         {
             if(id!=wood || plot.farm==null || plot.farm.lot>=yards.Count) return 0;
             var place=yards[plot.farm.lot].place;
@@ -311,12 +319,12 @@ internal sealed partial class VillagePlan
         if (id==dirt) return 0;
         int detail=h.DetailFinish(x,height,z,id,wood,rock);
         if (detail!=0) return detail;
-        if (street==plot.lane.front && id==wood && height>=1 && height<=ChainLink.PostHeight)
+        if (!plot.wire && id==wood && height>=1 && height<=ChainLink.PostHeight)
         {
-            int u=plot.lane.S(x,z)-plot.start;
-            if (h.condition>=HousePlan.Condition.Abandoned) return -(int)Finish.Ash;
-            if ((h.seed&8)!=0 && height!=3 && height!=9)
-                return -(int)(u%14==0 ? Finish.Cream : Finish.Dado);
+            int back=plot.Back(s)-v;
+            if (v==0 || back==0 || s==plot.start || s==plot.end-1 && v>plot.sharedDepth ||
+                (height==3 || height==9) && (v<=2 || back<=2))
+                return -(int)plot.fencePaint;
         }
         if (h.condition==HousePlan.Condition.Vacant) return 0;
         var local=plot.Local(x,z);

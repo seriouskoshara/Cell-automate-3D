@@ -31,8 +31,8 @@ internal sealed partial class VillagePopulation
                 var height=Build(Stat.Height,standard.height,p.height);
                 if(c.resident?.hasLook==true)
                 {
-                    height=height.Apply(StatSource.Personal,StatOp.Add,c.resident.look.heightOffset/16f);
-                    if(c.morph.extra!=0)height.Apply(StatSource.Body,StatOp.Add,c.morph.extra/16f,(int)Stat.Height);
+                    height=height.Apply(StatSource.Personal,StatOp.Add,c.resident.look.heightOffset*(ResidentLook.WorldScale/16f));
+                    if(c.morph.extra!=0)height.Apply(StatSource.Body,StatOp.Add,c.morph.extra*(ResidentLook.WorldScale/16f),(int)Stat.Height);
                 }
             }
             health=Build(Stat.Health,standard.health,p.health).Generation(g,.70f)

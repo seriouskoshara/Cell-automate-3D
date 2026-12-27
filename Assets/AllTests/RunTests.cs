@@ -71,7 +71,7 @@ internal static class RunTests
         Check(p.drops.Count(d=>d.slot && d.position.x/.25f<street)==1 &&
             p.drops.Count(d=>d.slot && d.position.x/.25f>street)==1,"Слот с каждой стороны от калитки");
         var gun=new Shotgun();
-        foreach(var d in p.drops.Where(d=>d.component).Take(5)) p.Apply(d,false);
+        foreach(var d in p.drops.Where(d=>d.component).Take(5)) p.Apply(d);
         p.Assemble(gun);
         var right=gun.Build(1).round;
         Check(gun.Build(0).round.power==108 && right.payload==GunCard.Blast && right.power==72,"Программы пробоя");
@@ -145,15 +145,37 @@ internal static class RunTests
         var walker=new PlayerController(w,reg){height=12*vs,radius=3*vs};
         using var campaign=new VillagePopulation(plan,vs);
         var gun=new Shotgun(lib,reg);
-        foreach(var item in campaign.drops.Where(d=>d.component).Take(5)) campaign.Apply(item,false);
+        foreach(var item in campaign.drops.Where(d=>d.component).Take(5)) campaign.Apply(item);
         campaign.Assemble(gun);
         if(mode!=Pair.Automatic)
         {
             campaign.Connect(w,reg,e.ops,walker,null,lib,null);
-            if(mode==Pair.Fan) campaign.bag.Add(new VillagePopulation.Relic{split=true});
             var draft=new VillagePopulation.Draft(campaign);
-            if(mode==Pair.Fan) Check(draft.Choose(0,1),"Выбор веера");
-            else Check(draft.build.SetCard(draft.parts,1,3,GunCard.Power),"Вторая пуля без взрыва");
+            if(mode==Pair.Fan)
+            {
+                draft.build.manual=true;
+                for(int side=0;side<2;side++)
+                {
+                    int id=draft.Rack.Add(new GunArtifact(GunNode.Barrel,new GunStep(GunOp.Split,4),new GunStep(GunOp.Fan)));
+                    draft.Rack.Put(GunNode.Barrel,side,0,id);
+                }
+                draft.Refresh();
+                Check(draft.preview.Preview(0).round.ContactEnergy==27 &&
+                    draft.preview.Preview(1).round.ContactEnergy==36,"Разделённый заряд ниже порога");
+                // Для прорыва заменить деление полными копиями на обоих дулах.
+                draft.BreachPair();
+                draft.build.manual=true;
+                for(int side=0;side<2;side++)
+                {
+                    int id=draft.Rack.Add(new GunArtifact(GunNode.Barrel,new GunStep(GunOp.Multiply,2),new GunStep(GunOp.Repeat)));
+                    draft.Rack.Put(GunNode.Barrel,side,0,id);
+                }
+            }
+            else
+            {
+                Check(draft.build.SetShell(draft.parts,1,GunCard.Deposit),"Вторая пуля без взрыва");
+                draft.Rack.Put(GunNode.Receiver,1,2,5);
+            }
             draft.Refresh();
             Check(draft.Commit(gun),"Сборка для маршрута");
         }
@@ -184,7 +206,7 @@ internal static class RunTests
                 {
                     var offset=shot.SplitOffset(j);
                     var dir=new Vector3(1,offset.y,-offset.x).normalized;
-                    shots.Spawn(muzzle,dir*shot.round.speed,muzzle+dir*10,shot.round);
+                    shots.Spawn(muzzle,dir*shot.Branch(j).speed,muzzle+dir*10,shot.Branch(j));
                 }
                 peak=Math.Max(peak,shots.Count);
                 for(int i=0;i<10;i++) shots.Step(.02f);

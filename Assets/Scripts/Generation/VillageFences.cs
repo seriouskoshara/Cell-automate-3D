@@ -10,7 +10,8 @@ internal sealed partial class VillagePlan
     sealed partial class Plot
     {
         internal readonly List<(Vector3Int root,int height)> border=new();
-        internal bool wireFront,wireSide;
+        internal bool wire;
+        internal Finish fencePaint;
         internal readonly HashSet<Vector3Int> netPosts=new();
 
         // Планируем один раз для всего участка. Не расходуем случайные числа
@@ -19,9 +20,14 @@ internal sealed partial class VillagePlan
         {
             var random=new SimRandom((uint)house.seed);
             random.Seed(18,start);
-            wireFront=random.Ri(10)<4;
-            wireSide=wireFront || random.Ri(10)<7;
+            wire=random.Ri(10)<4;
             bool wild=house.condition>=HousePlan.Condition.Abandoned;
+            fencePaint=wire ? Finish.Zinc : random.Ri(10) switch
+            {
+                _ when wild=>Finish.Ash,
+                <2=>Finish.Blue, <4=>Finish.Sage, <6=>Finish.Oxide,
+                <8=>Finish.Dado, 8=>Finish.Cream, _=>Finish.Oak
+            };
             int width=end-start;
 
             void Plant(int u,int v,int height)
@@ -29,7 +35,7 @@ internal sealed partial class VillagePlan
                 bool tree=height>12;
                 int reach=BorderReach(height);
                 int s=start+u;
-                if (u<reach || u>=width-reach || Walk(s,v,reach) || WellWalk(s,v,reach) ||
+                if (u<reach || u>=width-reach || NearPath(u,v,reach) ||
                     u>LeftPost-reach && u<RightPost+reach && v+Offset(s)<shed.yMin+reach) return;
                 var p=lane.Point(s,lane.axis[s]+side*(lane.front+v));
                 if (lane==highway) p.y+=RoadLift(highway.Edge(p.x,p.z));
@@ -137,10 +143,18 @@ internal sealed partial class VillagePlan
         internal readonly Vector3Int anchor,strike;
         internal readonly Vector3 center,across;
         internal readonly float width,swing;
+        internal readonly Finish finish;
         internal Vector3 Pivot => center-across*(width*.5f);
-
-        internal Wicket(Vector3Int anchor,Vector3Int strike,bool vertical)
+        internal Vector3Int BaseCell(int i)
         {
+            var p=Vector3Int.FloorToInt(center+across*(i+.5f-Mathf.RoundToInt(width)*.5f));
+            p.y=anchor.y;
+            return p;
+        }
+
+        internal Wicket(Vector3Int anchor,Vector3Int strike,bool vertical,Finish finish=Finish.Raw)
+        {
+            this.finish=finish;
             this.anchor=anchor;
             this.strike=strike;
             Vector3 span=strike-anchor;
@@ -212,9 +226,18 @@ internal sealed partial class VillagePlan
             var left=plot.Front(plot.start+Plot.LeftPost)+Vector3Int.up;
             var right=plot.Front(plot.start+Plot.RightPost)+Vector3Int.up;
             if (!after || !CrossesWall(left,right))
-                wickets.Add(new Wicket(left,right,lane.vertical));
-            if (plot.wireFront) Row(plot.start,last,plot.Front,true);
-            if (!plot.wireSide) continue;
+            {
+                var gate=new Wicket(left,right,lane.vertical,plot.fencePaint);
+                wickets.Add(gate);
+                // Хорда на изгибе улицы может выйти за линию ограды.
+                for (int i=0;i<Mathf.RoundToInt(gate.width);i++)
+                {
+                    var p=gate.BaseCell(i);
+                    plot.sill.Add(new Vector2Int(p.x,p.z));
+                }
+            }
+            if (!plot.wire) continue;
+            Row(plot.start,last,plot.Front,true);
             Row(plot.start,last,s=>Point(s,plot.Back(s)),back:true);
             Row(0,plot.Back(plot.start),v=>Point(plot.start,v));
             Row(Math.Max(0,plot.sharedDepth+1),plot.Back(last),v=>Point(last,v));
@@ -233,7 +256,7 @@ internal sealed partial class VillagePlan
         {
             // На поворотах продлеваем обе жерди внутрь двора до соседней доски.
             bool rear=v>=depth-2;
-            if (v>2 && !rear || (rear ? plot.wireSide : plot.wireFront) || worn) return false;
+            if (v>2 && !rear || plot.wire || worn) return false;
             bool Join(int d)
             {
                 int next=s+d;
@@ -246,7 +269,6 @@ internal sealed partial class VillagePlan
             c.ids[index+3*256]=c.ids[index+9*256]=wood;
             return true;
         }
-        bool mesh=front ? plot.wireFront : plot.wireSide;
         var p=plot.lane.Point(s,plot.lane.axis[s]+plot.side*(plot.lane.front+v));
         bool netPost=plot.netPosts.Contains(p);
         if (front && plot.Jamb(s) || netPost)
@@ -254,7 +276,7 @@ internal sealed partial class VillagePlan
             for (int y=1;y<=ChainLink.PostHeight;y++) c.ids[index+(y<<8)]=netPost ? steel : wood;
             return true;
         }
-        if (mesh) return true;
+        if (plot.wire) return true;
         int along=edge ? v : u;
         bool post=along%14==0 || edge && (front || back);
         int height=11+(plot.house.seed&1);

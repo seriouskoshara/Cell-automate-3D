@@ -48,6 +48,7 @@ public sealed class ActorLife
     internal bool braced;
     public float breath, impactDelay;
     public const float BreathTime = 8;
+    internal readonly ActorMaterials substances=new();
     public readonly ActorSurface surface = new ActorSurface();
 
     public ActorLife(VitalSettings settings = null)
@@ -65,12 +66,15 @@ public sealed class ActorLife
         impactDelay = 0;
         impulse = default;
         surface.Clear();
+        substances.Clear();
     }
 
     public void Heal(float amount)
     {
         if (!Dead && amount > 0) HP = Mathf.Min(Max, HP + amount);
     }
+
+    internal void AddImpulse(Vector3 force) => impulse+=force*(braced ? .5f : 1)*impulseScale;
 
     public void Hit(ActorHit hit)
     {
@@ -82,7 +86,7 @@ public sealed class ActorLife
         LastLoss = Mathf.Min(HP,loss);
         Damaged?.Invoke(hit.type);
         HP = Mathf.Clamp(HP - loss,0,Max);
-        impulse += hit.impulse * (braced ? .5f : 1) * impulseScale;
+        AddImpulse(hit.impulse);
         if (Dead) Died?.Invoke(hit);
     }
 

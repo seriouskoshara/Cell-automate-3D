@@ -131,6 +131,8 @@ public static class HouseFurniture
                 break;
             case Role.TV:
                 Box(0,0,0,5,4,2,wood);
+                // Опора под тяжёлым экраном удерживает центр масс над основанием.
+                Box(0,0,2,5,1,1,wood);
                 Box(0,1,2,4,3,1,trim);
                 Box(4,2,2,1,1,1,stone);
                 break;

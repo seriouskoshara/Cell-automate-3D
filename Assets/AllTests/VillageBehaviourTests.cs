@@ -66,7 +66,8 @@ internal sealed partial class VillagePopulation
                 b.BreakStrike();
                 delay=0;
                 Step(.02f);
-                var cell=Vector3Int.FloorToInt((b.Bounds.center+hero.Bounds.center)*.5f/vs);
+                // Преграда на линии удара, в том числе когда цель ниже нападающего.
+                var cell=Vector3Int.FloorToInt((b.Bounds.center+hero.Bounds.ClosestPoint(b.Bounds.center))*.5f/vs);
                 int idx=world.Idx(cell.x,cell.y,cell.z);
                 ops.Create(idx,1);
                 bool blocked=Step(weapon.windup+.03f);

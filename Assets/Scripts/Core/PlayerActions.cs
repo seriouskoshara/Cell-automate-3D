@@ -9,8 +9,24 @@ public partial class PlayerController
     float edgeTime, jumpIntent, impact;
     bool jumpHeld;
 
-    const float DodgeTime = .22f, DodgePeriod = 1.05f, DodgeDistance = 2.15f;
-    float dodgeLeft, dodgeDelay;
+    const float SprintFactor = 1.6f;
+    const double DoubleTapTime = .28;
+    double lastShift = double.NegativeInfinity;
+    internal void CancelShiftTap() => lastShift = double.NegativeInfinity;
+
+    // Считаем фронты нажатия по реальному времени, независимо от лимита шага физики.
+    internal bool PressShift(double now)
+    {
+        bool pair = now - lastShift <= DoubleTapTime;
+        lastShift = pair ? double.NegativeInfinity : now;
+        return pair;
+    }
+
+    const float DodgeTime = .22f, DodgePeriod = 1.05f;
+    internal const float DefaultDodgeDistance = 3.5f;
+    internal float dodgeDistance = DefaultDodgeDistance;
+    float dodgeLeft, dodgeDelay, activeDistance;
+    internal float DodgeSpeedLimit => Dodging ? 2 * activeDistance / DodgeTime : 0;
     Vector3 dodgeDirection;
     internal bool Dodging => dodgeLeft > 0;
     internal float DodgeReady => 1-dodgeDelay/DodgePeriod;
@@ -18,6 +34,7 @@ public partial class PlayerController
 
     void ResetMovement()
     {
+        CancelShiftTap();
         drive = travelled = Vector3.zero;
         edgeTime = jumpIntent = impact = 0;
         dodgeLeft = 0;
@@ -25,7 +42,7 @@ public partial class PlayerController
 
     // Направление фиксируется в мире. Поворот камеры во время шага
     // меняет прицел, но не изгибает траекторию. Всё движение идёт через MoveHoriz.
-    Vector3 GroundMove(Vector3 wish, Vector3 forward, float speed, bool dodge, float dt)
+    Vector3 GroundMove(Vector3 wish, Vector3 forward, float speed, bool dodge, bool sprint, float dt)
     {
         if (!faceCameraHeading) return wish * (speed*dt);
         dodgeDelay = Mathf.Max(0,dodgeDelay-dt);
@@ -34,11 +51,14 @@ public partial class PlayerController
             jumpIntent<=0 && speed>0)
         {
             dodgeDirection = wish.sqrMagnitude>.01f ? wish.normalized : -forward;
+            activeDistance = dodgeDistance;
             dodgeLeft = DodgeTime;
             dodgeDelay = DodgePeriod;
             drive = Vector3.zero;
             w.sound?.Play("Whoosh",SoundBus.Effect,pos,.34f,6,1.12f,local:true);
         }
+        // Множитель действует на разгон, не на дистанцию рывка, течение или толчки.
+        if (sprint && grounded && !inWater) wish *= SprintFactor;
         if (!Dodging) return MoveInput(wish,dt) * (speed*dt);
 
         // Интеграл убывающей скорости. Оставшуюся часть кадра отдаём ходьбе.
@@ -46,7 +66,7 @@ public partial class PlayerController
         float t = dodgeLeft / DodgeTime;
         dodgeLeft -= portion;
         float next = dodgeLeft / DodgeTime;
-        float distance = DodgeDistance*(t*t-next*next)*Mathf.Clamp01(speed/walkSpeed);
+        float distance = activeDistance*(t*t-next*next)*Mathf.Clamp01(speed/walkSpeed);
         return dodgeDirection*distance + MoveInput(wish,dt-portion)*(speed*(dt-portion));
     }
 

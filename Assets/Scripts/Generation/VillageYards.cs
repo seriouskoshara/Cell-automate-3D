@@ -6,7 +6,12 @@ using Condition=HousePlan.Condition;
 
 internal sealed partial class VillagePlan
 {
-    sealed partial class Plot { internal bool waterPath,unusedPath,blocked,workshop; }
+    sealed partial class Plot
+    {
+        internal bool waterPath,blocked,workshop;
+        internal int yearsIdle;
+        internal bool unusedPath=>yearsIdle>=6;
+    }
     internal sealed class SiteOption
     {
         internal Vector3Int point;
@@ -39,7 +44,7 @@ internal sealed partial class VillagePlan
         internal static readonly int Length=HouseLayout.Size(table.x), Width=HouseLayout.Size(table.z),
             Height=HouseLayout.Size(table.y), BenchHeight=HouseLayout.Size(HouseFurniture.StoolSize.y);
         internal static readonly int Left=-Width/2, Right=Left+Width-1, End=Length/2;
-        internal const int HalfStrip=6, BodyRadius=3;
+        internal const int HalfStrip=7, BodyRadius=3, SeatOffset=4;
         internal static readonly int LeftSeat=Left-BodyRadius-1, RightSeat=Right+BodyRadius+1;
         internal Vector3Int Top=>pier?center:Point(0,Height,0);
         internal Vector3 Surface=>
@@ -48,7 +53,7 @@ internal sealed partial class VillagePlan
         internal void PlaceSeats()
         {
             // Сначала пара напротив друг друга, затем вторая пара. Зритель стоит сбоку.
-            foreach(int z in new[]{-BodyRadius,BodyRadius})
+            foreach(int z in new[]{-SeatOffset,SeatOffset})
             {
                 seats.Add(Point(LeftSeat,1,z));
                 seats.Add(Point(RightSeat,1,z));
@@ -166,9 +171,8 @@ internal sealed partial class VillagePlan
                 Condition.Abandoned=>4+random.Ri(12),_=>14+random.Ri(31)
             };
             if(check && i==7) years=8;
-            p.unusedPath=years>=6;
+            p.yearsIdle=years;
             p.blocked=Array.IndexOf(data.closedGates,i)>=0;
-            p.workshop=data.controlStreet && (i==11 || garageTrial && i==17);
             p.waterPath=check ? i==9 : years>5 && h.condition!=Condition.Vacant &&
                 p.lane==lanes[1] && p.side>0 && random.Rf()<.17f;
             if(p.waterPath)
@@ -177,6 +181,7 @@ internal sealed partial class VillagePlan
                 // Проём в сетке и свободная земля должны совпадать по всей глубине.
                 p.shed.xMin=16;
                 if(p.bath.width>0) p.bath.xMin=16;
+                p.ShorePath();
                 p.border.RemoveAll(a=>p.lane.S(a.root.x,a.root.z)-p.start<=17);
             }
             int last=p.end-1;
@@ -284,8 +289,6 @@ internal sealed partial class VillagePlan
         reason=null;
         foreach(var plant in p.border)
             if(plant.height>12 && site.Covers(plant.root)) { reason="Старое дерево";return false; }
-        foreach(var pole in p.poles)
-            if((pole-site.center).sqrMagnitude<23*23) { reason="Опора линии";return false; }
         for(int i=-19;i<=22;i++)
         {
             var a=site.Point(i,0,-StreetPlace.HalfStrip);
@@ -319,8 +322,8 @@ internal sealed partial class VillagePlan
             for(int a=-19;a<=22;a++)
             for(int b=-StreetPlace.HalfStrip;b<=StreetPlace.HalfStrip;b++)
             {
-                for(int y=1;y<=14;y++) Put(a,y,b,0);
-                if(a>=-14 && a<=14 && b<=StreetPlace.End) Put(a,0,b,dirt);
+                for(int y=1;y<=ResidentLook.Clearance;y++) Put(a,y,b,0);
+                Put(a,0,b,rock);
                 if(Math.Abs(b)>StreetPlace.End) continue;
                 if(a>=StreetPlace.Left && a<=StreetPlace.Right)
                 {

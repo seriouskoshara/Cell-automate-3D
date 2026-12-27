@@ -89,6 +89,7 @@ public static class PlayerTests
         }
         ClimbTests(sb,fix,vs);
         Controls(sb,fix,vs);
+        Framing(sb);
         {
             var e=FlatWorld(fix,0,0);
             var trees=new TreeGenerator(fix.seed,8,18,17,e.w,e.ops);
@@ -124,6 +125,10 @@ public static class PlayerTests
         }
         try
         {
+            Check(!p.PressShift(1) && p.PressShift(1.2) && !p.PressShift(1.3),"пара и третье нажатие");
+            Check(!p.PressShift(1.61),"слишком медленное второе нажатие");
+            p.CancelShiftTap();
+            Check(!p.PressShift(1.7),"отмена первого нажатия");
             foreach (int fps in new[] {30,60,120})
             {
                 float dt=1f/fps;
@@ -137,16 +142,28 @@ public static class PlayerTests
 
                 Start(20,4);
                 start=p.pos;
+                for(int i=0;i<fps;i++) p.Step(dt,0,vs,1,1,false,sprint:true);
+                Check(Mathf.Abs((p.pos-start).magnitude-7.456f)<.002f && !p.Dodging,"бег по диагонали "+fps);
+
+                Start(20,4);
+                start=p.pos;
                 p.Step(dt,0,vs,1,1,false,dodge:true);
                 Check(p.Dodging && p.DodgeReady<.01f,"старт уклонения");
                 for(int i=1;i<fps/2;i++) p.Step(dt,90,vs,0,0,false,dodge:true);
                 var diagonal=new Vector3(1,0,1).normalized;
-                Check(!p.Dodging && Vector3.Distance(p.pos-start,diagonal*2.15f)<.002f,
+                Check(!p.Dodging && Vector3.Distance(p.pos-start,diagonal*3.5f)<.002f,
                     "направление, дальность и задержка уклонения "+fps);
                 for(int i=0;i<fps;i++) p.Step(dt,90,vs,0,0,false);
                 start=p.pos;
                 p.Step(dt,90,vs,0,0,false,dodge:true);
                 Check(p.Dodging && p.pos.x<start.x,"отскок без WASD");
+                Start(20,4);
+                p.dodgeDistance=5;
+                start=p.pos;
+                p.Step(dt,0,vs,1,0,false,dodge:true,sprint:true);
+                p.dodgeDistance=PlayerController.DefaultDodgeDistance;
+                for(int i=1;i<fps/2;i++) p.Step(dt,0,vs,0,0,false,sprint:true);
+                Check(Mathf.Abs(p.pos.x-start.x-5)<.002f,"настройка дальности фиксируется при старте "+fps);
                 Start(60,4);
                 for(int i=0;i<fps/3;i++) p.Step(dt,0,vs,1,0,false,dodge:i==0);
                 Check(p.pos.x+p.radius<=64*vs+.0001f && p.Fits(p.pos,vs),"уклонение у стены");
@@ -170,9 +187,59 @@ public static class PlayerTests
                 Check(p.pos.y>6*vs,"короткий клик перед приземлением "+fps);
             }
             log.AppendLine("PASS Разгон, остановка, диагональ, край и буфер прыжка при 30/60/120 кадрах/с");
-            log.AppendLine("PASS Уклонение, поворот камеры, отскок назад, стена и задержка при 30/60/120 кадрах/с");
+            log.AppendLine("PASS Бег, двойной Shift, дальность рывка, поворот камеры, отскок назад, стена и задержка при 30/60/120 кадрах/с");
         }
         finally { p.Dispose(); }
+    }
+
+    static void Framing(StringBuilder log)
+    {
+        var camera = new GameObject("Проверка обзора").AddComponent<Camera>();
+        camera.enabled = false;
+        var view = new CameraController(camera);
+        var hero = new Vector3(1000,10,1024);
+        void Check(bool value,string label)
+        {
+            if (!value) throw new System.Exception("Камера: "+label);
+        }
+        Vector2 Frame(bool aim,Vector2 delta,float dt=1)
+        {
+            view.FramePlayer(.24f,.08f,aim,delta,dt);
+            view.Follow(hero,.25f,CameraController.HeightMode.Direct,0,0,dt);
+            return camera.WorldToViewportPoint(hero);
+        }
+        try
+        {
+            foreach (bool ortho in new[]{false,true})
+            foreach (float pitch in new[]{90f,55f})
+            {
+                camera.orthographic=ortho;
+                camera.orthographicSize=12;
+                camera.aspect=16f/9;
+                view.pitch=pitch;
+                view.yaw=137;
+                var at=Frame(false,default);
+                Check(Vector2.Distance(at,new Vector2(.5f,.24f))<.001f,"высота игрока");
+                var forward=CameraController.Heading(view.yaw);
+                Check(!view.OffscreenAhead(hero+forward*4,hero) &&
+                    view.OffscreenAhead(hero+forward*100,hero) &&
+                    !view.OffscreenAhead(hero-forward*100,hero),"границы огня спереди");
+                var radius=view.VisibleRadiusCells(.25f);
+                Check(Vector2.Distance(at,Frame(true,default))<.001f,"нет сдвига в центре");
+                var first=Frame(true,Vector2.right*camera.pixelWidth,.016f);
+                var tip=view.AimPoint;
+                var edge=Frame(true,default);
+                Check(edge.x<first.x && first.x<at.x && edge.x>.4f && view.AimPoint==tip &&
+                    view.VisibleRadiusCells(.25f)>radius,"плавный сдвиг вправо и неподвижный прицел");
+                var ray=camera.ScreenPointToRay(tip);
+                Check(Vector2.Distance(tip,camera.WorldToScreenPoint(ray.GetPoint(8)))<.2f,"точка выстрела");
+                var corner=Frame(true,new Vector2(-camera.pixelWidth,camera.pixelHeight));
+                Check(corner.x>.5f && corner.y>.13f && corner.y<.24f,"верхний левый угол");
+                Check(Vector2.Distance(at,Frame(false,default))<.001f && !view.Aiming,"возврат после ПКМ");
+            }
+            log.AppendLine("PASS Камера, края экрана, точка выстрела и видимость стрелка в двух проекциях");
+        }
+        finally { Object.Destroy(camera.gameObject); }
     }
 
     static void ClimbTests(StringBuilder log,TestFixture fix,float vs)

@@ -11,22 +11,72 @@ public partial class BodyManager
         if (!TryInit() || wc!=owner) return false;
         RefreshCollidable();
         if (!TryPlaceDoor(model,anchor,across)) return false;
-        RefreshDoorCells();
+        RefreshFixtureCells();
         return true;
     }
 
-    void RefreshDoorCells()
+    void RefreshFixtureCells()
     {
         CollectFootprint();
         BuildCellMap();
         BuildStamps();
     }
 
+    // Предмет появляется один раз за мир. При сдвиге окна BodyWindow сохраняет
+    // само тело (или его обломки), исходное место больше не заполняется.
+    internal void InstallFurniture(WorldController owner,HousePlan[] houses,HashSet<Vector3Int> placed)
+    {
+        if (!TryInit() || wc!=owner) return;
+        wc.JoinSimulation();
+        RefreshCollidable();
+        int before=bodies.Count;
+        foreach (var house in houses)
+        {
+            if (house.center.x+house.halfX<w.MinX || house.center.x-house.halfX>=w.MaxX ||
+                house.center.z+house.halfZ<w.MinZ || house.center.z-house.halfZ>=w.MaxZ) continue;
+            foreach (var item in house.items)
+            {
+                if (item.role==BlockModel.HouseRole.Door || placed.Contains(item.origin)) continue;
+                var bounds=item.bounds;
+                if (w.Windowed && !InsideWindow(bounds.center,item.windowRadius)) continue;
+                if (PlaceFurniture(item)) placed.Add(item.origin);
+            }
+        }
+        if (bodies.Count!=before) RefreshFixtureCells();
+    }
+
+    bool PlaceFurniture(HousePlan.Item item)
+    {
+        var bounds=item.bounds;
+        var size=bounds.size;
+        int n=size.x*size.y*size.z;
+        var vox=new byte[n];
+        var paint=item.paint==null ? null : new byte[n];
+        foreach (var block in item.model.blocks)
+        {
+            var local=Vector3Int.RoundToInt(block.min);
+            var p=item.World(local);
+            if (!w.In(p.x,p.y,p.z)) return false;
+            int i=w.Idx(p.x,p.y,p.z);
+            if (!w.chunkLoaded[w.ChunkOf(i)] || w.g[i]!=0 || cellMap.ContainsKey(i)) return false;
+            var q=p-bounds.min;
+            int k=(q.y*size.z+q.z)*size.x+q.x;
+            vox[k]=(byte)block.materialId;
+            if (paint!=null) paint[k]=(byte)item.paint[local.x,local.y,local.z];
+        }
+        var body=CreateBody(vox,new float[n],size.x,size.y,size.z,bounds.center*wc.voxelSize,
+            Quaternion.identity,Vector3.zero,Vector3.zero,null,bounds.min,paint);
+        if (body==null) return false;
+        body.furnitureRadius=item.windowRadius;
+        body.go.name=item.model.name;
+        return true;
+    }
+
     // Полотно из одного слоя досок. Храним клетки в системе самой створки,
     // чтобы у повёрнутого тела не было ступенек на коллайдере.
     internal bool InstallWicket(WorldController owner,BlockModel model,VillagePlan.Wicket gate,byte wood)
     {
-        if (!TryInit() || wc!=owner || bodies.Count>=maxBodies) return false;
+        if (!TryInit() || wc!=owner || BudgetedBodies>=maxBodies) return false;
         wc.JoinSimulation();
         RefreshCollidable();
         if (!AnchorPresent(gate.anchor) || !AnchorPresent(gate.strike)) return false;
@@ -35,7 +85,7 @@ public partial class BodyManager
         var vox=new byte[width*height];
         for (int x=0;x<width;x++)
         {
-            var p=Vector3Int.FloorToInt(gate.center+gate.across*(x+.5f-width*.5f));
+            var p=gate.BaseCell(x);
             for (int y=0;y<height;y++)
             {
                 p.y=gate.anchor.y+y;
@@ -47,8 +97,10 @@ public partial class BodyManager
         }
         float vs=wc.voxelSize;
         var rotation=Quaternion.LookRotation(Vector3.Cross(gate.across,Vector3.up),Vector3.up);
+        var paint=new byte[vox.Length];
+        System.Array.Fill(paint,(byte)gate.finish);
         var body=CreateBody(vox,new float[vox.Length],width,height,1,gate.center*vs,
-            rotation,Vector3.zero,Vector3.zero,null,gate.anchor);
+            rotation,Vector3.zero,Vector3.zero,null,gate.anchor,paint);
         if (body==null) return false;
         var box=body.go.GetComponent<BoxCollider>();
         // При ходе дальше 90° ближний торец задевает угол столба.
@@ -62,7 +114,7 @@ public partial class BodyManager
         var offset=-Vector3.Scale(bounds.center,scale);
         MountDoor(body,gate.anchor,Vector3Int.right,model.door,bounds,gate.center+rotation*offset,
             rotation,gate.strike,scale.x,gate.swing);
-        RefreshDoorCells();
+        RefreshFixtureCells();
         return true;
     }
 
@@ -71,7 +123,7 @@ public partial class BodyManager
     {
         if (model == null || model.furnitureKind != BlockModel.FurnitureKind.Door || model.door == null ||
             model.blocks.Count == 0 || w == null || wc == null || isSol == null ||
-            bodies.Count >= maxBodies || direction.y != 0 ||
+            BudgetedBodies >= maxBodies || direction.y != 0 ||
             Mathf.Abs(direction.x) + Mathf.Abs(direction.z) != 1) return false;
         wc.JoinSimulation();
         if (!AnchorPresent(anchor)) return false;

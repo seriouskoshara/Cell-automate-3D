@@ -83,9 +83,12 @@ public static class BlockModelMesh
         return (n, Mathf.RoundToInt(Vector3.Dot(n,f.corners[0])*1000));
     }
 
-    public static Mesh Build(BlockModel model, int partId, out int originalTriangles)
+    public static Mesh Build(BlockModel model,int partId,out int originalTriangles)
+        =>Build(model,partId,out originalTriangles,null);
+
+    internal static Mesh Build(BlockModel model,int partId,out int originalTriangles,ActorMaterials substances)
     {
-        if(model.residentGrid && ResidentSurface.TryBuild(model,partId,out var surface,out originalTriangles))
+        if(model.residentGrid && ResidentSurface.TryBuild(model,partId,out var surface,out originalTriangles,substances))
             return surface;
         var faces = new List<Face>();
         var byPlane = new Dictionary<(Vector3Int,int),List<Face>>();
@@ -98,6 +101,7 @@ public static class BlockModelMesh
         {
             if (b.partId != partId) continue;
             if (!palette.TryGetValue(b.materialId, out var color)) color = Color.magenta;
+            if(substances!=null) color=substances.Tint(b,color);
             foreach (var indices in b.IsWedge ? wedge : cube)
             {
                 var points = new List<Vector3>(indices.Length);

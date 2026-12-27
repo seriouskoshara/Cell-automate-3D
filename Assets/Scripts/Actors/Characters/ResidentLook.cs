@@ -5,6 +5,13 @@ using UnityEngine;
 [Serializable]
 public struct ResidentLook
 {
+    // Сетка моделей и пропорции редактора остаются в исходных шестнадцатых.
+    internal const float WorldScale=1.2f;
+    internal const int Clearance=16; // (13 + 5/16) × 1,2 с округлением вверх
+    internal float HeightCells(int extra=0) => (Height+extra)*(WorldScale/16f);
+    // В самом узком проходе семь клеток. Оставляем по 0,1 для шага вдоль стены.
+    internal static float DiameterCells(float width) => Mathf.Min(width*WorldScale,6.8f);
+
     public enum Build { М1, М2, М3, Ж1, Ж2, Ж3 }
     public enum Eyes { Близкая, Средняя, Широкая }
     public enum Nose { Короткий, Прямой, Широкий, Горбинка }
@@ -81,6 +88,19 @@ internal sealed partial class VillagePopulation
         internal ResidentLook look;
         internal bool hasLook,assigned;
         internal int signature;
+
+        internal void GenerateLook(VillagePlan plan,int size)
+        {
+            look=ResidentLook.Generate(plan.Seed,id,(ResidentLook.Build)(size+(woman?3:0)),age,role);
+            hasLook=true;
+            signature=(int)((uint)(plan.Seed^id)%4);
+            foreach(var item in plan.data.appearances)
+                if(item.Matches(plan.Seed,id,plan.data.controlStreet) && item.look.build==look.build)
+                {
+                    look=item.look;
+                    assigned=true;
+                }
+        }
     }
 
     void DressResidents()
@@ -89,10 +109,7 @@ internal sealed partial class VillagePopulation
         void Dress(Resident r)
         {
             if(r.hasLook)return;
-            int size=(r.id%3+3)%3;
-            r.look=ResidentLook.Generate(village.Seed,r.id,(ResidentLook.Build)(size+(r.woman?3:0)),r.age,r.role);
-            r.hasLook=true;
-            r.signature=(int)((uint)(village.Seed^r.id)%4);
+            r.GenerateLook(village,(r.id%3+3)%3);
             Resident a=null,b=null;
             foreach(int id in r.parents)
             {
@@ -100,12 +117,6 @@ internal sealed partial class VillagePopulation
                 if(a==null || id<a.id){ b=a; a=p; }
                 else if(b==null || id<b.id)b=p;
             }
-            foreach(var item in village.data.appearances)
-                if(item.Matches(village.Seed,r.id,village.data.controlStreet) && item.look.build==r.look.build)
-                {
-                    r.look=item.look;
-                    r.assigned=true;
-                }
             if(a==null || r.assigned)return;
             Dress(a);
             b??=a;

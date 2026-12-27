@@ -1,8 +1,7 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
-// Дорожное покрытие, мост, линии электропередачи и хозяйственный двор.
+// Дорожное покрытие, мост и хозяйственный двор.
 internal sealed partial class VillagePlan
 {
     internal const int HighwayY=Ground+3;
@@ -68,75 +67,6 @@ internal sealed partial class VillagePlan
             for (int y=bed-HighwayY;y<=-3;y++) Put(y,rock);
     }
 
-    readonly PowerLineSettings lines;
-    internal int WireId => lines.wireId;
-    internal readonly List<(Vector3Int a,Vector3Int b,float sag)> cables=new();
-
-    sealed partial class Plot
-    {
-        internal readonly List<Vector3Int> poles=new();
-    }
-
-    static Vector3Int Pole(Plot plot,int s) => plot.lane.Point(s,plot.lane.axis[s]+plot.lane.front-5);
-    static Vector3Int Arm(Plot plot) => plot.lane.vertical ? Vector3Int.right : Vector3Int.forward;
-    int WireOffset(int index) => index*lines.spacing-(lines.count-1)*lines.spacing/2;
-
-    void Span(Vector3Int first,Vector3Int last,Vector3Int across)
-    {
-        for (int i=0;i<lines.count;i++)
-        {
-            var offset=Vector3Int.up*(lines.height+1)+across*WireOffset(i);
-            var a=first+offset;
-            var b=last+offset;
-            if (after && CrossesWall(a,b)) continue;
-            float percent=Mathf.Lerp(lines.minSag,lines.maxSag,VoxelRenderer.Hash(a.x,seed,a.z));
-            float sag=Mathf.Min(lines.height-1,(b-a).magnitude*percent*.01f);
-            cables.Add((a,b,sag));
-        }
-    }
-
-    void PlanCables()
-    {
-        foreach (var plot in plots)
-        {
-            if (plot.side<0) continue;
-            bool vacant=plot.house.condition==HousePlan.Condition.Vacant;
-            if (lines.followPlots)
-            {
-                var first=Pole(plot,plot.start);
-                var last=Pole(plot,plot.sharedDepth<0 ? plot.end-1 : plot.end);
-                plot.poles.Add(first);
-                if (plot.sharedDepth<0) plot.poles.Add(last);
-                if (!vacant) Span(first,last,Arm(plot));
-                continue;
-            }
-            // В ручном режиме шаг отсчитываем вдоль всего непрерывного ряда.
-            // Разрывы улицы и пустующие участки не перекрываем проводами.
-            bool SameRow(Plot p) => p.side>0 && p.lane==plot.lane && p.house.condition!=HousePlan.Condition.Vacant;
-            if (vacant || Array.Exists(plots,p=>SameRow(p) && p.end==plot.start)) continue;
-            var row=new List<Plot> { plot };
-            while (Array.Find(plots,p=>SameRow(p) && p.start==row[row.Count-1].end) is Plot next)
-                row.Add(next);
-            int length=row[row.Count-1].end-1-plot.start;
-            int spans=Math.Max(1,Mathf.RoundToInt((float)length/lines.step));
-            var previous=Pole(plot,plot.start);
-            plot.poles.Add(previous);
-            int index=0;
-            for (int n=1;n<=spans;n++)
-            {
-                int s=plot.start+Mathf.RoundToInt((float)n*length/spans);
-                while (s>=row[index].end) index++;
-                var site=row[index];
-                if (site.Opening(s) || site.Jamb(s))
-                    s=site.start+(s<=site.Entrance ? Plot.LeftPost-2 : Plot.RightPost+2);
-                var current=Pole(site,s);
-                site.poles.Add(current);
-                Span(previous,current,Arm(site));
-                previous=current;
-            }
-        }
-    }
-
     internal bool CrossesWall(Vector3Int a,Vector3Int b)
     {
         if (!after) return false;
@@ -166,24 +96,6 @@ internal sealed partial class VillagePlan
     void Infrastructure(WorldColumn c)
     {
         int x0=c.x*16,z0=c.z*16;
-        // Поперечина может заходить в соседнюю колонку, обрезаем по клеткам.
-        void Post(Vector3Int foot,Vector3Int across)
-        {
-            for (int k=WireOffset(0);k<=WireOffset(lines.count-1);k++)
-            {
-                var p=foot+across*k;
-                if ((uint)(p.x-x0)>=16 || (uint)(p.z-z0)>=16) continue;
-                int at=(p.z-z0)*16+p.x-x0;
-                for (int y=k==0 ? 1 : lines.height;y<=lines.height;y++)
-                    c.ids[at+((Ground+y)<<8)]=(byte)lines.poleId;
-                if ((k-WireOffset(0))%lines.spacing==0)
-                    c.ids[at+((Ground+lines.height+1)<<8)]=(byte)lines.insulatorId;
-            }
-        }
-        var list=nearby[x0/Bin+z0/Bin*Stride];
-        if (lines.enabled && list!=null)
-            foreach (var plot in list)
-                foreach (var foot in plot.poles) Post(foot,Arm(plot));
         int end=FarmX;
         int edge=32+FarmLane.radius;
         if (x0+15<end+edge || x0>end+242 || z0+15<FarmZ+47 || z0>FarmZ+516) return;

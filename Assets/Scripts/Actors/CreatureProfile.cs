@@ -5,7 +5,8 @@ using UnityEngine;
 internal readonly struct CreatureProfile
 {
     internal readonly Species kind;
-    internal readonly int health,diameter,height;
+    internal readonly int health;
+    internal readonly float diameter,height;
     internal readonly float speed,force,mass,physical,fire,sight;
     internal const float Period=1.2f, MinMass=.12f, Reach=.25f, Push=3, StrikeDot=.65f;
     internal const float NearSight=5, SightDot=-.25f, Memory=8;
@@ -61,8 +62,8 @@ internal readonly struct CreatureProfile
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
         health=hp;
-        diameter=width;
-        height=tall;
+        diameter=kind==Species.Human ? ResidentLook.DiameterCells(width) : width;
+        height=kind==Species.Human ? tall*ResidentLook.WorldScale : tall;
         speed=pace;
         force=attack;
         mass=kind switch

@@ -1,7 +1,7 @@
 using System;
 
-public enum GunCard { Empty, Stone, Ice, Water, Oil, Sand, Speed, Gravity, Small, Glow, Power, Contact, Timer, Expiry, Blast, Deposit }
-public enum BarrelBlock { Empty, Split, Water, Oil, Fire, Sine }
+public enum GunCard { Empty, Stone, Ice, Water, Oil, Sand, Speed, Gravity, Small, Glow, Power, Contact, Timer, Expiry, Blast, Deposit, Open, Convert, Spray, Generator, Displacer, Absorber, Compressor, Replicator, Reflector, Remote, Immediate, Exchange }
+public enum BarrelBlock { Empty, Split, Water, Oil, Fire, Sine, Timer }
 
 // Отрицательные значения хранят индекс материала мира. Именованные карты
 // остаются для стартового оружия и готовых программ.
@@ -25,7 +25,7 @@ public static class GunMaterial
     }
 }
 
-internal enum GunRelic { None, Sample, Mark, Fork }
+internal enum GunRelic { None, Sample, Mark, Fork, Exchange }
 
 public struct GunRound
 {
@@ -33,21 +33,58 @@ public struct GunRound
     public byte materialId, effect;
     public GunCard body, trigger, payload;
     public BarrelBlock trail;
+    internal TrailDose[] trails;
+    internal float volume, impulse, fan;
+    internal float? baseImpact;
+    internal float mass, toughness, elasticity, coating, rate, duration, rotation, delay;
+    internal float Mass=>mass>0 ? mass : 1;
+    internal float Coating=>coating>0 ? coating : 1;
+    internal float Rate=>rate>0 ? rate : 1;
+    internal float Duration=>duration>0 ? duration : 1;
+    internal bool ring, mirror, spiral, returning;
+    internal int bounces, pierces, impactLimit;
+    internal byte seek;
+    internal GunStep[] onImpact;
+    internal bool Carrier=>payload!=GunCard.Open && payload!=GunCard.Empty;
+    internal float TimerSeconds=>.3f*Duration;
     public float speed, gravity, size, power, radius, damage, range, spread;
     public bool glow, sine, guided;
     internal uint series;
     internal GunRelic capture;
+    internal SpatialExchange exchange;
+    internal int side;
+    internal float CompressionRadius=>2*radius;
+    internal static GunCard DefaultTrigger(GunCard shell)=>shell switch
+    {
+        GunCard.Open or GunCard.Empty=>GunCard.Empty,
+        GunCard.Spray=>GunCard.Immediate,
+        _=>GunCard.Contact
+    };
     public bool Explodes(GunCard cause) => payload == GunCard.Blast && trigger == cause;
     public float Energy(GunCard cause) => power * (Explodes(cause) ? 2 : 1);
-    public float ContactEnergy => Energy(GunCard.Contact);
-    public float ImpactDamage => 30 * damage;
+    public float ContactEnergy => payload is GunCard.Convert or GunCard.Open or >=GunCard.Spray || trigger is GunCard.Timer or GunCard.Remote or GunCard.Immediate ? 0 : Energy(GunCard.Contact);
+    public float ImpactDamage => payload==GunCard.Exchange ? 0 : (baseImpact ?? 30) * damage;
     public float BlastDamage => payload == GunCard.Blast ? 40 * damage : 0;
 }
 
 public sealed class Shotgun
 {
+    internal ArtifactRack rack;
+    internal GunCard[] shells;
+    readonly ShotProgram program=new();
+    internal (float energy,float danger) ContactPreview(int index)
+    {
+        Preview(index);
+        return (program.ContactEnergy,program.DangerRadius);
+    }
+    internal bool longScope, damper;
+    internal float CameraPan=>longScope ? 3f : scope ? 2f : 1f;
+    internal float FocusTime=>longScope ? .32f : scope ? .2f : 0;
+    float recoil;
+    uint shotNumber;
     readonly MaterialLibrary library;
     readonly MaterialRegistry registry;
+    internal ShotAppearance Appearance(GunRound round) => ShotAppearance.Resolve(round,library,registry);
     public Shotgun(MaterialLibrary library = null, MaterialRegistry registry = null)
     {
         this.library = library;
@@ -65,6 +102,10 @@ public sealed class Shotgun
     float reserveWait;
     uint series = 1;
     internal byte sample;
+    internal SpatialExchange pendingExchange;
+    internal SpatialExchange lastExchange;
+    internal string LastSwapStatus=>lastExchange?.result ??
+        (lastExchange?.first!=null ? "Первый отмечен" : "Отметьте область");
     internal UnityEngine.Vector3? mark;
 
     internal void Wounded(DamageType type)
@@ -75,6 +116,7 @@ public sealed class Shotgun
     internal void Forget()
     {
         series++;
+        pendingExchange=null;
         mark = null;
         sample = 0;
     }
@@ -145,6 +187,7 @@ public sealed class Shotgun
 
     public void Tick(float dt, float reloadRate = 1)
     {
+        recoil=Math.Max(0,recoil-dt*3);
         reserveWait = Math.Max(0, reserveWait - dt);
         cooldown = Math.Max(0, cooldown - dt);
         Remaining = Math.Max(0, Remaining - dt * reloadRate);
@@ -152,6 +195,7 @@ public sealed class Shotgun
 
     public void Reload()
     {
+        if(Next!=0) lastExchange=null;
         CancelTrigger();
         Next = 0;
         Forget();
@@ -166,22 +210,33 @@ public sealed class Shotgun
         Remaining = ReloadDuration;
     }
 
+    internal void SelectForRange(int side)=>Next=side;
+
     public bool Fire(out Shot shot)
     {
         shot = null;
         if (Remaining > 0 || cooldown > 0) return false;
         shot = Build(Next);
+        if(relic==GunRelic.Exchange)
+        {
+            if(Next==0) lastExchange=pendingExchange=new SpatialExchange();
+            foreach(ref var branch in shot.branches.AsSpan()) branch.exchange=pendingExchange;
+            shot.round=shot.branches[0];
+        }
+        shotNumber++;
+        if(shells!=null) recoil=damper ? .25f : 1.65f;
         CancelTrigger();
         cooldown = FireInterval;
-        if (++Next == programs.Length) Reload();
+        if (++Next == programs.Length) { Next=0;Reload(); }
         return true;
     }
 
-    // Все блоки применяются ко всей группе. Копии получают независимое
-    // состояние полёта при вылете, включая таймер и шаг следа.
+    // У выстрела свой снимок всех ветвей, у предпросмотра переиспользуемый буфер.
     public sealed class Shot
     {
         public GunRound round;
+        internal GunRound[] branches;
+        internal GunRound Branch(int i)=>branches[i/muzzles];
         public int muzzles, copies, firstMuzzle;
         public int Muzzle(int i) => firstMuzzle + i % muzzles;
         public int Count => Math.Min(Limit, muzzles * copies);
@@ -199,7 +254,16 @@ public sealed class Shotgun
             int width = Math.Min(columns, total - row * columns);
             float x = (copy % columns - (width - 1) * .5f) * (columns == 4 ? .1f : .06f);
             float y = (row - (rows - 1) * .5f) * .075f;
-            return (x, y);
+            var r=Branch(i);
+            if(r.ring)
+            {
+                float angle=2*MathF.PI*copy/total;
+                x=.15f*MathF.Cos(angle);
+                y=.15f*MathF.Sin(angle);
+            }
+            if(r.mirror) x=-x;
+            float sin=MathF.Sin(r.rotation),cos=MathF.Cos(r.rotation);
+            return ((x*cos-y*sin)*r.fan,(x*sin+y*cos)*r.fan);
         }
         public bool shield;
         public GunCard[] cards;
@@ -211,18 +275,24 @@ public sealed class Shotgun
     GunRound Assemble(GunCard[] cards, bool snapshot, byte imprint)
     {
         var r = new GunRound { body = GunCard.Stone, speed = 160, gravity = 8, size = .5f,
-            power = 32, radius = 1.6f, damage = runDamage, range = scope ? 220 : 110,
-            spread = precision && !moving ? .2f : 1.2f, guided = guidance };
+            power = 32, radius = 1.6f, damage = runDamage, range = 110, volume=1, impulse=1, fan=1,
+            mass=1,toughness=25,elasticity=.3f,coating=1,rate=1,duration=1,
+            spread = (precision && !moving ? .2f : damper ? .8f : 1.2f)+recoil, guided = guidance };
         int first = Array.FindIndex(cards, BodyCard);
         if (first >= 0) r.body = cards[Array.FindLastIndex(cards, BodyCard)];
         if (imprint != 0) r.body = GunMaterial.Body(imprint);
-        if (snapshot && !ReferenceEquals(library, null) && registry != null)
+        if (!ReferenceEquals(library, null) && registry != null)
         {
             r.materialId = GunMaterial.Resolve(r.body, library, registry);
             if (r.materialId != 0)
             {
-                r.material = library.materials[r.materialId].Copy();
-                r.size *= Math.Clamp(r.material.size, .2f, 1f);
+                var material=library.materials[r.materialId];
+                if(snapshot) r.material=material.Copy();
+                r.baseImpact=material.ShotDamage;
+                r.mass=Math.Clamp(material.density/10f,.05f,4);
+                r.elasticity=material.Elasticity;
+                r.toughness=material.ImpactStrength;
+                r.size *= Math.Clamp(material.size, .2f, 1f);
             }
         }
         GunCard pending = GunCard.Empty;
@@ -238,17 +308,23 @@ public sealed class Shotgun
                 case GunCard.Power: r.power *= 1.5f; break;
                 case GunCard.Contact:
                 case GunCard.Timer:
+                case GunCard.Immediate:
+                case GunCard.Remote:
                 case GunCard.Expiry:
-                    if (pending == GunCard.Empty) pending = card;
+                    pending = card;
                     break;
                 case GunCard.Blast:
                 case GunCard.Deposit:
-                    r.trigger = pending == GunCard.Empty ? GunCard.Contact : pending;
+                case GunCard.Open:
+                case >=GunCard.Spray and <=GunCard.Reflector:
+                case GunCard.Convert:
+                    r.trigger = pending == GunCard.Empty ? GunRound.DefaultTrigger(card) : pending;
                     r.payload = card;
                     pending = GunCard.Empty;
                     break;
             }
         }
+
         return r;
     }
 
@@ -265,28 +341,41 @@ public sealed class Shotgun
         Action<int,GunRound,int> preview, out int copies)
     {
         var r = Assemble(cards,snapshot,index == 1 ? sample : (byte)0);
+        if(shells!=null && index<shells.Length)
+        {
+            r.payload=shells[index];
+            r.trigger=GunRound.DefaultTrigger(r.payload);
+        }
+        r.side=index;
+        if(relic==GunRelic.Exchange)
+        {
+            r.payload=GunCard.Exchange;
+            r.trigger=GunCard.Contact;
+        }
+        if(r.payload is GunCard.Blast or GunCard.Convert or >= GunCard.Spray) r.radius=4;
+        if(r.payload==GunCard.Open) r.trigger=GunCard.Empty;
         r.effect = effects[index];
         r.series = series;
         if (index == 0) r.capture = relic;
-        copies = 1;
+        program.Begin(r,rack,index,snapshot);
         int n = volley ? Muzzles : 1;
-        preview?.Invoke(-1,r,n);
+        preview?.Invoke(-1,program.First,n);
         for (int i = 0; i < path.Length; i++)
         {
             var block = Bypass(index,i) ? BarrelBlock.Empty : path[i];
             switch (block)
             {
-                case BarrelBlock.Split:
-                    copies = Math.Min(Limit,copies*4);
-                    r.damage *= .25f;
-                    break;
-                case BarrelBlock.Sine: r.sine = true; break;
+                case BarrelBlock.Split: program.Apply(new GunStep(GunOp.Split,4)); break;
+                case BarrelBlock.Sine: program.Apply(new GunStep(GunOp.Wave)); break;
+                case BarrelBlock.Timer: program.Apply(new GunStep(GunOp.Timer)); break;
                 case BarrelBlock.Empty: break;
-                default: r.trail = block; break;
+                default: program.Trail(block); break;
             }
-            preview?.Invoke(i,r,Math.Min(Limit,n*copies));
+            preview?.Invoke(i,program.First,Math.Min(Limit,n*program.Count));
         }
-        return r;
+        program.Barrel(rack,index,relic==GunRelic.Fork && index==bypassRound ? bypassBlock : -1,shotNumber);
+        copies=program.Count;
+        return program.First;
     }
 
     public Shot Build(int index, Action<int, GunRound, int> preview = null)
@@ -298,6 +387,7 @@ public sealed class Shotgun
         if (bypassBlock >= 0 && bypassBlock < blocks.Length && Bypass(index,bypassBlock))
             shot.blocks[bypassBlock] = BarrelBlock.Empty;
         shot.round = Compile(index,shot.cards,shot.blocks,true,preview,out shot.copies);
+        shot.branches=program.Snapshot();
         return shot;
     }
 }

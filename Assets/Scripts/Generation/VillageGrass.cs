@@ -7,19 +7,20 @@ internal sealed partial class VillagePlan
     internal const int MaxGrassHeight=9;
     internal bool IsGrass(byte id) => id==grass;
 
-    // Крупные пятна задают проплешины и высокие заросли, мелкие — пучки
-    // внутри них. Разброс высоты отдельных стеблей не зависит от всхожести.
+    static float GrowthOnPath(Footing footing,float surrounding) => footing switch
+    {
+        Footing.Trodden or Footing.Pressed => .06f,
+        Footing.Brushed => Math.Min(.24f,surrounding),
+        _ => surrounding
+    };
+
+    // Дёрн сплошной. Куртины и отдельные пучки различаются высотой.
     void GrassClump(byte[] ids,int soil,int x,int z,float neglect)
     {
         if (ids[soil]!=dirt || ids[soil+256]!=0) return;
         float patch=Mathf.PerlinNoise(noise+x*.031f,z*.031f)-.5f;
         float tuft=Mathf.PerlinNoise(x*.139f,noise+z*.139f)-.5f;
         float growth=Mathf.Clamp01(.43f+1.6f*patch+tuft);
-        // На скошенном участке остаётся низкий дёрн. Запущенность в первую
-        // очередь меняет высоту, проплешины сохраняются на сухих пятнах.
-        float cover=.68f+.12f*neglect+.36f*growth;
-        if (VoxelRenderer.Hash(x,seed,z)>=cover) return;
-
         float stem=VoxelRenderer.Hash(x,seed+113,z);
         int height=1+(int)(neglect*(.45f+growth*6.4f)*(.45f+.85f*stem));
         height=Math.Min(height,MaxGrassHeight);
@@ -36,7 +37,16 @@ internal sealed partial class VillagePlan
     internal int GrassFinish(int x,int z)
     {
         int clearance=int.MaxValue;
-        var plot=FindPlot(x,z,ref clearance,out _);
+        var plot=FindPlot(x,z,ref clearance,out int street,includeShoulder:true);
+        if (plot!=null)
+        {
+            switch (plot.SurfaceAt(plot.lane.S(x,z)-plot.start,street-plot.lane.front))
+            {
+                case Footing.Trodden: return -(int)Finish.Trodden;
+                case Footing.Pressed: return -(int)Finish.Pressed;
+                case Footing.Brushed: return -(int)Finish.Brushed;
+            }
+        }
         float dry=plot?.house.condition switch
         {
             Condition.InUse=>.02f, Condition.Empty=>.10f,

@@ -74,7 +74,7 @@ public sealed class WorldMapView : IDisposable
     internal MapViewport View => view;
     internal Vector2? resident;
     internal string residentName;
-    internal Action<Vector3Int> selectYard;
+    internal Func<Vector3Int,bool> selectYard;
     internal readonly System.Collections.Generic.List<(Vector3Int a,Vector3Int b,Color color)> traces=new();
     internal readonly System.Collections.Generic.List<(Vector3Int point,string title,Color tint)> labels=new();
     internal bool fitRoutes;
@@ -93,19 +93,9 @@ public sealed class WorldMapView : IDisposable
     }
     void DrawRoutes()
     {
-        if(Event.current.type!=EventType.Repaint || traces.Count==0) return;
-        var matrix=GUI.matrix;
-        var color=GUI.color;
+        if(Event.current.type!=EventType.Repaint)return;
         foreach(var line in traces)
-        {
-            var start=view.ScreenPoint(XZ(line.a));
-            var d=view.ScreenPoint(XZ(line.b))-start;
-            GUI.color=line.color;
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(d.y,d.x)*Mathf.Rad2Deg,start);
-            GUI.DrawTexture(new Rect(start.x,start.y-1,Mathf.Max(2,d.magnitude),2),Texture2D.whiteTexture);
-            GUI.matrix=matrix;
-        }
-        GUI.color=color;
+            MenuControls.Line(view.ScreenPoint(XZ(line.a)),view.ScreenPoint(XZ(line.b)),line.color,2,view.panel.size);
     }
     bool centered;
     internal WorldMapView(WorldMapSource source)
@@ -231,21 +221,59 @@ public sealed class WorldMapView : IDisposable
     }
     static Vector2 XZ(Vector3Int p) => new Vector2(p.x+.5f,p.z+.5f);
 
+    readonly System.Collections.Generic.List<(Vector2 point,Color color,string name,int offset)> markers=new();
+    readonly System.Collections.Generic.List<Rect> captions=new();
+
     void Marker(Vector2 world,Color color,string name,int offset=0)
     {
         var p=view.ScreenPoint(world);
-        if (!view.panel.Contains(p)) return;
-        int radius=name==null ? 4 : 6;
-        Fill(new Rect(p.x-radius,p.y-radius,2*radius,2*radius),Ink);
-        Fill(new Rect(p.x-radius+2,p.y-radius+2,2*radius-4,2*radius-4),color);
-        if (name==null) return;
-        float width=text.CalcSize(new GUIContent(name)).x+16;
-        var r=new Rect(p.x+10,p.y-11+offset,width,22);
-        if (r.xMax>view.panel.xMax) r.x=p.x-width-10;
-        r.y=Mathf.Clamp(r.y,0,Mathf.Max(0,view.panel.height-r.height));
-        Fill(r,Ink);
-        r.x+=8;
-        Label(r,name,color);
+        if(view.panel.Contains(p))markers.Add((p,color,name,offset));
+    }
+
+    // У одного двора могут одновременно находиться герой, жильцы и несколько компаний.
+    // Сначала размещаем все подписи, оставляя видимыми точки на карте.
+    Rect Caption(Vector2 p,string name,int offset)
+    {
+        float width=Mathf.Min(view.panel.width,text.CalcSize(new GUIContent(name)).x+16);
+        for(int i=0;i<markers.Count*2+3;i++)
+        for(int side=0;side<2;side++)
+        {
+            float dy=(i%2==0?1:-1)*((i+1)/2)*26;
+            var r=new Rect(side==0?p.x+11:p.x-width-11,p.y-11+offset+dy,width,22);
+            r.x=Mathf.Clamp(r.x,0,view.panel.width-width);
+            r.y=Mathf.Clamp(r.y,0,Mathf.Max(0,view.panel.height-22));
+            bool free=true;
+            foreach(var m in markers)
+                if(r.Overlaps(new Rect(m.point.x-8,m.point.y-8,16,16))){free=false;break;}
+            if(!free)continue;
+            var padding=new Rect(r.x-3,r.y-3,r.width+6,r.height+6);
+            foreach(var other in captions)if(padding.Overlaps(other)){free=false;break;}
+            if(free)return r;
+        }
+        return default;
+    }
+
+    void DrawMarkers()
+    {
+        captions.Clear();
+        foreach(var m in markers)
+        {
+            var r=Caption(m.point,m.name,m.offset);
+            captions.Add(r);
+            if(r.width>0 && Mathf.Abs(r.center.y-m.point.y)>15)
+                MenuControls.Line(m.point,new Vector2(Mathf.Clamp(m.point.x,r.x,r.xMax),r.center.y),m.color,1,view.panel.size);
+        }
+        for(int i=0;i<markers.Count;i++)
+        {
+            var m=markers[i];
+            Fill(new Rect(m.point.x-6,m.point.y-6,12,12),Ink);
+            Fill(new Rect(m.point.x-4,m.point.y-4,8,8),m.color);
+            var r=captions[i];
+            if(r.width<=0)continue;
+            Fill(r,Ink);
+            r.xMin+=8;
+            Label(r,m.name,m.color);
+        }
     }
 
     void Navigate()
@@ -260,8 +288,7 @@ public sealed class WorldMapView : IDisposable
         if (selectYard!=null && e.type==EventType.MouseDown && e.button==1 && view.panel.Contains(e.mousePosition))
         {
             var p=view.WorldPoint(e.mousePosition);
-            selectYard(new Vector3Int(Mathf.FloorToInt(p.x),VillagePlan.Ground,Mathf.FloorToInt(p.y)));
-            CloseRequested=true;
+            CloseRequested=selectYard(new Vector3Int(Mathf.FloorToInt(p.x),VillagePlan.Ground,Mathf.FloorToInt(p.y)));
             e.Use();
         }
         if (e.type==EventType.MouseDown && e.button==0 && view.panel.Contains(e.mousePosition))
@@ -347,7 +374,8 @@ public sealed class WorldMapView : IDisposable
             centered=true;
         }
         view.Focus(view.center,view.zoom);
-        if (inGame && Action(w<510 ? "M" : "Закрыть  M",w<510 ? 36 : 96)) CloseRequested=true;
+        if (inGame && selectYard!=null && w>=980)
+            Label(new Rect(342,0,270,54),"ПКМ по участку  ·  открыть двор",Muted);
         if (Action("+",34)) view.ZoomAt(view.panel.center,1.6f);
         if (Action("−",34)) view.ZoomAt(view.panel.center,1/1.6f);
         if (Action("Вся карта",88)) view.Focus(view.center,1);
@@ -369,12 +397,14 @@ public sealed class WorldMapView : IDisposable
                 GUI.DrawTexture(view.ScreenRect(detailArea),detail);
             if (source.generator!=null && source.loaded.width>0) Outline(view.ScreenRect(source.loaded),Cyan);
             DrawRoutes();
-            foreach(var tag in labels) Marker(XZ(tag.point),tag.tint,tag.title);
+            markers.Clear();
             bool together=source.home!=null && source.player.HasValue &&
                 Vector2.Distance(XZ(source.home.center),source.player.Value)*view.Scale<16;
             if (source.home!=null && !together) Marker(XZ(source.home.center),Gold,"Дом",-14);
             if (source.player.HasValue) Marker(source.player.Value,Cyan,together ? "Вы · дом" : "Вы",together ? -20 : 10);
             if (resident.HasValue) Marker(resident.Value,new Color(1,.48f,.3f),residentName,-34);
+            foreach(var tag in labels) Marker(XZ(tag.point),tag.tint,tag.title);
+            if(Event.current.type==EventType.Repaint)DrawMarkers();
         }
         else Label(new Rect(view.panel.center.x-84,view.panel.center.y-16,270,32),failed ? "Ошибка построения" : "Строим карту…",Light,true);
         view.panel=clip;

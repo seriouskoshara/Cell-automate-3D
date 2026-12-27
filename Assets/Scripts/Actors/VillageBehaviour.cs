@@ -93,6 +93,7 @@ internal sealed partial class VillagePopulation
         debug?.Log(c,"Гибель • "+c.life.Last.source);
         world?.sound?.Call(c,true,true);
         c.fallen=new FallenBody(c.body,vs,!c.Person);
+        if(!c.retired && !c.excluded && c.life.Dead) AwardShard(c.id);
         Loot(c);
         DropTool(c);
         Emit(c,0,true);

@@ -42,7 +42,8 @@ public partial class BodyManager : MonoBehaviour
         public GameObject go;
         public Rigidbody rb;
         public List<(int first, int last, BoxCollider box)> shape = new();
-        public bool trimmedShape;
+        public bool trimmedShape, compressed;
+        public List<PlayerController> insideAtCreation;
         public WorldHinge hinge;
         public float vs;
         public float radius;
@@ -50,6 +51,8 @@ public partial class BodyManager : MonoBehaviour
 
         // Воксели тела: сетка nx*ny*nz (ID материала, 0 - пусто) и масса воды у клеток, которые её несут
         public byte[] vox;
+        public byte[] paint;
+        public float furnitureRadius;
         public byte[] cellState;
         public bool materialsDirty;
         public float[] vm;
@@ -115,6 +118,17 @@ public partial class BodyManager : MonoBehaviour
     bool[] isSol;
 
     readonly List<Body> bodies = new List<Body>();
+    // У мебели свой предел — количество предметов в планах загруженных домов.
+    // Для новых обломков, створок и ручного создания сохраняем общий бюджет.
+    int BudgetedBodies
+    {
+        get
+        {
+            int count=0;
+            foreach (var b in bodies) if (b.furnitureRadius==0) count++;
+            return count;
+        }
+    }
 
     GameObject haloGo;
     int haloUsed;
@@ -275,7 +289,7 @@ public partial class BodyManager : MonoBehaviour
     // pos, rot - положение и поворот центра габаритов; vel, ang - линейная и угловая скорость
     Body CreateBody(byte[] vox, float[] vm, int nx, int ny, int nz,
                     Vector3 pos, Quaternion rot, Vector3 vel, Vector3 ang, byte[] cellState = null,
-                    Vector3Int shadeOrigin = default)
+                    Vector3Int shadeOrigin = default, byte[] paint = null)
     {
         float vs = wc.voxelSize;
         int total = nx * ny * nz;
@@ -291,6 +305,7 @@ public partial class BodyManager : MonoBehaviour
         var b = new Body();
         b.vs = vs;
         b.shadeOrigin = shadeOrigin;
+        b.paint = paint;
         b.vox = vox;
         b.cellState = cellState ?? new byte[total];
         b.vm = vm;
@@ -298,9 +313,10 @@ public partial class BodyManager : MonoBehaviour
         b.radius = 0.5f * Mathf.Sqrt(nx * nx + ny * ny + nz * nz) * vs;
 
         b.go = new GameObject("Body");
+        if(w.rangeBodies==this) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(b.go,gameObject.scene);
         b.go.transform.SetPositionAndRotation(pos, rot);
         b.rb = b.go.AddComponent<Rigidbody>();
-        b.rb.interpolation = RigidbodyInterpolation.Interpolate;
+        b.rb.interpolation = w.rangeBodies==this ? RigidbodyInterpolation.None : RigidbodyInterpolation.Interpolate;
         b.rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
         BuildBodyShape(b, fill, count);
@@ -428,11 +444,12 @@ public partial class BodyManager : MonoBehaviour
                     surface.Add(new VoxelRenderer.BodyVoxel
                     {
                         center = lp, material = id, index = i,
+                        finish = b.paint == null ? (byte)0 : b.paint[i],
                         noise = VoxelRenderer.Hash(b.shadeOrigin.x + x, b.shadeOrigin.y + y, b.shadeOrigin.z + z)
                     });
                 }
 
-        bool Open(int index) => vox[index] == 0 || wc.Voxels.OpenVisual(vox[index]);
+        bool Open(int index) => vox[index] == 0 || (wc.Voxels?.OpenVisual(vox[index])??false);
         b.rb.mass = Mathf.Max(0.2f, msum);
         b.rb.automaticCenterOfMass = false;
         b.rb.centerOfMass = com / Mathf.Max(msum, 1e-6f);
@@ -450,7 +467,7 @@ public partial class BodyManager : MonoBehaviour
     // Вырезать клетки cells (индексы сетки) из мира и сделать из них тело. false - не вышло, мир не тронут
     bool Detach(List<int> cells, bool wholeComponent = false)
     {
-        if (cells.Count == 0 || bodies.Count >= maxBodies) return false;
+        if (cells.Count == 0 || BudgetedBodies >= maxBodies) return false;
 
         int minx = int.MaxValue, miny = int.MaxValue, minz = int.MaxValue;
         int maxx = int.MinValue, maxy = int.MinValue, maxz = int.MinValue;
@@ -496,7 +513,7 @@ public partial class BodyManager : MonoBehaviour
             w.MarkDirty(i);
             // При ручном вырезании остаются соседи. У целой компоненты
             // поиск уже охватил всех твёрдых соседей, кроме очереди обрушения.
-            if (!wholeComponent) SupportEvents.Lost(i);
+            if (!wholeComponent && !ops.previewOnly) SupportEvents.Lost(i);
         }
         return true;
     }
@@ -617,6 +634,7 @@ public partial class BodyManager : MonoBehaviour
             var sub = new byte[bx * by * bz];
             var subm = new float[bx * by * bz];
             var subState = new byte[sub.Length];
+            var subPaint = b.paint == null ? null : new byte[sub.Length];
             for (int k = 0; k < q.Count; k++)
             {
                 int i = q[k];
@@ -628,6 +646,7 @@ public partial class BodyManager : MonoBehaviour
                 sub[si] = b.vox[i];
                 subm[si] = b.vm[i];
                 subState[si] = b.cellState[i];
+                if (subPaint != null) subPaint[si] = b.paint[i];
             }
 
             Vector3 localCenter = new Vector3(
@@ -637,7 +656,8 @@ public partial class BodyManager : MonoBehaviour
             Vector3 worldCenter = tr.TransformPoint(localCenter);
             var piece = CreateBody(sub, subm, bx, by, bz, worldCenter, tr.rotation,
                        b.rb.GetPointVelocity(worldCenter), b.rb.angularVelocity, subState,
-                       b.shadeOrigin + new Vector3Int(mnx, mny, mnz));
+                       b.shadeOrigin + new Vector3Int(mnx, mny, mnz), subPaint);
+            if (piece != null) piece.compressed = b.compressed;
             if (piece != null && b.hinge != null)
                 TransferHinge(b, piece, new Vector3Int(mnx, mny, mnz));
         }
@@ -759,6 +779,9 @@ public partial class BodyManager : MonoBehaviour
             for (int k = 0; k < n; k++)
             {
                 int vi = b.ptsVox[k];
+                // В сжатом теле даже капли, порошки и газ удерживаются каркасом.
+                // Если записать их в сетку как свободные, они вытекут за один тик.
+                if (b.compressed && !isSol[b.ptsMat[k]]) continue;
                 st[stCount] = new Stamp
                 {
                     cell = b.cellIdx[k],
@@ -827,7 +850,7 @@ public partial class BodyManager : MonoBehaviour
 #endif
         if (clearKey) { ClearBodies(); RemoveCloth(); }
         if (!(keyB || keyV || keyC)) return;
-        if (bodies.Count >= maxBodies) return;
+        if (BudgetedBodies >= maxBodies) return;
 
         Camera cam = Camera.main;
         if (cam == null && Camera.allCamerasCount > 0) cam = Camera.allCameras[0];
@@ -866,6 +889,12 @@ public partial class BodyManager : MonoBehaviour
             var b = bodies[n];
             if (b.go == null) { changed = true; continue; }
             if (b.hinge != null) StopDoorAtPlayer(b);
+            if(b.insideAtCreation!=null)
+            {
+                for(int j=b.insideAtCreation.Count-1;j>=0;j--)
+                    if(!Overlaps(b,b.insideAtCreation[j])) b.insideAtCreation.RemoveAt(j);
+                if(b.insideAtCreation.Count==0) b.insideAtCreation=null;
+            }
             var t = b.go.transform;
             var matrix = t.localToWorldMatrix;
             // После сдвига окна тот же индекс мог перейти к другой колонке.
@@ -1178,7 +1207,7 @@ public partial class BodyManager : MonoBehaviour
     void OnGUI()
     {
         if (WorldController.WorldBlocked || WorldController.HudHidden) return;
-        if (w == null || wc.SettingsOpen) return;
+        if (w == null || wc.SettingsOpen || wc.Inspecting) return;
         if(wc.Population?.Run==true)
         {
             if(!wc.Population.Ended) GUI.Label(new Rect(10,Screen.height-28,940,24),

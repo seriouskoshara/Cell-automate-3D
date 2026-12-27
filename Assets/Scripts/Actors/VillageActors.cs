@@ -152,27 +152,28 @@ internal sealed partial class VillagePopulation : IDisposable
     PlayerController CreateBody(Creature c)
     {
         var source=Appearance(c);
-        float unitSize=source && source.residentGrid?vs:vs*c.height/12;
+        float unitSize=source && source.residentGrid ? vs*ResidentLook.WorldScale : vs*c.height/12;
         var body=new PlayerController(world,registry,source,unitSize,c.diameter,persistentLife:c.life,fitPlayer:!source || !source.residentGrid)
             {species=c.kind,height=c.height*vs,radius=c.diameter*.5f*vs,walkSpeed=c.speed};
-        if(body.Actor && !c.Person)
-        {
-            // Высота уже подогнана по модели. Ширину и длину задаём независимо,
-            // чтобы узкий корпус не укорачивал шею, хвост или размах крыльев.
-            var extent=BlockModelActor.ModelBounds(Shape(c.kind)).size;
-            float width=c.kind switch { Species.Crow=>5, Species.Cat=>1.15f, _=>c.diameter };
-            float length=c.kind switch
-            {
-                Species.Bull or Species.Horse=>14, Species.Cow=>13, Species.Calf=>8,
-                Species.Cat=>3.6f, Species.Crow=>3,
-                Species.Wolf or Species.Dog or Species.Fox=>1.65f*c.height,
-                Species.Boar or Species.Pig=>1.6f*c.height,
-                _=>1.3f*c.height
-            };
-            float unit=c.height/extent.y;
-            body.Actor.transform.localScale=new Vector3(width/(unit*extent.x),1,length/(unit*extent.z));
-        }
+        if(body.Actor && !c.Person) body.Actor.transform.localScale=AnimalScale(c);
         return body;
+    }
+
+    // У актёра и статичного портрета должны совпадать пропорции тела.
+    Vector3 AnimalScale(Creature c)
+    {
+        var extent=BlockModelActor.ModelBounds(Shape(c.kind)).size;
+        float width=c.kind switch { Species.Crow=>5, Species.Cat=>1.15f, _=>c.diameter };
+        float length=c.kind switch
+        {
+            Species.Bull or Species.Horse=>14, Species.Cow=>13, Species.Calf=>8,
+            Species.Cat=>3.6f, Species.Crow=>3,
+            Species.Wolf or Species.Dog or Species.Fox=>1.65f*c.height,
+            Species.Boar or Species.Pig=>1.6f*c.height,
+            _=>1.3f*c.height
+        };
+        float unit=c.height/extent.y;
+        return new Vector3(width/(unit*extent.x),1,length/(unit*extent.z));
     }
 
     void Wake(Creature c)

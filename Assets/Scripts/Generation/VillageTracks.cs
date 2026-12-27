@@ -9,6 +9,7 @@ internal sealed partial class VillagePlan
     struct TrackSection
     {
         internal float center, wheel, grade, wear;
+        internal bool turf;
         internal Obstacle obstacle;
         internal int across, along, radius;
     }
@@ -37,7 +38,9 @@ internal sealed partial class VillagePlan
                 section.wear=Mathf.SmoothStep(0,1,clear/16f);
                 if (lane==FarmLane)
                     section.wear=Math.Min(section.wear,Mathf.SmoothStep(0,1,FarmAccess(s-FarmZ)/14f));
-                // На въезде перепады меньше, а обочины оставляем свободными.
+                // Разрыв дёрна нужен на перекрёстках. Сглаживание рельефа
+                // напротив калитки сохраняет траву между колёсами и на обочине.
+                section.turf=section.wear>.6f;
                 foreach (var plot in plots)
                     if (plot.lane==lane)
                         section.wear=Math.Min(section.wear,Mathf.SmoothStep(.6f,1,(Math.Abs(s-plot.Entrance)-9)/15f));
@@ -163,11 +166,11 @@ internal sealed partial class VillagePlan
                 h+=2.6f*shape;
             }
         }
-        else if (wheel>tread+.5f && section.wear>.6f)
+        else if (wheel>tread+.5f && section.turf)
         {
-            float distance=Mathf.SmoothStep(0,1,(wheel-tread-.5f)/1.6f);
-            float growth=offset<section.wheel ? .77f : .88f;
-            blade=scatter<distance*(growth+.8f*(soil-.5f));
+            // Дёрн идёт вдоль колеи. Ширина кромки меняется плавно, по составу почвы.
+            float margin=offset<section.wheel ? 1.15f : .96f;
+            blade=wheel>tread+margin+1.6f*(soil-.5f);
             if (blade) cover=dirt;
         }
         return Mathf.RoundToInt(h);
@@ -190,40 +193,20 @@ internal sealed partial class VillagePlan
         return false;
     }
 
-    bool GrassAt(int x,int z,float density)
-    {
-        float patch=Mathf.PerlinNoise(x*.047f,noise+z*.047f);
-        return VoxelRenderer.Hash(x,seed,z)<density+1.25f*(patch-.5f);
-    }
-
-    // Кромка осыпается на обочину. У примыкания просёлка щебень заходит
-    // дальше, а перед калиткой тропа постепенно расширяется к дороге.
+    // У асфальта щебёночная обочина. Вдоль просёлка трава у колеи
+    // переходит в траву двора без ещё одной полосы земли по краю.
     void Verge(byte[] ids,int top,int x,int z,Site site,out float neglect)
     {
         neglect=0;
         var plot=site.plot;
         bool paved=site.pavedEdge<site.track;
         int edge=Math.Min(site.track,site.pavedEdge);
-        if (plot!=null)
+        float fringe=edge+3*(Mathf.PerlinNoise(noise+x*.09f,z*.09f)-.5f);
+        if (paved && fringe<6.5f)
         {
-            var lane=plot.lane;
-            int s=lane.S(x,z);
-            int flare=Math.Max(0,6-edge);
-            if (Math.Abs(s-plot.Entrance)<=HouseFurniture.WicketWidth/2+flare)
-            {
-                byte soil=RoadSoil(x,z,.7f,0,out byte subsoil);
-                LaySoil(ids,top,lane==lanes[0] ? gravel : soil,subsoil);
-                return;
-            }
-        }
-        float scatter=VoxelRenderer.Hash(x,seed+57,z);
-        float fringe=edge+scatter*1.6f+2*(Mathf.PerlinNoise(noise+x*.09f,z*.09f)-.5f);
-        if (paved && fringe<8.5f || !paved && fringe<2.8f)
-        {
-            byte cover=RoadSoil(x,z,0,paved ? .18f : 0,out byte subsoil);
-            if (paved && (edge<=3 || fringe<5.6f)) cover=gravel;
+            byte cover=RoadSoil(x,z,0,.18f,out byte subsoil);
+            if (edge<=3 || fringe<5.6f) cover=gravel;
             LaySoil(ids,top,cover,subsoil);
-            if (fringe>(paved ? 6 : 0) && GrassAt(x,z,paved ? .5f : .73f)) ids[top+256]=grass;
         }
         else
         {
@@ -233,6 +216,8 @@ internal sealed partial class VillagePlan
                 HousePlan.Condition.InUse=>.32f, HousePlan.Condition.Empty=>.58f, _=>.85f
             };
             neglect=Mathf.Lerp(.16f,idle,reach);
+            if (plot!=null)
+                neglect=GrowthOnPath(plot.SurfaceAt(plot.lane.S(x,z)-plot.start,site.street-plot.lane.front),neglect);
         }
     }
 

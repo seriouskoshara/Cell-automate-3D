@@ -32,6 +32,14 @@ internal sealed class ActorCombat
         playerContact = new ActorContact(player,w,ops,reg,vs);
     }
 
+    internal void AttachTarget(PlayerController target)
+    {
+        Enemy=target;
+        enemyContact=new ActorContact(target,w,ops,reg,vs);
+    }
+
+    internal void SampleTarget(float dt)=>enemyContact?.Update(dt);
+
     internal void Clear()
     {
         Enemy?.Dispose();
@@ -89,7 +97,7 @@ internal sealed class ActorCombat
         {
             var p = Vector3Int.FloorToInt(Vector3.Lerp(a,b,(float)i/n)/vs);
             if (!w.In(p.x,p.y,p.z) || w.PaneAt(w.Idx(p.x,p.y,p.z)) ||
-                reg.Walkable(w.g[w.Idx(p.x,p.y,p.z)]) || BodyManager.IsBodyCell(p.x,p.y,p.z))
+                reg.Walkable(w.g[w.Idx(p.x,p.y,p.z)]) || BodyManager.IsBodyCell(w,p.x,p.y,p.z))
                 return false;
         }
         return true;
@@ -164,6 +172,61 @@ internal sealed class ActorCombat
         return null;
     }
 
+    internal void Convert(Vector3 center,float radius,byte id,MaterialLibrary lib)
+    {
+        var point=center*vs;
+        float reach=radius*vs;
+        void Apply(PlayerController target)
+        {
+            if(target==null || target.Bounds.SqrDistance(point)>reach*reach) return;
+            target.life.substances.Convert(target.Actor,point,reach,id,lib);
+            target.life.surface.Apply(id,1,reg.surfaces);
+        }
+        VisitActors(Apply);
+    }
+
+    internal void VisitActors(System.Action<PlayerController> visit)
+    {
+        visit(player);
+        if(Enemy!=null) visit(Enemy);
+        if(population==null) return;
+        foreach(var c in population.active) if(c.body!=null) visit(c.body);
+        foreach(var other in population.opponents) if(other!=player && other!=Enemy) visit(other);
+    }
+
+    // Один удар на противника, включая того, кто остановил снаряд.
+    // Дальность проверяем по ближайшей точке тела, тянем за его центр.
+    internal bool Compress(Vector3 center,GunRound round,byte material,byte effect,int source)
+    {
+        var point=center*vs;
+        float radius=round.CompressionRadius*vs;
+        bool hit=false;
+        void Apply(PlayerController target,float mass)
+        {
+            if(target==null || target.life.Dead || target.Bounds.SqrDistance(point)>radius*radius) return;
+            var delta=point-target.Bounds.center;
+            // Горизонтальный импульс персонажа затухает с коэффициентом 6/с.
+            // Ограничиваем бросок до центра. Тяжёлые цели тянутся слабее.
+            float speed=12*round.impulse*Mathf.Sqrt(round.power/32)/Mathf.Max(.5f,mass);
+            Vector3 pull=Vector3.ClampMagnitude(delta*6,speed);
+            HitByRound(target.life,reg.surfaces,round,material,effect,target.Bounds.ClosestPoint(point),pull);
+            hit=true;
+        }
+        Apply(Enemy,1);
+        if(source!=0) Apply(player,1);
+        if(population!=null)
+        {
+            foreach(var c in population.active)
+                if(c.id!=source && c.Alive) Apply(c.body,c.mass);
+            if(source!=0)
+                foreach(var other in population.opponents)
+                    if(other!=player && other!=Enemy) Apply(other,1);
+        }
+        return hit;
+    }
+
+    internal bool HasTarget(Vector3 pos,int source)=>At(pos*vs,source,out _)!=null;
+
     internal bool Projectile(Vector3 pos, Vector3 velocity, GunRound round, byte body, byte effect,int source=0)
     {
         var target=At(pos*vs,source,out float mass);
@@ -175,19 +238,31 @@ internal sealed class ActorCombat
     internal static void HitByRound(ActorLife life, SurfaceCatalog catalog, GunRound round,
         byte body,byte effect,Vector3 point,Vector3 impulse)
     {
-        life.Hit(new ActorHit(round.ImpactDamage,DamageType.Physical,"Пуля",point,impulse*round.damage));
-        life.surface.Apply(body,.55f,catalog);
-        if(effect!=body) life.surface.Apply(effect,.55f,catalog);
+        float dose=.55f*round.Coating*(round.volume>0 ? round.volume : 1);
+        bool compress=round.payload==GunCard.Compressor;
+        if(!compress) impulse*=round.damage*round.Mass*(round.impulse>0 ? round.impulse : 1);
+        float hp=life.HP;
+        life.Hit(new ActorHit(round.ImpactDamage,DamageType.Physical,compress ? "Сжиматель" : "Пуля",point,impulse));
+        // Нулевой урон основы и иммунитет не отменяют притяжение.
+        if(compress && hp==life.HP && !life.Dead) life.AddImpulse(impulse);
+        life.surface.Apply(body,dose,catalog);
+        if(effect!=body) life.surface.Apply(effect,dose,catalog);
     }
 
-    internal bool Fragment(Vector3 pos,Vector3 velocity,byte material)
+    internal bool Fragment(Vector3 pos,Vector3 velocity,byte material,float? shotDamage=null,
+        bool fromMuzzle=false,float volume=1,float coating=1)
     {
         Vector3 point = pos*vs;
-        var target=At(point,-1,out _);
+        var target=At(point,fromMuzzle?0:-1,out _);
         if (target == null) return false;
         var life = target.life;
-        life.surface.Apply(material,.15f,reg.surfaces);
-        if (material!=0 && material==reg.glass)
+        life.surface.Apply(material,(fromMuzzle ? .55f : .15f)*(volume>0 ? volume : 1)*(coating>0 ? coating : 1),reg.surfaces);
+        if(shotDamage.HasValue)
+        {
+            if(shotDamage.Value>0 && velocity.sqrMagnitude>36)
+                life.Hit(new ActorHit(shotDamage.Value,DamageType.Physical,fromMuzzle?"Выстрел":"Осколок",point));
+        }
+        else if (material!=0 && material==reg.glass)
             ActorContact.ApplyImpact(life,ActorContact.DebrisHit(true,0,velocity*vs,point));
         return true;
     }

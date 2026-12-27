@@ -125,7 +125,7 @@ public static class ActorTests
             gun.blocks[0] = BarrelBlock.Split;
             var shot = gun.Build(0);
             Check(shot.Count == 4 && shot.round.ImpactDamage == 7.5f && shot.round.BlastDamage == 10 &&
-                shot.round.power == 48,"деление и отдельная сила разрушения");
+                shot.round.power == 12 && shot.round.radius==1,"деление силы разрушения и радиуса");
             gun.Reload();
             gun.Tick(1,.5f);
             Check(Mathf.Approximately(gun.Remaining,1.1f),"замедление зарядки");
@@ -199,8 +199,8 @@ public static class ActorTests
                 hero.Respawn(vs);
                 var down = new Ray(new Vector3(45.25f,30,37.75f) * vs,Vector3.down);
                 Check(shooter.PreciseTarget(down,muzzle,vs,32)==new Vector3(45.5f,.5f,37.5f),
-                    "Shift выбирает клетку пола под мышью");
-                log.AppendLine("PASS Поворот за камерой, шаги вбок и назад, прицеливание по клетке с Shift");
+                    "ПКМ выбирает клетку пола под мышью");
+                log.AppendLine("PASS Поворот за камерой, шаги вбок и назад, прицеливание по клетке с ПКМ");
                 var mix = LiquidMix.Pure(water,.5f);
                 mix.Add(oil,.5f);
                 int cell = e.w.Idx(32,1,32);
@@ -327,7 +327,7 @@ public static class ActorTests
                 var target = combat.Enemy;
                 Vector3 start = hero.Bounds.center/vs, end = target.Bounds.center/vs;
                 var enemyRay = new Ray(target.Bounds.center + Vector3.up * 10,Vector3.down);
-                Check(shooter.PreciseTarget(enemyRay,muzzle,vs,32)==end,"Shift выбирает цель перед полом");
+                Check(shooter.PreciseTarget(enemyRay,muzzle,vs,32)==end,"ПКМ выбирает цель перед полом");
                 var round = new Shotgun(lib,reg).Build(0).round;
                 int confirmations=0;
                 shots.hitActor+=()=>confirmations++;

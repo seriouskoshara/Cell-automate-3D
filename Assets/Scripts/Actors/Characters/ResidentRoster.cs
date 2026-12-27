@@ -44,15 +44,16 @@ internal sealed partial class VillagePopulation
 
     internal ResidentRoster.Entry[] ReadRoster()
     {
-        return all.Where(c=>c.Person && c.resident?.hasLook==true)
-            .GroupBy(c=>c.root).Select(group=>group.First()).OrderBy(c=>c.lot).ThenBy(c=>c.root).Select(c=>
+        ResidentRoster.Entry Entry(Resident r,string activity)
         {
-            var r=c.resident;
             return new ResidentRoster.Entry{
-                id=r.id,age=r.age,lot=r.lot,name=r.fullName,role=r.role,origin=r.origin,activity=c.activity,
+                id=r.id,age=r.age,lot=r.lot,name=r.fullName,role=r.role,origin=r.origin,activity=activity,
                 occupation=village.data.Get(r.role).label,look=r.look,assigned=r.assigned,
                 parents=string.Join(", ",r.parents.Where(residents.ContainsKey).Select(id=>residents[id].fullName))
             };
-        }).ToArray();
+        }
+        return all.Where(c=>c.Person && c.resident?.hasLook==true)
+            .GroupBy(c=>c.root).Select(group=>group.First()).OrderBy(c=>c.lot).ThenBy(c=>c.root)
+            .Select(c=>Entry(c.resident,c.activity)).Prepend(Entry(residents[0],"Игрок")).ToArray();
     }
 }

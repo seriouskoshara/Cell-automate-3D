@@ -67,6 +67,22 @@ public class MatDef
     public Color color = Color.white;
     [Range(0, 1)] public float colorVariation = 0.3f;
     public float density = 1f;
+    public bool customImpact, customElasticity;
+    public float impactStrength, elasticity;
+    public float ImpactStrength=>customImpact ? Mathf.Max(.01f,impactStrength) :
+        Mathf.Clamp(MaterialStrength.Get(name,kind),.25f,1000);
+    public float Elasticity=>customElasticity ? Mathf.Clamp01(elasticity) : .3f;
+    public bool customShotDamage;
+    [Min(0)] public float shotDamage;
+    public float ShotDamage=>customShotDamage ? Mathf.Max(0,shotDamage) : name switch
+    {
+        "Steel"=>40, "Glass" or "Ice" or "FrozenWater"=>20, "Wood" or "BurningWood"=>15,
+        _=>kind switch
+        {
+            MatKind.Solid=>30, MatKind.Powder=>8, MatKind.Liquid=>3,
+            MatKind.Cloth or MatKind.Plant=>5, _=>0
+        }
+    };
     [Tooltip("Отклик подвижного материала на течение. 0 отключает снос, 1 — обычный отклик.")]
     [Range(0, 3)] public float currentResponse = 1f;
     [Range(.05f, 1)] public float clothStiffness = .8f;

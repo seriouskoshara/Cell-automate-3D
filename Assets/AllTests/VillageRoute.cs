@@ -6,6 +6,8 @@ using UnityEngine;
 public sealed class VillageRoute
 {
     readonly HingeJoint entrance;
+    readonly Rigidbody cupboard;
+    readonly Vector3 cupboardPosition;
     readonly Vector3Int hole, street;
     readonly Quaternion opened;
     readonly Vector3 position;
@@ -21,6 +23,11 @@ public sealed class VillageRoute
     public VillageRoute(WorldController owner,HingeJoint entrance)
     {
         this.entrance=entrance;
+        var item=owner.TestHouse.items.Find(i=>i.room==HousePlan.Room.Hall && i.role==BlockModel.HouseRole.Cupboard);
+        cupboardPosition=item.bounds.center*owner.voxelSize;
+        cupboard=Array.Find(UnityEngine.Object.FindObjectsByType<Rigidbody>(),b=>!b.isKinematic &&
+            Vector3.Distance(b.position,cupboardPosition)<owner.voxelSize);
+        if (!cupboard) throw new InvalidOperationException("Нет отдельного шкафа в сенях");
         opened=entrance.transform.rotation;
         position=entrance.transform.position;
         street=owner.TestVillage.StreetPoint(owner.TestHouse);
@@ -108,6 +115,11 @@ public sealed class VillageRoute
             foreach (var joint in UnityEngine.Object.FindObjectsByType<HingeJoint>())
                 if ((joint.connectedAnchor-entrance.connectedAnchor).sqrMagnitude<.1f) count++;
             if (count!=1) throw new InvalidOperationException("Дублирование двери");
+            var returned=Array.FindAll(UnityEngine.Object.FindObjectsByType<Rigidbody>(),b=>!b.isKinematic &&
+                Vector3.Distance(b.position,cupboardPosition)<owner.voxelSize);
+            if (returned.Length!=1 || returned[0]!=cupboard)
+                throw new InvalidOperationException("Шкаф пропал или появился заново");
+            Debug.Log("PASS Возврат того же физического шкафа без дубликатов");
             HouseTests.PushBack(entrance);
             waiting=Time.time;
             pushed=true;

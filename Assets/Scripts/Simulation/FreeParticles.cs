@@ -33,24 +33,31 @@ public partial class FreeParticles
     public bool returnDebrisToWorld = true;
     public int discardedDebris;
 
-    public bool TryAddTrail(Vector3 pos, byte material, Vector3 velocity=default)
+    public bool TryAddTrail(Vector3 pos, byte material, Vector3 velocity=default,float volume=1,
+        float? shotDamage=null,bool fromMuzzle=false,float coating=1,float? bounce=null,float shotPower=0)
     {
         if (count >= cap || material == 0 || material >= reg.n) return false;
         var c = Vector3Int.FloorToInt(pos);
-        if (!w.In(c.x, c.y, c.z) || BodyManager.IsBodyCell(c.x, c.y, c.z)) return false;
+        if (!w.In(c.x, c.y, c.z) || BodyManager.IsBodyCell(w,c.x, c.y, c.z)) return false;
         int i = w.Idx(c.x, c.y, c.z);
         if (!w.chunkLoaded[w.ChunkOf(i)] || w.g[i] != 0 || w.PaneAt(i)) return false;
         int k = NewSlot();
+        visuals[k].shotDamage=shotDamage;
+        visuals[k].shotPower=shotPower;
+        visuals[k].coating=coating;
+        visuals[k].elasticity=bounce;
+        visuals[k].fromMuzzle=fromMuzzle;
         px[k] = pos.x; py[k] = pos.y; pz[k] = pos.z;
         vx[k]=velocity.x; vy[k]=velocity.y; vz[k]=velocity.z;
         page[k] = 0; pbounce[k] = pstate[k] = 0;
         pmat[k] = material;
-        pm[k] = IsLiquidId(material) ? 1f : 0f;
+        pm[k] = IsLiquidId(material) ? volume : 0f;
         if (pm[k] > 0) ops.AddCreated(w.ChunkOf(i), pm[k]);
         return true;
     }
 
     // Прочность по ID материала (энергия до разрушения клетки), 0 = нет прочности
+    readonly float?[] elasticity=new float?[256];
     readonly float[] strength = new float[256];
     readonly float[] threshold=new float[256];
     internal byte hull;
@@ -114,14 +121,17 @@ public partial class FreeParticles
     {
         library = lib;
         Array.Clear(strength, 0, strength.Length);
+        Array.Clear(elasticity,0,elasticity.Length);
         Array.Clear(threshold,0,threshold.Length);
         hull=0;
         if (lib == null) return;
-        int n = Mathf.Min(lib.materials.Count, 255);
+        int n = Mathf.Min(lib.materials.Count, reg.n);
         for (int i = 1; i < n; i++)
         {
             var def = lib.materials[i];
+            elasticity[i]=def.customElasticity ? def.Elasticity : null;
             strength[i] = MaterialStrength.Get(def.name, def.kind);
+            if(def.customImpact && !float.IsInfinity(strength[i])) strength[i]=def.ImpactStrength;
             threshold[i]=Mathf.Max(0,def.damageThreshold);
             if(def.name=="Hull") hull=(byte)i;
         }
@@ -138,6 +148,9 @@ public partial class FreeParticles
         count = 0;
         mixtures.Clear();
         detailCount = 0;
+        visualImpact=default;
+        weaponImpact=false;
+        ops.weaponResidue=null;
     }
 
     public void ResetStats()
@@ -226,7 +239,8 @@ public partial class FreeParticles
     // Масса перешла в частицу, поэтому не списываем её как уничтоженную.
     void ClearSource(int i)
     {
-        if (reg.kind[w.g[i]] == MatKind.Solid) SupportEvents.Lost(i);
+        ops.weaponResidue?.Forget(i);
+        if (!ops.previewOnly && reg.kind[w.g[i]] == MatKind.Solid) SupportEvents.Lost(i);
         w.ClearMixture(i);
         w.state[i] = 0;
         w.g[i] = 0;
@@ -351,10 +365,14 @@ public partial class FreeParticles
     }
 
     internal Vector4 visualImpact;
-    internal void RecordImpact(int x, int y, int z, float radius)
+    internal bool weaponImpact;
+    internal void RecordImpact(int x, int y, int z, float radius,bool weapon=false)
     {
         if (radius >= visualImpact.w)
+        {
             visualImpact = new Vector4(x+.5f,y+.5f,z+.5f,radius);
+            weaponImpact=weapon;
+        }
     }
 
     // У каждого слоя свой список. Изменение сетки и случайные числа остаются в порядке Y/Z/X.
@@ -382,10 +400,19 @@ public partial class FreeParticles
         });
     }
 
+    // Удалённый на предыдущей итерации сосед ещё не был пустотой в момент удара.
+    // Ограничиваем и выборку поверхности, и память независимо от размера взрыва.
+    readonly HashSet<int> imprintRemoved=new(512);
+
     public int Explode(int cx, int cy, int cz, float radius, float power, float debris, Vector3 impactDir)
+        => Explode(cx,cy,cz,radius,power,debris,impactDir,null,default);
+
+    internal int Explode(int cx,int cy,int cz,float radius,float power,float debris,Vector3 impactDir,
+        ShotEffects effects,Color light)
     {
         // [тела] Взрыв ломает воксели тел и толкает их
-        RecordImpact(cx,cy,cz,radius);
+        RecordImpact(cx,cy,cz,radius,effects!=null);
+        int first=count,firstDetail=detailCount,marks=0;
         BodyManager.Blast(w, this, cx, cy, cz, radius, power, impactDir);
 
         int r = Mathf.CeilToInt(radius);
@@ -393,6 +420,9 @@ public partial class FreeParticles
         float r2 = radius * radius;
         Vector3 nrm = SurfaceNormal(cx, cy, cz);
         Vector3 dirN = impactDir.sqrMagnitude > 1e-6f ? impactDir.normalized : Vector3.zero;
+        var back=Vector3Int.RoundToInt(dirN);
+        bool imprint=effects!=null && animateFragments && Budget>0;
+        if(imprint)imprintRemoved.Clear();
 
         int low = Math.Max(0, cy - r), high = Math.Min(w.sy, cy + r + 1);
         bool scanned = r >= 16 && high > low && SimulationManager.ParallelEnabled && SimulationManager.ThreadCount() > 1;
@@ -468,6 +498,19 @@ public partial class FreeParticles
                         continue; // клетка с массой, не ставшая частицей, остаётся
                     }
 
+                    if(imprint && marks<96 && imprintRemoved.Count<512 && effects.cellCount<Budget)
+                    {
+                        // Сохраняем видимые со стороны прилёта клетки до очистки. Внутренность
+                        // сплошной стены не заполняем дополнительными кубами.
+                        int bx=x-back.x,by=y-back.y,bz=z-back.z;
+                        int neighbor=w.In(bx,by,bz)?w.Idx(bx,by,bz):-1;
+                        if(!liquid && neighbor>=0 && w.g[neighbor]==0 && !imprintRemoved.Contains(neighbor))
+                        {
+                            effects.Cell(new Vector3(x+.5f,y+.5f,z+.5f),light,.08f+.07f*t);
+                            marks++;
+                        }
+                        imprintRemoved.Add(i);
+                    }
                     if (!liquid) RecordBreak(i);
                     ClearSource(i);
             }
@@ -475,7 +518,8 @@ public partial class FreeParticles
 
         // [опоры] Проверить, не осталось ли рядом твёрдое без опоры
         BodyManager.CheckSupport(cx, cy, cz, radius, power, impactDir, w);
-        if (made > 0) Flash(new Vector3(cx + .5f, cy + .5f, cz + .5f), radius);
+        if(effects!=null) IlluminateDebris(first,firstDetail,light);
+        else if (made > 0) Flash(new Vector3(cx + .5f, cy + .5f, cz + .5f), radius);
         return made;
     }
 
@@ -555,7 +599,8 @@ public partial class FreeParticles
             if (MoveAxis(k, 1, h)) return true;
             if (MoveAxis(k, 2, h)) return true;
             if (combat != null && !visuals[k].touchedActor)
-                visuals[k].touchedActor = combat.Fragment(new Vector3(px[k],py[k],pz[k]),new Vector3(vx[k],vy[k],vz[k]),pmat[k]);
+                visuals[k].touchedActor = combat.Fragment(new Vector3(px[k],py[k],pz[k]),new Vector3(vx[k],vy[k],vz[k]),
+                    pmat[k],visuals[k].shotDamage,visuals[k].fromMuzzle,pm[k],visuals[k].coating);
         }
         return false;
     }
@@ -592,10 +637,26 @@ public partial class FreeParticles
 
         // [тела] Воксель тела твёрдый для частицы
         if ((Passable(g) || (IsLiquidId(g) && reg.kind[pmat[k]] == MatKind.Solid)) &&
-            !w.PaneAt(hit) && !BodyManager.IsBodyCell(cx, cy, cz))
+            !w.PaneAt(hit) && !BodyManager.IsBodyCell(w,cx, cy, cz))
         {
             px[k] = x; py[k] = y; pz[k] = z;
             return false;
+        }
+
+        // Поток из дула расходует силу один раз на первом твёрдом препятствии.
+        if(visuals[k].shotPower>0 && g!=0 && reg.kind[g]==MatKind.Solid &&
+            !(protectBottom && cy==0) && !w.PaneAt(hit) && w.chunkLoaded[w.ChunkOf(hit)])
+        {
+            float power=visuals[k].shotPower;
+            visuals[k].shotPower=0;
+            if(BreakLayer(hit,ref power))
+            {
+                ops.Clear(hit);
+                ForgetDamage(hit);
+                w.TouchAwake(hit);
+                px[k]=x;py[k]=y;pz[k]=z;
+                return false;
+            }
         }
 
         // Жидкость поглощает частицу
@@ -609,12 +670,13 @@ public partial class FreeParticles
         if(pbounce[k]==0 && Mathf.Abs(v)>13 && reg.kind[pmat[k]]==MatKind.Solid)
             w.sound?.Fragment(new Vector3(x,y,z)*w.sound.Scale,pmat[k],Mathf.Abs(v)*w.sound.Scale*.041f);
         if (pbounce[k] < byte.MaxValue) pbounce[k]++;
-        if (axis == 0) { vx[k] = -vx[k] * restitution; vy[k] *= friction; vz[k] *= friction; }
-        else if (axis == 2) { vz[k] = -vz[k] * restitution; vx[k] *= friction; vy[k] *= friction; }
+        float bounce=visuals[k].elasticity ?? elasticity[pmat[k]] ?? restitution;
+        if (axis == 0) { vx[k] = -vx[k] * bounce; vy[k] *= friction; vz[k] *= friction; }
+        else if (axis == 2) { vz[k] = -vz[k] * bounce; vx[k] *= friction; vy[k] *= friction; }
         else
         {
             bool floor = vy[k] < 0f;
-            vy[k] = -vy[k] * restitution;
+            vy[k] = -vy[k] * bounce;
             vx[k] *= friction; vz[k] *= friction;
             if (floor)
             {
@@ -657,6 +719,7 @@ public partial class FreeParticles
             // При ударе координаты частицы ещё в предыдущей (обычно пустой) клетке.
             if (hit >= 0 && ops.TryDeposit(hit, mix, pstate[k], w.ChunkOf(hit)))
             {
+                MarkLanding(k,hit);
                 landedCount++;
                 return;
             }
@@ -675,7 +738,7 @@ public partial class FreeParticles
             if (top < w.sy)
             {
                 int above = w.Idx(x, top, z);
-                if (w.g[above] == 0 && !w.PaneAt(above) && !BodyManager.IsBodyCell(x, top, z))
+                if (w.g[above] == 0 && !w.PaneAt(above) && !BodyManager.IsBodyCell(w,x, top, z))
                     ops.Swap(current, above);
             }
         }
@@ -693,7 +756,14 @@ public partial class FreeParticles
             w.state[i] = pstate[k];
             if (ops.Carries(pmat[k])) w.mass[i] = pm[k];
         }
+        if(liquid)MarkLanding(k,i);
         landedCount++;
+    }
+
+    void MarkLanding(int k,int cell)
+    {
+        if(!visuals[k].payload || page[k]>1.6f)return;
+        ops.TrackShot(cell,pmat[k],visuals[k].light);
     }
 
     bool CanLand(int i, bool liquid, LiquidMix mix)
@@ -707,7 +777,7 @@ public partial class FreeParticles
     // Для твёрдой частицы проверяем опору непосредственно под местом посадки.
     bool Supported(int x, int y, int z)
     {
-        if (BodyManager.IsBodyCell(x, y, z)) return false;
+        if (BodyManager.IsBodyCell(w,x, y, z)) return false;
         if (y == 0) return true;
         byte below = w.g[w.Idx(x, y - 1, z)];
         return below != 0 && below < reg.n && (reg.kind[below] == MatKind.Solid || reg.kind[below] == MatKind.Powder);

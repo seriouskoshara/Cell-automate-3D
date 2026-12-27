@@ -32,9 +32,8 @@ public class VoxelRenderer
         public Vector3 position;
         public int id;
         public float score;
-        public float muzzle;
-        public Vector4 Light(Vector4[] palette) => muzzle > 0
-            ? new Vector4(1,.55f,.17f,muzzle) : palette[id];
+        public Vector4 custom;
+        public Vector4 Light(Vector4[] palette) => custom.w > 0 ? custom : palette[id];
     }
 
     readonly Light[] lights = new Light[32];
@@ -77,32 +76,31 @@ public class VoxelRenderer
         selected[slot] = e;
     }
 
-    internal void MuzzleLight(Vector3 cell,float brightness) =>
-        Offer(new Emitter { position = cell * voxelSize, muzzle = 12 * brightness });
-
-    internal void ProjectileLight(Vector3 cell, byte body, byte effect)
+    internal void WeaponLight(Vector3 cell, Color tint, float brightness)
     {
-        int id = emission[body].w >= emission[effect].w ? body : effect;
-        if (emission[id].w > 0) Offer(new Emitter { position = cell * voxelSize, id = id });
+        if(brightness<=0 || budget==0) return;
+        Offer(new Emitter { position=cell*voxelSize, custom=new Vector4(tint.r,tint.g,tint.b,brightness) });
     }
 
     Vector4 impact;
+    bool weaponWave;
     float age = 2;
     Light flash;
     static readonly int ImpactId = Shader.PropertyToID("_CellImpact");
     static readonly int AgeId = Shader.PropertyToID("_CellImpactAge");
 
-    internal void Impact(Vector4 hit)
+    internal void Impact(Vector4 hit,bool weapon=false,float dt=-1)
     {
-        age += Time.deltaTime;
+        age += dt<0 ? Time.deltaTime : dt;
         if (hit.w > 0)
         {
             impact = hit * voxelSize;
+            weaponWave=weapon;
             age = 0;
         }
         Shader.SetGlobalVector(ImpactId, age < 1 ? impact : Vector4.zero);
         Shader.SetGlobalFloat(AgeId,age);
-        if (age >= .16f || budget == 0)
+        if (weaponWave || age >= .16f || budget == 0)
         {
             if (flash) flash.enabled = false;
             return;
@@ -547,7 +545,7 @@ public class VoxelRenderer
     internal struct BodyVoxel
     {
         public Vector3 center;
-        public byte material;
+        public byte material, finish;
         public int index;
         public float noise;
     }
@@ -568,11 +566,9 @@ public class VoxelRenderer
             matrix.SetColumn(3, new Vector4(center.x, center.y, center.z, 1f));
             if (buf[k] == null) buf[k] = new Matrix4x4[BATCH];
             SelectMesh(k,Near(k,(center-eye).sqrMagnitude));
-            if (damage != null && voxel.index < damage.Length && damage[voxel.index] > 0)
-            {
-                float amount = damage[voxel.index]/255f;
-                AddWear(k,cnt[k],new Vector4(amount,amount,0,0));
-            }
+            float amount = damage != null && voxel.index < damage.Length ? damage[voxel.index]/255f : 0;
+            if (amount>0 || voxel.finish!=0)
+                AddWear(k,cnt[k],new Vector4(amount,amount,0,-voxel.finish));
             if (Smooth(k)) cornerBatch[cnt[k]] = Vector4.one;
             buf[k][cnt[k]++] = matrix;
             if (cnt[k] == (Smooth(k) ? MixedBatch : BATCH)) Flush(k);
@@ -809,9 +805,14 @@ public class VoxelRenderer
         if (topDown)
         {
             turnCenter = cam.transform.position;
-            float diagonal = Mathf.Sqrt(1 + cam.aspect*cam.aspect);
-            turnRadius = cam.orthographic ? cam.orthographicSize * diagonal : 0;
-            turnSlope = cam.orthographic ? 0 : Mathf.Tan(cam.fieldOfView * Mathf.Deg2Rad * .5f) * diagonal;
+            // Дальний угол несимметричного кадра задаёт запас при повороте камеры.
+            var projection = cam.projectionMatrix;
+            int column = cam.orthographic ? 3 : 2;
+            float x = (1 + Mathf.Abs(projection[0,column])) / projection.m00;
+            float y = (1 + Mathf.Abs(projection[1,column])) / projection.m11;
+            float diagonal = Mathf.Sqrt(x*x + y*y);
+            turnRadius = cam.orthographic ? diagonal : 0;
+            turnSlope = cam.orthographic ? 0 : diagonal;
         }
         for (int c = 0; c < count; c++)
             visible[c] = w.chunkLoaded[c] && InView(chunkPlanes, planes, chunkBounds[c], sweep, voxelSize, out shadowOnly[c]);
@@ -1139,6 +1140,17 @@ public class VoxelRenderer
                         mat.m11=run*vs;
                         mat.m13=(y+run*.5f)*vs;
                         finish=GrassColor(village?.GrassFinish(x,z)??0,total);
+                        // Слежавшийся дёрн ниже окружающей травы. Корень остаётся
+                        // на поверхности, в том числе при временном нажиме ногой.
+                        if (total==1)
+                        {
+                            float flatten=finish==-(int)Finish.Trodden ? .68f :
+                                finish==-(int)Finish.Pressed ? .44f : finish==-(int)Finish.Brushed ? .18f : 0;
+                            mat.m11-=flatten*vs;
+                            mat.m13-=.5f*flatten*vs;
+                            if (finish==-(int)Finish.Trodden && Hash(x,71,z)<.38f)
+                                finish=-(int)Finish.TroddenShade;
+                        }
                     }
                     if (join || damage || finish!=0)
                     {
@@ -1244,12 +1256,18 @@ public class VoxelRenderer
 
     internal static int GrassColor(int finish,int height)
     {
+        // Сухие верхушки появляются только у отросших стеблей.
+        if (height==1)
+        {
+            if (finish==-(int)Finish.Brushed || finish==-(int)Finish.Pressed || finish==-(int)Finish.Trodden)
+                return finish;
+            return -(int)(finish==-(int)Finish.Sedge ? Finish.Lawn : Finish.Moss);
+        }
+        if (height==2) return -(int)Finish.Sedge;
         bool dry=finish==-(int)Finish.Straw || finish==-(int)Finish.Hay;
-        Finish color=dry ? (height<2 ? Finish.Stubble : height<5 ? Finish.Hay : Finish.Straw) :
-            height<=1 ? Finish.Moss : height<=2 ? Finish.Sedge :
-            height<=4 ? Finish.Fern : height<=6 ? Finish.Meadow : Finish.GrassTip;
-        if(!dry && finish==-(int)Finish.Olive && height>=4) color=Finish.Olive;
-        return -(int)color;
+        if (dry) return -(int)(height<5 ? Finish.Hay : Finish.Straw);
+        if (finish==-(int)Finish.Olive && height>=4) return finish;
+        return -(int)(height<=4 ? Finish.Fern : height<=6 ? Finish.Meadow : Finish.GrassTip);
     }
 
     void PartPlants(Matrix4x4[] batch, int start, int length, Bounds bounds, float strength)

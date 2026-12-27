@@ -102,7 +102,7 @@ internal sealed class ActorContact
             (actor.pos-lastDrip).sqrMagnitude > vs*vs*4)
         {
             var p = Vector3Int.FloorToInt(actor.pos/vs + Vector3.up*.1f);
-            if (!w.In(p.x,p.y,p.z) || BodyManager.IsBodyCell(p.x,p.y,p.z)) return;
+            if (!w.In(p.x,p.y,p.z) || BodyManager.IsBodyCell(w,p.x,p.y,p.z)) return;
             int k = w.Idx(p.x,p.y,p.z);
             byte id = w.g[oil], state = w.state[oil];
             if (w.g[k] == 0 && ops.TryDeposit(k,LiquidMix.Pure(id,.25f),state,w.ChunkOf(k)))

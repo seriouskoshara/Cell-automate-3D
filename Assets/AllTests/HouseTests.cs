@@ -16,6 +16,34 @@ public static class HouseTests
 
 #if UNITY_EDITOR
     // Выполняется только на отдельной SampleScene из HouseCheck, с реальным PlayerController.
+    public static Rigidbody CheckFurniture(WorldController owner)
+    {
+        owner.JoinSimulation();
+        var house=owner.TestHouse;
+        var bodies=UnityEngine.Object.FindObjectsByType<Rigidbody>();
+        Rigidbody stool=null;
+        foreach (var item in house.items)
+        {
+            if (item.role==Role.Door) continue;
+            Vector3 center=item.bounds.center*owner.voxelSize;
+            var matches=Array.FindAll(bodies,b=>Vector3.Distance(b.position,center)<1.5f*owner.voxelSize);
+            Check(matches.Length==1 && !matches[0].isKinematic && matches[0].GetComponent<BoxCollider>(),
+                $"Нет отдельного тела {item.role} в {center}, найдено {matches.Length}");
+            var body=matches[0];
+            var p=Vector3Int.FloorToInt(body.position/owner.voxelSize);
+            if (item.role!=Role.Stool || item.room!=Room.Kitchen) continue;
+            stool=body;
+            p.y=item.bounds.yMax-1;
+            int i=owner.Grid.Idx(p.x,p.y,p.z);
+            Check(owner.Grid.g[i]==0 && BodyManager.IsBodyCell(p.x,p.y,p.z),
+                "Сиденье не попало в карту тел или осталось в мире");
+            BodyManager.KickFromPlayer(owner.Grid,p,house.across*(-house.layout.sign));
+        }
+        Check(stool,"В кухне нет табурета");
+        Debug.Log($"PASS Отдельные тела мебели в доме, предметов {house.items.Count-1}");
+        return stool;
+    }
+
     public static HingeJoint Entrance(WorldController owner,HingeJoint[] doors)
     {
         foreach (var door in doors)
@@ -96,7 +124,9 @@ public static class HouseTests
         owner.JoinSimulation();
         var player=owner.Player;
         float vs=owner.voxelSize;
-        Check(Mathf.Abs(player.radius/vs-3)<.01f && Mathf.Abs(player.height/vs-12)<.01f,"Неверный размер персонажа");
+        float height=owner.TestVillage==null ? 14.4f : owner.Population.residents[0].look.HeightCells();
+        Check(Mathf.Abs(player.radius/vs-3.4f)<.01f && Mathf.Abs(player.height/vs-height)<.01f &&
+            Mathf.Abs(player.Actor.ModelUnit/vs-1.2f)<.001f,"Неверный размер персонажа");
         var home=owner.TestHouse;
         var start=home.entry;
         int x=home.Local(start).x;
@@ -146,7 +176,7 @@ public static class HouseTests
             // Для движения створки нужны настоящие шаги PhysX в VillageRoute.
             if (point==owner.TestVillage.HomeWicket+Vector3Int.forward*6) break;
         }
-        Debug.Log("PASS Персонаж 6 × 12 прошёл через открытую дверь, комнаты и обратно");
+        Debug.Log($"PASS Персонаж {player.radius*2/vs:F1} × {height:F1} прошёл через открытую дверь, комнаты и обратно");
     }
 #endif
 
@@ -170,8 +200,8 @@ public static class HouseTests
             }
             area[(int)room]++;
             int y=1;
-            while (y<=12 && h.At(x,y,z)==0) y++;
-            if (y>12) free[(int)room]++;
+            while (y<=ResidentLook.Clearance && !h.Occupied(x,y,z)) y++;
+            if (y>ResidentLook.Clearance) free[(int)room]++;
         }
         float total=0;
         for (Room r=Room.Hall;r<Room.Attic;r++)
@@ -188,13 +218,13 @@ public static class HouseTests
         Check(plan.living.width>2*plan.living.height,"Пропорции гостиной");
         Check(plan.passage.height>plan.passage.width && free[(int)Room.Corridor]==area[(int)Room.Corridor],"Коридор");
 
-        // При центре в середине клетки диаметр 6 затрагивает 7 ячеек.
+        // При центре в середине клетки диаметр 6,8 затрагивает 7 ячеек.
         void Walk(int x,int z)
         {
             for (int j=-3;j<=3;j++)
             for (int i=-3;i<=3;i++)
-            for (int y=1;y<=12;y++)
-                if (h.At(x+i,y,z+j)!=0)
+            for (int y=1;y<=ResidentLook.Clearance;y++)
+                if (h.Occupied(x+i,y,z+j))
                     throw new InvalidOperationException($"Дом {h.seed}, проход перекрыт в {x+i},{y},{z+j}");
         }
         int doorX=h.Local(h.entry).x;
@@ -271,9 +301,8 @@ public static class HouseTests
         {
             var item=h.items.Find(i=>i.role==role);
             var pos=h.Local(item.origin+HousePlan.Rotate(new Vector3Int(dx,dy,dz),item.turns));
-            byte material=h.At(pos.x,pos.y,pos.z);
-            Check(material!=0,"Нет детали "+role);
-            return h.Coating(pos.x,pos.y,pos.z,material);
+            Check(h.At(pos.x,pos.y,pos.z)==0 && h.Occupied(pos.x,pos.y,pos.z),"Нет отдельной детали "+role);
+            return -(int)item.paint[dx,dy,dz];
         }
         Check(Paint(Role.Bed,2,5,2)==-(int)Finish.Cream &&
             Paint(Role.Bed,8,4,2)==-(int)Finish.Quilt,"Подушка и одеяло сверху");
@@ -317,6 +346,14 @@ public static class HouseTests
                 var u=a.items[i]; var v=b.items[i];
                 Check(u.role==v.role && u.variant==v.variant && u.room==v.room &&
                     a.Local(u.origin)==b.Local(v.origin) && (u.turns+b.turns)%4==v.turns,"Поворот изменил предмет");
+                if (v.role!=Role.Door)
+                foreach (var block in v.model.blocks)
+                {
+                    var world=v.World(Vector3Int.RoundToInt(block.min));
+                    var p=b.Local(world);
+                    Check(v.bounds.Contains(world) && b.At(p.x,p.y,p.z)==0 && b.Occupied(p.x,p.y,p.z),
+                        "Предмет в стене или за пределами тела");
+                }
                 if (u.role==Role.Sofa && seed%2==0) variants.Add(u.variant);
             }
             void Need(Room room,params Role[] roles)
@@ -358,6 +395,6 @@ public static class HouseTests
         report.AppendLine("PASS Фасад, внутренняя отделка, козырёк, переплёты, стёкла и крепления штор");
         Check(sizes.Count>1,"Повторяется один размер дома");
         Check(variants.Count>1,"В одной планировке повторяется один диван");
-        report.AppendLine("PASS Дом от 158 м², спальня 14–16 м², кухня и гостиная от 27 м² свободного пола, коридор, 12 семян, повороты, швы и проходы 6 × 12");
+        report.AppendLine("PASS Дом от 158 м², спальня 14–16 м², кухня и гостиная от 27 м² свободного пола, коридор, 12 семян, мебель, повороты, швы и проходы 7 × 16");
     }
 }

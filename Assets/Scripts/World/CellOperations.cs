@@ -3,9 +3,32 @@ using System.Collections.Generic;
 
 public class CellOperations
 {
+    internal WeaponResidue weaponResidue;
+    WeaponResidue idleResidue;
+    // Пустой буфер убираем с пути симуляции и используем снова при следующем выстреле.
+    internal void TrackShot(int cell,byte material,UnityEngine.Color32 tint)
+    {
+        if(weaponResidue==null)
+        {
+            weaponResidue=idleResidue??new WeaponResidue(w);
+            idleResidue=null;
+        }
+        weaponResidue.Track(cell,material,tint);
+    }
+
+    internal void DrainShots(ShotEffects effects,float dt)
+    {
+        if(weaponResidue==null)return;
+        weaponResidue.Drain(effects,dt);
+        if(weaponResidue.Count!=0)return;
+        idleResidue=weaponResidue;
+        weaponResidue=null;
+    }
+
     // Только между тиками, когда ApplyFlow и ApplyPending завершены.
     internal void RecycleChunk(int ch)
     {
+        weaponResidue?.Recycle(ch);
         faceAmt[ch] = null;
         faceList[ch] = null;
         pendingMix[ch] = null;
@@ -352,6 +375,7 @@ public class CellOperations
             Buffer(j, dst);
             if (before == 0) w.MarkDirty(j);
         }
+        weaponResidue?.Flow(i,j,w.newMass[i]);
         w.current.Record(i, j, f);
         w.newState[j] = StateUtil.Merge(mergeOf[m], w.newState[j], before, w.state[i], f);
         return true;
@@ -485,6 +509,7 @@ public class CellOperations
     // Создать: материал + явная масса для жидкости
     public void Create(int i, byte m, float liquidMass = 1f)
     {
+        weaponResidue?.Forget(i);
         w.ClearMixture(i);
         w.g[i] = m;
         w.materials.Add(i, m);
@@ -503,6 +528,7 @@ public class CellOperations
     // То же, когда клетку обрабатывает чанк owner (пометка и счётчик идут в owner)
     public void Clear(int i, int owner)
     {
+        weaponResidue?.Forget(i);
         if (!previewOnly && IsSolidMat(w.g[i])) SupportEvents.Lost(i);
         if (w.mass[i] > 0f && Holds(w.g[i])) cDestroyedMass[owner] += w.mass[i];
         w.ClearMixture(i);
@@ -523,6 +549,7 @@ public class CellOperations
     // То же, когда клетку обрабатывает чанк owner (клетка i может лежать в соседнем чанке)
     public void Transform(int i, byte m, int owner)
     {
+        if(w.g[i]!=m)weaponResidue?.Forget(i);
         if (m == 0) { Clear(i, owner); return; }
 
         int ch = i >> VoxelWorld.ChunkShift;
@@ -586,6 +613,7 @@ public class CellOperations
     // жидкости, которую потом пришлось бы списать обратно при Move/Create.
     public void TransformExact(int i, byte m, int owner, float mass)
     {
+        if(w.g[i]!=m)weaponResidue?.Forget(i);
         if (m == 0) { Clear(i, owner); return; }
         w.ClearMixture(i);
         if (!previewOnly && IsSolidMat(w.g[i]) && !IsSolidMat(m)) SupportEvents.Lost(i);
@@ -600,6 +628,7 @@ public class CellOperations
     // Обменять: материал вместе с его массой
     public void Swap(int i, int j)
     {
+        weaponResidue?.Swap(i,j);
         bool mi = w.IsMixed(i), mj = w.IsMixed(j);
         var left = mi ? w.Mixture(i) : default;
         var right = mj ? w.Mixture(j) : default;
@@ -718,7 +747,10 @@ public class CellOperations
         }
         if (left > 0f) return false;
         for (int k = 0; k < count; k++)
+        {
             Deposit(targets[k], deposits[k], amounts[k], state, owner);
+            weaponResidue?.Flow(src,targets[k],k==count-1?0:1);
+        }
         return true;
     }
 
@@ -828,6 +860,7 @@ public class CellOperations
         if (i == j || f <= 0 || f > w.newMass[i] || !liq[m] || w.g[i] != m ||
             (w.g[j] != 0 && !liq[w.g[j]])) return;
         if (!TransferPortion(i, j, m, f, Buffered(i), Buffered(j), w.newState)) return;
+        weaponResidue?.Flow(i,j,w.newMass[i]);
         w.current.Record(i, j, f);
         int ci = w.ChunkOf(i), cj = w.ChunkOf(j);
         MarkLiquid(ci, cj);
@@ -895,6 +928,7 @@ public class CellOperations
             if (!TransferPortion(i, j, m, f, src, w.Mixture(j), w.state))
                 throw new InvalidOperationException("Несовместимые смеси на пути");
         }
+        weaponResidue?.Flow(i,j,w.newMass[i]);
         w.current.Record(i, j, transferred);
         w.newState[i] = w.state[i];
         w.newState[j] = w.state[j];
@@ -907,6 +941,7 @@ public class CellOperations
     // Остаток float-шума учитывается в removedMass
     public void RemoveEmpty(int i)
     {
+        weaponResidue?.Forget(i);
         w.ClearMixture(i);
         float v = w.newMass[i];
         if (v > 0f) cRemovedMass[i >> VoxelWorld.ChunkShift] += v;
@@ -921,6 +956,7 @@ public class CellOperations
     {
         var combined = Buffered(j);
         if (!combined.TryCombine(Buffered(i))) return;
+        weaponResidue?.Flow(i,j,0);
         w.current.Record(i, j, w.newMass[i]);
         w.newState[j] = StateUtil.Merge(mergeOf[w.g[j]], w.newState[j], w.newMass[j], w.newState[i], w.newMass[i]);
         w.SetMixture(j, combined);
@@ -935,6 +971,7 @@ public class CellOperations
 
     public void RemoveResidue(int i)
     {
+        weaponResidue?.Forget(i);
         w.ClearMixture(i);
         int ch = i >> VoxelWorld.ChunkShift;
         cRemovedMass[ch] += w.newMass[i];

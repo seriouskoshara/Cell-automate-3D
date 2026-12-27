@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 #endif
 
-public class WorldController : MonoBehaviour
+public partial class WorldController : MonoBehaviour
 {
     [Min(1)] public int sx = 128;
     [Min(1)] public int sy = 64;
@@ -63,95 +63,6 @@ public class WorldController : MonoBehaviour
     internal int PreparedColumns => window?.Prepared ?? 0;
     WorldWindow window;
     ColumnGenerator terrain;
-    WorldMapView map;
-    float previousTimeScale;
-    bool requestMap;
-    static WorldController viewer;
-    internal static bool MapOpen => viewer && viewer.map!=null;
-    internal static bool WorldBlocked => MapOpen || viewer && (viewer.fieldWorkshop!=null || viewer.Inspecting && viewer.paused);
-    internal bool Inspecting => inspector!=null;
-    internal VillagePopulation.Inspector inspector;
-    bool savedPause,releaseMouse;
-    float savedScale;
-    bool savedCursor;
-    CursorLockMode savedLock;
-
-    internal void Inspect(bool open)
-    {
-        if(open==Inspecting) return;
-        if(open)
-        {
-            if(Population==null || fieldWorkshop!=null || map!=null || graphicsPanel.open ||
-                EditingRules || shooter?.Editing==true) return;
-            JoinSimulation();
-            shooter?.StopAiming();
-            savedLock=Cursor.lockState;
-            savedCursor=Cursor.visible;
-            savedScale=Time.timeScale;
-            savedPause=paused;
-            Cursor.lockState=CursorLockMode.None;
-            Cursor.visible=true;
-            viewer=this;
-            inspector=Population.debug=new VillagePopulation.Inspector(Population,showEnemyPaths,paused);
-        }
-        else
-        {
-            if(Population!=null) Population.debug=null;
-            inspector=null;
-            viewer=null;
-            paused=savedPause || Population?.Ended==true;
-            Time.timeScale=savedScale;
-            Cursor.lockState=savedLock;
-            Cursor.visible=savedCursor;
-            GUIUtility.keyboardControl=0;
-            releaseMouse=true;
-            pointerOverUI=false;
-        }
-    }
-
-    bool HandleInspector()
-    {
-        if(map!=null) return false;
-#if ENABLE_INPUT_SYSTEM
-        var kb=Keyboard.current;
-        bool toggle=kb?.f8Key.wasPressedThisFrame==true, back=kb?.escapeKey.wasPressedThisFrame==true;
-        bool held=Mouse.current?.leftButton.isPressed==true || Mouse.current?.rightButton.isPressed==true;
-#else
-        bool toggle=Input.GetKeyDown(KeyCode.F8), back=Input.GetKeyDown(KeyCode.Escape);
-        bool held=Input.GetMouseButton(0) || Input.GetMouseButton(1);
-#endif
-        releaseMouse&=held;
-        if(Inspecting && (back || toggle || inspector.close))
-        {
-            Inspect(false);
-            return true;
-        }
-        if(toggle) Inspect(true);
-        if(!Inspecting) return false;
-        JoinSimulation();
-        if(inspector.mapTarget!=null || inspector.mapPoint.HasValue)
-        {
-            var target=inspector.mapTarget;
-            inspector.mapTarget=null;
-            OpenMap();
-            if(map!=null)
-            {
-                map.resident=inspector.mapPoint??new Vector2(target.position.x,target.position.z)/voxelSize;
-                map.residentName=target==null?inspector.mapTitle:$"#{target.id} {target.name??target.kind.ToString()}";
-                map.selectYard=inspector.ChooseYard;
-                inspector.MapLayers(map);
-                inspector.mapPoint=null;
-                return true;
-            }
-        }
-        paused=inspector.freeze || Population.Ended;
-        Time.timeScale=paused ? 0 : savedScale;
-        pointerOverUI=true;
-        Listen();
-        // Воксели подаются в рендер каждый кадр. На паузе выполняем обычную
-        // отрисовку с нулевым шагом, управление уже заблокировано через Inspecting.
-        return false;
-    }
     internal static bool HudHidden { get; private set; }
     string sessionFolder;
     bool persistentWindow, useWindow;
@@ -193,6 +104,8 @@ public class WorldController : MonoBehaviour
     [Tooltip("90° — строго сверху. Прежний наклон — 50°.")]
     [Range(15f, 90f)] public float cameraPitch = 90f;
     [Range(.02f, .6f)] public float mouseSensitivity = .18f;
+    [Range(.18f, .5f)] public float playerScreenY = .24f;
+    [Range(0, .15f)] public float aimPan = .08f;
     [Tooltip("Время сглаживания высоты в секундах. Больше — плавнее.")]
     [Min(0.01f)] public float cameraSmoothTime = 0.4f;
     [Tooltip("В режиме фиксированной высоты высота точки обзора в клетках от дна мира. При 90° высота камеры равна этому значению плюс дистанция.")]
@@ -245,6 +158,7 @@ public class WorldController : MonoBehaviour
     public BlockModel weaponModel;
     BlockModel equippedPlayer;
     [Range(4,6)] public float playerDiameterCells = 5;
+    [Range(.5f, 8f)] public float dodgeDistance = PlayerController.DefaultDodgeDistance;
     BlockModel examplePlayer;
 
     // [Э8] Частицы и стрельба
@@ -276,7 +190,6 @@ public class WorldController : MonoBehaviour
     CameraController camCtl;
     VoxelBrush vb;
     SandboxUI ui;
-    internal bool SettingsOpen => graphicsPanel.open;
     public bool EditingRules => ui != null && (ui.RulesOpen || ui.Typing);
     SandboxState st;
     PlayerController player;
@@ -303,59 +216,6 @@ public class WorldController : MonoBehaviour
 
     float acc;
     internal bool paused;
-    internal FieldWorkshop fieldWorkshop;
-    float workshopScale;
-    bool workshopPaused;
-
-    internal void OpenWorkshop()
-    {
-        if(fieldWorkshop!=null || shooter==null || Population?.Run!=true || Population.Ended) return;
-        JoinSimulation();
-        shooter.StopAiming();
-        fieldWorkshop=new FieldWorkshop(Population,shooter.RunGun,fp,library,reg);
-        viewer=this;
-        workshopPaused=paused;
-        workshopScale=Time.timeScale;
-        paused=true;
-        Time.timeScale=0;
-        Listen();
-    }
-
-    void CloseWorkshop()
-    {
-        if(fieldWorkshop==null) return;
-        fieldWorkshop=null;
-        viewer=null;
-        paused=workshopPaused;
-        Time.timeScale=workshopScale;
-        GUIUtility.keyboardControl=0;
-        Listen();
-    }
-
-    bool HandleWorkshop()
-    {
-        if(Population?.Run!=true || map!=null || graphicsPanel.open || EditingRules) return false;
-#if ENABLE_INPUT_SYSTEM
-        var kb=Keyboard.current;
-        bool key=kb!=null && kb.gKey.wasPressedThisFrame;
-        bool escape=kb!=null && kb.escapeKey.wasPressedThisFrame;
-        bool reload=kb!=null && kb.lKey.wasPressedThisFrame;
-#else
-        bool key=Input.GetKeyDown(KeyCode.G);
-        bool escape=Input.GetKeyDown(KeyCode.Escape);
-        bool reload=Input.GetKeyDown(KeyCode.L);
-#endif
-        if(fieldWorkshop==null)
-        {
-            if(key && GUIUtility.keyboardControl==0) OpenWorkshop();
-            return fieldWorkshop!=null;
-        }
-        // Изменения из IMGUI применяем только в Update, пока мир ещё на паузе.
-        if(key || escape) fieldWorkshop.RequestClose();
-        if(reload) fieldWorkshop.Reload();
-        if(fieldWorkshop.Finish()) CloseWorkshop();
-        return true;
-    }
     public RenderOptions graphics = new RenderOptions();
     readonly SceneQuality quality = new SceneQuality();
     readonly GraphicsPanel graphicsPanel = new GraphicsPanel();
@@ -461,7 +321,13 @@ public class WorldController : MonoBehaviour
                 equippedPlayer = WeaponMount.Equip(source, shooterEnabled ? weaponModel : null);
                 if (equippedPlayer) source = equippedPlayer;
             }
-            player = new PlayerController(w, reg, source, voxelSize, playerDiameterCells, playerVitals,cameraTarget:true);
+            float unit=activeSettlement==SettlementMode.Terrain ? voxelSize : voxelSize*ResidentLook.WorldScale;
+            player = new PlayerController(w, reg, source, unit, playerDiameterCells, playerVitals,cameraTarget:true);
+            if (activeSettlement!=SettlementMode.Terrain)
+            {
+                player.height=12*unit;
+                player.radius=ResidentLook.DiameterCells(playerDiameterCells)*.5f*voxelSize;
+            }
             combat = new ActorCombat(w,ops,reg,voxelSize,player,useBlockPlayer ? (examplePlayer ? examplePlayer : playerModel) : null,enemyVitals);
             ui.health = health;
         }
@@ -494,16 +360,18 @@ public class WorldController : MonoBehaviour
 
     void OnApplicationFocus(bool focused)
     {
-        if (!focused) shooter?.StopAiming();
+        if (focused) return;
+        shooter?.StopAiming();
+        player?.CancelShiftTap();
     }
 
     void OnDisable()
     {
         shooter?.StopAiming();
+        player?.CancelShiftTap();
+        camCtl?.ResetView();
         HudHidden = false;
-        CloseWorkshop();
-        CloseMap();
-        Inspect(false);
+        LeaveMenu();
         JoinSimulation();
         Sound?.Suspend();
         ui?.CloseRules();
@@ -722,13 +590,13 @@ public class WorldController : MonoBehaviour
 
     void BuildWorld()
     {
-        Inspect(false);
-        CloseWorkshop();
+        LeaveMenu();
         CloseWindow();
         if ((w.Windowed || buildings!=null) && BodyManager.Instance) BodyManager.Instance.ResetWindowBodies(this);
         buildings?.Dispose();
         buildings=null;
         w.panes=null;
+        camCtl.ResetView();
         shooter?.Clear();
         Sound?.Reset();
         vr.ResetEffects();
@@ -760,72 +628,35 @@ public class WorldController : MonoBehaviour
                 shooter?.ResetRun();
                 paused=false;
             }
-            combat.Respawn();
-            if(buildings?.village!=null && (activeSettlement==SettlementMode.Impact || villageEnemies))
+            if(buildings?.village is VillagePlan plan)
             {
-                combat.population=new VillagePopulation(buildings.village,voxelSize);
-                combat.population.Configure(evolution);
-                combat.population.Connect(w,reg,ops,player,equippedPlayer ? equippedPlayer : playerModel,library,shooter);
+                var template = equippedPlayer ? equippedPlayer : playerModel;
+                if(activeSettlement==SettlementMode.Impact || villageEnemies)
+                {
+                    combat.population=new VillagePopulation(plan,voxelSize);
+                    combat.population.Configure(evolution);
+                    combat.population.Connect(w,reg,ops,player,template,library,shooter);
+                    if(combat.population.Run && shooter!=null) combat.population.Assemble(shooter.RunGun);
+                }
+                var resident = Population?.residents[0] ?? VillagePopulation.PlayerResident(plan,voxelSize);
+                player.SetResident(resident, template, playerDiameterCells,voxelSize);
+                if (player.Actor) shooter?.BindWeapon();
             }
+            combat.Respawn();
         }
     }
 
-
-    internal void OpenMap()
-    {
-        if (!ready || fieldWorkshop!=null || MapOpen || EditingRules || graphicsPanel.open || shooter?.Editing==true) return;
-        shooter?.StopAiming();
-        JoinSimulation();
-        Vector2? point=player==null ? null : new Vector2(player.pos.x,player.pos.z)/voxelSize;
-        map=new WorldMapView(new WorldMapSource(currentSeed,voxelSize,library,terrain,w,store,point,buildings?.Home));
-        viewer=this;
-        Sound?.Listen(player?.CameraTarget()??camCtl.cam.transform.position,camCtl.cam.transform.right,true);
-        previousTimeScale=Time.timeScale;
-        Time.timeScale=0;
-    }
-
-    internal void CloseMap()
-    {
-        if (map==null) return;
-        Time.timeScale=previousTimeScale;
-        viewer=Inspecting?this:null;
-        map.Dispose();
-        map=null;
-    }
-
-    bool HandleMap()
-    {
-#if ENABLE_INPUT_SYSTEM
-        var keyboard=Keyboard.current;
-        bool toggle=keyboard!=null && keyboard.mKey.wasPressedThisFrame;
-        bool back=keyboard!=null && keyboard.escapeKey.wasPressedThisFrame;
-#else
-        bool toggle=Input.GetKeyDown(KeyCode.M);
-        bool back=Input.GetKeyDown(KeyCode.Escape);
-#endif
-        if (map!=null)
-        {
-            if (toggle || back || map.CloseRequested) CloseMap();
-            return true;
-        }
-        if (requestMap || (toggle && GUIUtility.keyboardControl==0))
-        {
-            requestMap=false;
-            OpenMap();
-        }
-        return map!=null;
-    }
 
     void Listen()
     {
-        if(Sound==null) return;
+        if(Sound==null || camCtl?.cam==null) return;
         var point=player?.CameraTarget()??new Vector3(w.MinX+w.sx*.5f,w.sy*.5f,w.MinZ+w.sz*.5f)*voxelSize;
         Sound.Listen(point,camCtl.cam.transform.right,paused && Population?.Ended!=true);
     }
 
     void Update()
     {
-        if (!ready || map!=null && HandleMap() || HandleInspector() || !Inspecting && (HandleWorkshop() || HandleMap())) return;
+        if (!ready || HandleMenu()) return;
 
 
         // Всё, что трогает мир, выполняется только когда фоновый тик закончен
@@ -852,12 +683,32 @@ public class WorldController : MonoBehaviour
 
 
         long t0 = PerfStats.Now();
-        if(!Inspecting) HandleInput();
+        Vector2? aimDelta = null;
+        if(!Inspecting) HandleInput(ref aimDelta);
         PerfStats.inputTicks += PerfStats.Now() - t0;
 
 
         camCtl.ApplyLimits();
 
+
+        if (player != null)
+        {
+            bool run=Population?.Run==true;
+            if(!run) health.Apply(combat,player,reg.surfaces);
+            if(run && Population.Ended) paused=true;
+            float dt = paused ? 0 : Time.deltaTime;
+            player.dodgeDistance = dodgeDistance;
+            if(Inspecting) player.Observe(dt,camCtl.yaw,voxelSize);
+            else if (!SettingsOpen && !EditingRules && shooter?.Editing != true)
+                player.Tick(dt,camCtl.yaw,voxelSize,run ? IgnoreReset : combat.Respawn);
+            else player.CancelShiftTap();
+
+            bool aiming = aimDelta.HasValue && dt > 0 && !player.Climbing && !player.life.Dead;
+            camCtl.FramePlayer(playerScreenY, aimPan*(shooter?.RunGun.CameraPan??1), aiming, aimDelta.GetValueOrDefault(), Time.deltaTime);
+            // Стрелки, выбор видимых чанков и прицел используют кадр после перемещения.
+            camCtl.Follow(player.CameraTarget(), voxelSize, cameraHeightMode,
+                cameraBaseLevel, cameraSmoothTime, Time.deltaTime);
+        }
 
         // Радиус Full в чанках из видимой области камеры (камера кэширует расчёт сама)
         effRadius = simRadiusAuto
@@ -872,28 +723,15 @@ public class WorldController : MonoBehaviour
 
         if (player != null)
         {
-            bool run=Population?.Run==true;
-            if(!run) health.Apply(combat,player,reg.surfaces);
-            if(run && Population.Ended) paused=true;
             float actorDt = paused ? 0 : Time.deltaTime;
-            if(Inspecting)
-            {
-                player.Observe(actorDt,camCtl.yaw,voxelSize);
-            }
-            else if (!graphicsPanel.open && !EditingRules && shooter?.Editing != true)
-                player.Tick(actorDt,camCtl.yaw,voxelSize,run ? IgnoreReset : combat.Respawn,
-                    shooter?.active==true && !pointerOverUI && Application.isFocused);
             if (!paused) combat.Step(actorDt);
             int fx, fy, fz;
             player.CellPos(voxelSize, out fx, out fy, out fz);
             sim.SetFocus(fx, fy, fz);
-            // Выбор видимых чанков, прицел и сам кадр должны использовать одну камеру.
-            camCtl.Follow(player.CameraTarget(), voxelSize, cameraHeightMode,
-                cameraBaseLevel, cameraSmoothTime, Time.deltaTime);
 
 
             // [Э8] Стрельба
-            if (!graphicsPanel.open && shooter != null && !EditingRules)
+            if (!SettingsOpen && shooter != null && !EditingRules)
                 shooter.Update(actorDt,voxelSize,pointerOverUI,vr.ViewLimit,Inspecting || releaseMouse);
             else shooter?.StopAiming();
             if (!EditingRules && shooter == null) player.PrepareRig(actorDt, voxelSize);
@@ -1012,8 +850,9 @@ public class WorldController : MonoBehaviour
         vr.BeginLights(camCtl.cam, materialLights);
         if (fp != null)
         {
-            vr.Impact(fp.visualImpact);
+            vr.Impact(fp.visualImpact,fp.weaponImpact,paused ? 0 : Time.deltaTime);
             fp.visualImpact = Vector4.zero;
+            fp.weaponImpact = false;
         }
         var bodyManager = BodyManager.Instance;
         if (bodyManager != null) bodyManager.PlantContacts(this);
@@ -1056,9 +895,9 @@ public class WorldController : MonoBehaviour
 
     static void IgnoreReset() {}
 
-    void HandleInput()
+    void HandleInput(ref Vector2? aimDelta)
     {
-        if (graphicsPanel.open || shooter?.Editing == true) { pointerOverUI = true; return; }
+        if (SettingsOpen || shooter?.Editing == true) { pointerOverUI = true; return; }
         int n = reg.n;
         int rot = 0; float scroll = 0f; bool lmb = false, rmb = false;
         Vector2 mpos = Vector2.zero;
@@ -1115,17 +954,20 @@ public class WorldController : MonoBehaviour
         mpos = Input.mousePosition;
 #endif
         bool looking = shooter?.MouseLook == true;
-        bool over = releaseMouse || !looking && Population?.Run!=true && ui.OverUI(mpos, uiScale, panelVisible: !HudHidden);
+        bool over = EditingRules || releaseMouse || PauseTabs && mpos.y>Screen.height-GameTabs.Height || !looking && Population?.Run!=true && ui.OverUI(mpos, uiScale, panelVisible: !HudHidden);
         pointerOverUI = over;   // [Э8]
         bool canTurn = !paused && !pause && !typing && player?.life.Dead != true && Application.isFocused;
         if (canTurn && rot != 0) camCtl.Rotate(rot, Time.deltaTime);
-        if (canTurn && looking)
+        if (canTurn && !over && shooter?.active == true)
         {
 #if ENABLE_INPUT_SYSTEM
-            if (ms != null) camCtl.Turn(ms.delta.ReadValue().x, mouseSensitivity);
+            Vector2 delta = ms != null ? ms.delta.ReadValue() : Vector2.zero;
 #else
-            camCtl.Turn(Input.GetAxisRaw("Mouse X") * 10f, mouseSensitivity);
+            Vector2 delta = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")) * 10f;
 #endif
+            if (!looking) delta = Vector2.zero;
+            if (rmb) aimDelta = delta * (mouseSensitivity / .18f);
+            else camCtl.Turn(delta.x, mouseSensitivity);
         }
         if (!over) camCtl.Zoom(scroll);
         if(Population?.Run==true)
@@ -1160,37 +1002,27 @@ public class WorldController : MonoBehaviour
 
     void OnGUI()
     {
-        if(fieldWorkshop!=null) { fieldWorkshop.Draw(); return; }
-        if (map!=null)
-        {
-            map.Draw(new Rect(0,0,Screen.width,Screen.height),true);
-            return;
-        }
-        if(Inspecting) { inspector.Draw(camCtl.cam); return; }
+        if (menu!=MenuPage.Game) { DrawMenu(); return; }
         long t0 = PerfStats.Now();
-        if (ready && !EditingRules && shooter?.Editing != true)
-            graphicsPanel.Draw(this, ui, buildings?.village != null ? powerLines : null);
-        if (ready && !HudHidden && !graphicsPanel.open && !EditingRules && shooter?.Editing!=true &&
-            Population?.Ended!=true)
+        if (ready && !HudHidden && !EditingRules && Population?.Ended!=true)
             player?.feedback?.Draw(player,combat,camCtl.cam,shooter?.active==true ? shooter.RunGun : null);
-        if (graphicsPanel.open || EditingRules) shooter?.StopAiming();
-        else shooter?.DrawAim();
-        // Карта, настройки и мастерская открываются по своим клавишам даже при скрытой панели.
-        if (!graphicsPanel.open && Event.current.type != EventType.Used)
+        if (EditingRules) shooter?.StopAiming();
+        if (Event.current.type != EventType.Used)
         {
-            if (shooter?.Editing == true) shooter.Draw();
-            else if(Population?.Run==true)
+            if(Population?.Run==true)
             {
                 if(!HudHidden || Population.Ended) Population.DrawRun(paused,camCtl.cam);
             }
             else if (!HudHidden) DrawGui();
             else if (ready && player != null && !EditingRules && player.life.Dead) HealthPanel.Death(player.life);
         }
-        if(!HudHidden && !graphicsPanel.open && shooter?.Editing!=true) Population?.Draw();
-        if(!HudHidden && !graphicsPanel.open && Population?.Run==true && shooter?.Editing!=true) Population.Markers(camCtl.cam);
-        if(showEnemyPaths && Population?.Run==false && !HudHidden && !graphicsPanel.open && shooter?.Editing!=true)
+        if(!HudHidden) Population?.Draw(PauseTabs?GameTabs.Height:0);
+        if(!HudHidden && Population?.Run==true) Population.Markers(camCtl.cam);
+        if(showEnemyPaths && Population?.Run==false && !HudHidden)
             Population.DrawBehaviour(camCtl.cam);
-        if (!HudHidden && graphics.counters && !graphicsPanel.open) quality.Draw();
+        if (!HudHidden && graphics.counters) quality.Draw();
+        if (!EditingRules) shooter?.DrawAim();
+        if(PauseTabs) DrawTabs();
         PerfStats.guiTicks += PerfStats.Now() - t0;
     }
 
@@ -1230,8 +1062,8 @@ public class WorldController : MonoBehaviour
 
 
         if (player != null && !EditingRules) health.Draw(player,combat,reg.surfaces,camCtl.cam);
-        ui.Draw(st, library, reg, ops);
-        if (ui.settingsRequested) graphicsPanel.open = true;
+        ui.Draw(st, library, reg, ops, top:PauseTabs?GameTabs.Height:0);
+        if (ui.settingsRequested) requestedPage=MenuPage.Settings;
         if (ui.hideRequested) HudHidden = true;
 
 
@@ -1243,6 +1075,6 @@ public class WorldController : MonoBehaviour
 
         // Изменения мира из GUI откладываются до следующего Update (после ожидания фонового тика)
         if (ui.regenRequested) pendingRegen = true;
-        if (ui.mapRequested) requestMap = true;
+        if (ui.mapRequested) requestedPage=MenuPage.Map;
     }
 }

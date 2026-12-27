@@ -80,25 +80,12 @@ internal sealed partial class VillagePlan
         // Центр калитки совпадает с тропой к дому и сараю.
         const int EntranceOffset=22;
         internal const int LeftPost=EntranceOffset-HouseFurniture.WicketWidth/2-1,
-            RightPost=LeftPost+HouseFurniture.WicketWidth+1, WalkDepth=14;
+            RightPost=LeftPost+HouseFurniture.WicketWidth+1;
         internal int Entrance => start+EntranceOffset;
         internal int Door => lane.S(house.entry.x,house.entry.z);
         internal bool Opening(int s) => s>start+LeftPost && s<start+RightPost;
         internal bool Jamb(int s) => s==start+LeftPost || s==start+RightPost;
         internal Vector3Int Front(int s) => lane.Point(s,lane.axis[s]+side*lane.front);
-        internal bool Walk(int s,int v,int margin=0) =>
-            s>=Entrance-margin && s<=Door+6+margin && Math.Abs(v-WalkDepth)<=6+margin ||
-            Math.Abs(s-Door)<=6+margin && v>=WalkDepth-margin && v<170+margin;
-
-        internal bool WellWalk(int s,int v,int margin=0)
-        {
-            if (house.condition>=HousePlan.Condition.Abandoned) return false;
-            int path=end-(pile.yMin<well.y ? 32 : 17);
-            int d=v+Offset(s);
-            return s>=Door-margin && s<=path+5+margin && Math.Abs(v-WalkDepth)<=5+margin ||
-                Math.Abs(s-path)<=5+margin && v>=WalkDepth-margin && d<=well.y-9+margin ||
-                s>=path-margin && s<=start+well.x+5+margin && Math.Abs(d-well.y+14)<=5+margin;
-        }
 
         internal int Back(int s) => depth+skew*(s-start)/(end-start);
         // Полоса сада за постройками и вдоль межи. В заброшенном дворе
@@ -108,7 +95,7 @@ internal sealed partial class VillagePlan
             int u=s-start,back=Back(s);
             if (v<234 || v>=back-7 || u<8 || u>=end-start-8) return false;
             int reach=TreeGenerator.Reach(7,4);
-            if (StockClear(u,v+Offset(s),reach) || StockPath(u,v+Offset(s))) return false;
+            if (StockClear(u,v+Offset(s),reach) || PathAt(u,v)!=YardPath.None) return false;
             if (u>=pile.xMin-reach && v+Offset(s)<pile.yMax+reach) return false;
             if (u<shed.xMax+reach && v+Offset(s)<shed.yMax+reach) return false;
             if (bath.width>0 && u<bath.xMax+reach && v+Offset(s)<bath.yMax+reach) return false;
@@ -124,7 +111,7 @@ internal sealed partial class VillagePlan
             int face=int.MinValue;
             for (int i=s-extents.x;i<=s+extents.x;i++) face=Math.Max(face,side*lane.axis[i]);
             int near=face+lane.front+extents.y;
-            return lane.Point(s,hero ? Math.Max(Middle,near+24) : side*(near+Math.Max(WalkDepth+8,17+rnd.Ri(29))));
+            return lane.Point(s,hero ? Math.Max(Middle,near+24) : side*(near+Math.Max(22,17+rnd.Ri(29))));
         }
     }
 
@@ -222,7 +209,7 @@ internal sealed partial class VillagePlan
         return all.ToArray();
     }
 
-    Plot FindPlot(int x,int z,ref int clearance,out int street)
+    Plot FindPlot(int x,int z,ref int clearance,out int street,bool includeShoulder=false)
     {
         street=0;
         var list=nearby[x/Bin+z/Bin*Stride];
@@ -231,6 +218,17 @@ internal sealed partial class VillagePlan
         {
             int s=p.lane.S(x,z),i=Math.Clamp(s,p.start,p.end-1);
             int d=p.side*(p.lane.T(x,z)-p.lane.axis[i]);
+            // Только для рисунка травы продолжаем подход через условную границу
+            // дороги до ближайшего колеса. Центральный гребень остаётся общим.
+            if (includeShoulder && s==i && d>0 && d<=p.lane.half[s] && p.lane.tracks!=null)
+            {
+                ref readonly var section=ref p.lane.tracks[s-p.lane.start];
+                if (p.side*(p.lane.T(x,z)-section.center)>section.wheel)
+                {
+                    street=d;
+                    return p;
+                }
+            }
             int edge=Math.Max(Math.Abs(s-i),Math.Max(p.lane.half[i]+1-d,d-p.lane.front-p.Back(i)));
             clearance=Math.Min(clearance,edge);
             if (edge!=0) continue;

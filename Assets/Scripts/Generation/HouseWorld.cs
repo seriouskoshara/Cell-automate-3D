@@ -9,6 +9,7 @@ internal sealed class HouseWorld : IDisposable
     readonly HousePlan[] houses;
     readonly BlockModel wicket;
     readonly HashSet<Vector3Int> placed = new();
+    readonly HashSet<Vector3Int> placedFurniture = new();
     readonly HashSet<Vector3Int> placedCurtains = new();
     readonly HashSet<int> placedCables = new();
     readonly HashSet<int> placedNets = new();
@@ -112,6 +113,7 @@ internal sealed class HouseWorld : IDisposable
                     placedCurtains.Add(anchor);
             }
         }
+        manager.InstallFurniture(owner,houses,placedFurniture);
         if (village==null) return;
         InstallYardGates(village.wickets);
         InstallYardGates(village.stockGates);

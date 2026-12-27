@@ -171,7 +171,7 @@ internal sealed partial class VillagePopulation
         var start=Shoulder(c.body);
         var dir=(c.aimPoint-start).normalized;
         var muzzle=start+dir*(c.body.radius+vs);
-        if(range>RifleRange(c))
+        if(range>RifleRange(c) || c.target==hero && shooter.OffscreenAhead(c.body.Bounds.center))
         {
             CancelAim(c);
             return;

@@ -275,7 +275,7 @@ public partial class BodyManager
                     suspects++;
                     CheckComponent(j, y + DY[d], evtIdx);
                 }
-                for (int g = firstGroup; g < supGroups.Count && bodies.Count + candidates < maxBodies; g++)
+                for (int g = firstGroup; g < supGroups.Count && BudgetedBodies + candidates < maxBodies; g++)
                     if (FitsBody(supGroups[g].cells.Count)) candidates++;
             }
         }
@@ -287,7 +287,7 @@ public partial class BodyManager
             int n = grp.cells.Count;
             bool done = false;
 
-            if (FitsBody(n) && bodies.Count < maxBodies)
+            if (FitsBody(n) && BudgetedBodies < maxBodies)
             {
                 if (Detach(grp.cells, wholeComponent: true))
                 {

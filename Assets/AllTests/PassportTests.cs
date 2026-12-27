@@ -51,7 +51,7 @@ public static class PassportTests
                 bool floor=false;
                 for(int h=-1;h<=1;h++) floor|=reg.Walkable(col.ids[at+h*256]);
                 if(!floor) throw new InvalidOperationException($"С06а провал {p} • №{item.lot} → {item.purpose}");
-                for(int h=2;h<=12;h++)
+                for(int h=2;h<=ResidentLook.Clearance;h++)
                     if(reg.BlocksActor(col.ids[at+h*256],col.state[at+h*256]))
                         throw new InvalidOperationException($"С06а на пути {p} +{h} • №{item.lot} → {item.purpose}, {col.ids[at+h*256]}");
             }
@@ -115,13 +115,13 @@ public static class PassportTests
             foreach(var seat in place.seats)
             for(int x=-3;x<=3;x++)
             for(int z=-3;z<=3;z++)
-            for(int y=-1;y<13;y++)
+            for(int y=-1;y<ResidentLook.Clearance;y++)
                 Require((Read(seat+new Vector3Int(x,y,z))==0)==(y>=0),"С06а место "+seat);
             for(int i=0;i<4;i++)
             {
                 var seat=place.seats[i];
                 float across=Vector3.Dot(seat-place.center,place.along);
-                Require(across==(i%2==0?-8:7) && Vector3.Dot(seat-place.center,place.inward)==(i<2?-3:3),
+                Require(across==(i%2==0?-8:7) && Vector3.Dot(seat-place.center,place.inward)==(i<2?-4:4),
                     "С06а места напротив друг друга №"+number);
                 var edge=seat+place.along*(across<0?4:-4)+Vector3Int.up*7;
                 Require(Read(edge)==timber,"С06а расстояние до стола "+seat);

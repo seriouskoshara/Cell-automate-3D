@@ -68,7 +68,7 @@ internal sealed partial class VillagePopulation
         internal BlockModel dressed;
         internal ToolKind dressedTool;
         internal bool resizing;
-        internal float DesiredHeight => resident?.hasLook==true ? (resident.look.Height+morph.extra)/16f : profile.height;
+        internal float DesiredHeight => resident?.hasLook==true ? resident.look.HeightCells(morph.extra) : profile.height;
     }
 
     void UpdateShape(Creature c)

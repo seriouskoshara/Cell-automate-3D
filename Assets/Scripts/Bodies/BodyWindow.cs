@@ -37,10 +37,15 @@ public partial class BodyManager
         // У выключенного объекта PhysX может вернуть нулевую позицию.
         // Transform сохраняет мировое положение и во время выгрузки.
         Vector3 p = (b.go.activeSelf ? b.rb.position : b.go.transform.position) / wc.voxelSize;
-        float r = b.radius / wc.voxelSize;
+        float r = Mathf.Max(b.radius / wc.voxelSize,b.furnitureRadius);
         if (b.hinge != null)
             foreach (var mount in b.hinge.mounts)
                 if (!w.ContainsXZ(mount.cell.x, mount.cell.z)) return false;
+        return InsideWindow(p,r);
+    }
+
+    bool InsideWindow(Vector3 p,float r)
+    {
         return (w.MinX==0 || p.x-r>=w.MinX) && (w.MinZ==0 || p.z-r>=w.MinZ) &&
             (w.MaxX==VoxelWorld.MapSide || p.x+r<w.MaxX) && (w.MaxZ==VoxelWorld.MapSide || p.z+r<w.MaxZ);
     }

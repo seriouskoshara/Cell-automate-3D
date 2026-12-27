@@ -109,7 +109,7 @@ internal sealed class CombatHud
         // При точном прицеливании дуга уходит к цели, здоровье остаётся у героя.
         var tip=AimArc.HipTip(cam.WorldToScreenPoint(hero.pos+Vector3.up*(hero.height*.7f)));
         Vitals(hero.life,gun,tip,s);
-        if (gun!=null && hero.DodgeReady<1)
+        if (hero.DodgeReady<1)
         {
             float y=ScreenPoint(cam,hero.pos).y+32*s;
             Box(center.x-23*s,y-s,46*s,5*s,Ink);

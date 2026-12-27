@@ -79,7 +79,7 @@ internal sealed partial class VillagePopulation
     bool Traverse(Creature c,Vector3Int from,Vector3Int axis,out Vector3Int to)
     {
         to=from+axis;
-        int width=(int)c.diameter;
+        int width=Mathf.CeilToInt(c.diameter);
         int support=-3;
         for(int x=0;x<width;x++)
         for(int z=0;z<width;z++)
@@ -101,8 +101,10 @@ internal sealed partial class VillagePopulation
         return !BodyManager.NetBlocks(world,new Bounds(center,c.body.Bounds.size));
     }
 
-    Vector3 CellCenter(Creature c,Vector3Int p) =>
-        ((Vector3)p+new Vector3(c.diameter*.5f,0,c.diameter*.5f))*vs;
+    static Vector3 NodeOffset(Creature c) =>
+        new Vector3(1,0,1)*(.5f*Mathf.CeilToInt(c.diameter));
+
+    Vector3 CellCenter(Creature c,Vector3Int p) => ((Vector3)p+NodeOffset(c))*vs;
 
     void Plan(Creature c)
     {
@@ -111,7 +113,7 @@ internal sealed partial class VillagePopulation
         visited.Clear();
         frontier.Clear();
         c.plannedGoal=c.goal;
-        Vector3Int Node(Vector3 pos) => Vector3Int.RoundToInt(pos/vs-new Vector3(c.diameter*.5f,0,c.diameter*.5f));
+        Vector3Int Node(Vector3 pos) => Vector3Int.RoundToInt(pos/vs-NodeOffset(c));
         var start=Node(c.position);
         var end=Node(c.goal);
         int Distance(Vector3Int p) => Mathf.Abs(end.x-p.x)+Mathf.Abs(end.z-p.z)+Mathf.Abs(end.y-p.y);

@@ -28,10 +28,12 @@ internal static class VillageTests
                 }
                 return col.ids[(y<<8)+((z&15)<<4)+(x&15)];
             }
-            if (plan.cables.Count<2 || plan.cables.Count%2!=0)
+            plan.CheckGrid();
+            plan.CheckYardPaths();
+            if (plan.TrunkCount<2 || plan.TrunkCount%2!=0)
                 throw new InvalidOperationException("Нет парных проводов");
             var (a,b,sag)=plan.cables[0];
-            if (a.y!=ground+49 || b.y!=ground+49 || sag<2 || Read(a.x,a.y,a.z)!=rock || Read(b.x,b.y,b.z)!=rock ||
+            if (a.y!=ground+49 || b.y!=ground+49 || sag<=0 || Read(a.x,a.y,a.z)!=rock || Read(b.x,b.y,b.z)!=rock ||
                 Read(a.x,a.y-1,a.z)!=wood || Read(b.x,b.y-1,b.z)!=wood ||
                 Read((a.x+b.x)/2,ground+23,(a.z+b.z)/2)==rock)
                 throw new InvalidOperationException("Крепления и просвет под проводами "+seed);
@@ -79,7 +81,7 @@ internal static class VillageTests
         while (floor>=at-2*256 && Free(ids[floor])) floor-=256;
         if (floor<at-2*256 || library.materials[ids[floor]].kind is not (MatKind.Solid or MatKind.Powder))
             throw new InvalidOperationException($"Разрыв пути к дому {p}, профиль {ids[at-768]}/{ids[at-512]}/{ids[at-256]}/{ids[at]}/{ids[at+256]}/{ids[at+512]}");
-        for (int y=1;y<=12;y++)
+        for (int y=1;y<=ResidentLook.Clearance;y++)
             if (!Free(ids[floor+(y<<8)])) throw new InvalidOperationException("Перекрыт путь к дому "+p);
     }
 
@@ -196,9 +198,10 @@ internal static class VillageTests
             minSag=5, maxSag=5, wireId=20, poleId=catalog.stone, insulatorId=catalog.wood
         };
         var plan=new VillagePlan(catalog,library,seed,false,55,powerLines:settings);
-        if (plan.WireId!=20 || plan.cables.Count%3!=0 || plan.cables.Count/3<=original.cables.Count/2)
+        plan.CheckGrid();
+        if (plan.WireId!=20 || plan.TrunkCount%3!=0 || plan.TrunkCount/3<=original.TrunkCount/2)
             throw new InvalidOperationException("Ручной шаг опор или число проводов");
-        for (int i=0;i<plan.cables.Count;i+=3)
+        for (int i=0;i<plan.TrunkCount;i+=3)
         {
             var (a,b,sag)=plan.cables[i];
             var middle=plan.cables[i+1];
@@ -293,7 +296,7 @@ internal static class VillageTests
         Check(before.CheckStock()>0,"Хозяйственные постройки");
         report.AppendLine("PASS Хозяйства, межи, вместимость, места и калитки");
         CheckPowerLines(catalog,library,seed,before);
-        report.AppendLine("PASS Настройки ЛЭП, ручной шаг, три провода, материалы и отключение");
+        report.AppendLine("PASS ЛЭП от трансформатора до домов, мастерской и склада, шаг, три провода, материалы и отключение");
         var after=new VillagePlan(catalog,library,seed,true,55);
         RunTests.CheckRun(after,library,report);
         if(Application.isPlaying)
@@ -360,7 +363,7 @@ internal static class VillageTests
         var spawn=home.Local(before.spawn);
         for (int z=spawn.z-3;z<=spawn.z+3;z++)
         for (int x=spawn.x-3;x<=spawn.x+3;x++)
-        for (int y=1;y<=12;y++) Check(home.At(x,y,z)==0,"Старт в мебели");
+        for (int y=1;y<=ResidentLook.Clearance;y++) Check(!home.Occupied(x,y,z),"Старт в мебели");
         for (int z=(home.center.z-home.halfZ)>>4;z<=(home.center.z+home.halfZ)>>4;z++)
         for (int x=(home.center.x-home.halfX)>>4;x<=(home.center.x+home.halfX)>>4;x++)
         {
@@ -393,17 +396,19 @@ internal static class VillageTests
         try
         {
             var archive=new ColumnArchive(dir,fallen,seed,16);
-            foreach (var p in new[]{home.WallSample,home.bed-Vector3Int.up})
+            var bed=home.bed-Vector3Int.up;
+            Check(Read(bed.x,bed.y,bed.z)==0,"Кровать записана в колонку");
+            foreach (var p in new[]{home.WallSample,new Vector3Int(bed.x,home.center.y,bed.z)})
             {
                 a.Reset(p.x>>4,p.z>>4);
                 archive.Load(a);
                 int i=(p.y<<8)+((p.z&15)<<4)+(p.x&15);
-                Check(a.ids[i]!=0,"Нет исходной стены или кровати");
+                Check(a.ids[i]!=0,"Нет исходной стены или пола под кроватью");
                 a.ids[i]=0;
                 archive.Save(a);
                 b.Reset(a.x,a.z);
                 new ColumnArchive(dir,fallen,seed,16).Load(b);
-                Check(a.ids.AsSpan().SequenceEqual(b.ids),"Восстановился разрушенный предмет или стена");
+                Check(a.ids.AsSpan().SequenceEqual(b.ids),"Восстановился разрушенный пол или стена");
             }
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir,true); }
@@ -413,21 +418,155 @@ internal static class VillageTests
 
 internal sealed partial class VillagePlan
 {
+    internal void CheckGrid()
+    {
+        var graph=new Dictionary<Vector3Int,List<Vector3Int>>();
+        void Link(Vector3Int p,Vector3Int q)
+        {
+            if (!graph.TryGetValue(p,out var near)) graph.Add(p,near=new());
+            near.Add(q);
+        }
+        for (int i=0;i<poles.Count;i++)
+        {
+            var p=poles[i].foot;
+            var site=new Site(this,p.x,p.z);
+            Elevation(p.x,p.z,site,out int wet);
+            if (wet!=0 || site.track<=0 || site.asphalt || OnBridge(p.x,p.z) || StationDrive(p.x,p.z) ||
+                site.plot is Plot plot && Math.Abs(plot.lane.S(p.x,p.z)-plot.Entrance)<15)
+                throw new InvalidOperationException($"Опора в воде или на проезде {seed} {p}");
+            for (int j=0;j<lines.count;j++)
+            {
+                var clamp=ClampAt(i,j);
+                Link(p,clamp);
+                Link(clamp,p);
+            }
+        }
+        var column=new WorldColumn(16);
+        void Clamp(Vector3Int p)
+        {
+            column.Reset(p.x>>4,p.z>>4);
+            int at=(p.y<<8)+((p.z&15)<<4)+(p.x&15);
+            column.ids[at]=column.ids[at-256]=0;
+            WritePower(column);
+            if (column.ids[at]!=lines.insulatorId || column.ids[at-256]==0)
+                throw new InvalidOperationException($"Нет крепления ЛЭП {seed} {p}");
+        }
+        foreach (var (a,b,sag) in cables)
+        {
+            if ((a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z)<16 || (a-b).magnitude>270)
+                throw new InvalidOperationException($"Длина пролёта ЛЭП {seed} {a} — {b}");
+            Clamp(a);
+            Clamp(b);
+            Link(a,b);
+            Link(b,a);
+        }
+        var station=new Vector3Int(FarmX+78,Ground+36,FarmZ+100);
+        var connected=new HashSet<Vector3Int>();
+        var queue=new Queue<Vector3Int>();
+        queue.Enqueue(station);
+        while (queue.Count>0)
+        {
+            var p=queue.Dequeue();
+            if (!connected.Add(p)) continue;
+            foreach (var q in graph[p]) queue.Enqueue(q);
+        }
+        if (connected.Count!=graph.Count) throw new InvalidOperationException("Отдельная ветка ЛЭП "+seed);
+        foreach (var house in houses)
+        {
+            var mast=house.World(house.layout.X(house.layout.axis-9),36,-house.Z-1);
+            if (connected.Contains(mast)!=house.HasRoof)
+                throw new InvalidOperationException($"Ввод в дом {seed} {mast}");
+        }
+        for (int i=0;i<2;i++)
+            if (!connected.Contains(new Vector3Int(FarmX+104,Ground+36,FarmZ+130+i*150)))
+                throw new InvalidOperationException("Нет ввода в хоздвор "+seed);
+    }
+
     internal Vector3Int HomeWicket => plots[0].Front(plots[0].Entrance);
     internal Wicket HomeLeaf => wickets[0];
+
+    internal void CheckYardPaths()
+    {
+        var seen=new HashSet<Vector2Int>();
+        var queue=new Queue<Vector2Int>();
+        foreach (var plot in plots)
+        {
+            var start=plot.porchRoute[0];
+            var goal=plot.porchRoute[^1];
+            // Срезы поперёк подхода, в стороне от ворот и крыльца.
+            int samples=0,worn=0,width=0;
+            for (int i=plot.porchRoute.Count/4;i<plot.porchRoute.Count*3/4;i++)
+            {
+                var p=plot.porchRoute[i];
+                int s=plot.lane.S(p.x,p.z);
+                int v=plot.side*(plot.lane.T(p.x,p.z)-plot.lane.axis[s])-plot.lane.front;
+                int n=0;
+                for (int dv=-10;dv<=10;dv++)
+                {
+                    var footing=plot.SurfaceAt(s-plot.start,v+dv);
+                    if (footing is Footing.Board or Footing.Slab)
+                        throw new InvalidOperationException("Мощение поперёк палисадника "+p);
+                    if (footing!=Footing.Grass) n++;
+                }
+                if (n>0) worn++;
+                width+=n;
+                samples++;
+            }
+            if (plot.house.condition==HousePlan.Condition.InUse && !plot.blocked)
+            {
+                if (worn*10<samples*9 || width<samples*8)
+                    throw new InvalidOperationException($"След у жилого дома {start}, виден {worn}/{samples}, ширина {width/(float)samples}");
+                // Считаем реально примятую середину, без мягкой кромки.
+                void CheckLanding(int center,int d,bool alongFence=false)
+                {
+                    int count=0;
+                    for (int u=center-11;u<=center+11;u++)
+                        if (plot.SurfaceAt(u,alongFence ? d : d-plot.Offset(plot.start+u))>=Footing.Pressed) count++;
+                    if (count<11)
+                        throw new InvalidOperationException($"Узкий подход {start}, вход ({center},{d}), ширина {count}");
+                }
+                int gate=plot.Entrance-plot.start;
+                CheckLanding(gate,-3,alongFence:true);
+                CheckLanding(gate,4,alongFence:true);
+                CheckLanding(plot.Door-plot.start,plot.houseRear-2*plot.house.Z-14);
+                CheckLanding(gate,plot.shed.yMin-3);
+                if (plot.bath.width>0) CheckLanding((int)plot.bath.center.x,plot.bath.yMin-3);
+                foreach (var pen in plot.farm.pens) CheckLanding(pen.bounds.xMin+pen.Half,pen.bounds.yMin-3);
+            }
+            if ((plot.unusedPath || !plot.house.HasRoof) && (worn>0 ||
+                plot.SurfaceAt(plot.Entrance-plot.start,-1)!=Footing.Grass))
+                throw new InvalidOperationException("Протоптан вход в пустой двор "+start);
+            if (!plot.house.HasRoof || plot.unusedPath) continue;
+            // Проверяем связность свободного коридора независимо от износа травы.
+            seen.Clear();
+            queue.Enqueue(plot.Local(start.x,start.z));
+            while (queue.Count>0)
+            {
+                var q=queue.Dequeue();
+                if ((uint)q.x>=plot.end-plot.start || seen.Contains(q) ||
+                    plot.PathAt(q.x,q.y-plot.Offset(plot.start+q.x))==YardPath.None) continue;
+                seen.Add(q);
+                queue.Enqueue(q+Vector2Int.up);
+                queue.Enqueue(q+Vector2Int.down);
+                queue.Enqueue(q+Vector2Int.left);
+                queue.Enqueue(q+Vector2Int.right);
+            }
+            if (!seen.Contains(plot.Local(goal.x,goal.z)) ||
+                !seen.Contains(new Vector2Int(plot.Entrance-plot.start,plot.shed.yMin-1)) ||
+                plot.house.condition<=HousePlan.Condition.Empty && !seen.Contains(plot.well-13*Vector2Int.up))
+                throw new InvalidOperationException($"Обрыв дорожки на участке {plot.start}, семя {seed}");
+        }
+    }
 
     internal IEnumerable<Vector3Int> PathToStreet(HousePlan h)
     {
         var plot=Array.Find(plots,p=>p.house==h);
         var lane=plot.lane;
-        int walk=lane.front+Plot.WalkDepth;
-        int face=plot.side*(lane.T(h.center.x,h.center.z)-lane.axis[plot.Door])-h.Z;
-        for (int d=face;d>walk;d--)
-            yield return lane.Point(plot.Door,lane.axis[plot.Door]+plot.side*d);
-        for (int s=plot.Door;s>plot.Entrance;s--)
-            yield return lane.Point(s,lane.axis[s]+plot.side*walk);
-        for (int d=walk;d>=0;d--)
-            yield return lane.Point(plot.Entrance,lane.axis[plot.Entrance]+plot.side*d);
+        var route=new Walk();
+        route.Add(h.World(h.layout.X(h.layout.axis),0,-h.Z));
+        for (int i=plot.porchRoute.Count-1;i>=0;i--) route.Add(plot.porchRoute[i]);
+        route.Add(lane.Point(plot.Entrance,lane.axis[plot.Entrance]));
+        return route.Cells();
     }
 
     internal int ApproachHeight(int x,int z) => Ground+RoadLift(lanes[0].Edge(x,z));
@@ -479,7 +618,7 @@ internal sealed partial class VillagePlan
     internal void CheckTracks(Func<int,int,int,byte> read,int mud)
     {
         var lane=lanes[1];
-        int paired=0,lowest=Ground,highest=Ground,tracked=0,green=0;
+        int paired=0,lowest=Ground,highest=Ground,tracked=0,green=0,gateGreen=0,gateTrail=0;
         var found=new int[256];
         for (int s=Middle-128;s<Middle+128;s++)
         {
@@ -507,6 +646,14 @@ internal sealed partial class VillagePlan
             int ridge=Height(section.center);
             int left=Height(section.center-section.wheel),right=Height(section.center+section.wheel);
             if (left<ridge && right<ridge) paired++;
+            if (Math.Abs(s-plots[0].Entrance)<=9)
+            {
+                if (read(s,ridge+1,Mathf.RoundToInt(section.center))==grass) gateGreen++;
+                int z=lane.axis[s]+plots[0].side*lane.half[s];
+                int finish=GrassFinish(s,z);
+                if (read(s,Ground+1,z)==grass &&
+                    (finish==-(int)Finish.Pressed || finish==-(int)Finish.Trodden)) gateTrail++;
+            }
             if(section.wear>.95f)
             {
                 int a=Mathf.RoundToInt(section.center-section.wheel),b=Mathf.RoundToInt(section.center+section.wheel);
@@ -522,6 +669,8 @@ internal sealed partial class VillagePlan
             if (found[material]<4) throw new InvalidOperationException("На просёлке не хватает материала "+material);
         if (paired<128 || highest-lowest<2) throw new InvalidOperationException("Нет углублений от колёс");
         if (tracked==0 || green*2<tracked) throw new InvalidOperationException("Пустой гребень между колеями");
+        if (gateGreen<12 || gateTrail<4)
+            throw new InvalidOperationException($"Обрыв дёрна у калитки {seed}, гребень {gateGreen}, подход {gateTrail}");
         int pits=0,stones=0,bushes=0;
         foreach (var road in lanes)
         {
@@ -553,6 +702,10 @@ internal sealed partial class VillagePlan
 
     internal void CheckGrass(ColumnGenerator generator,StringBuilder report)
     {
+        for (int h=1;h<=2;h++)
+            if (VoxelRenderer.GrassColor(-(int)Finish.Straw,h)!=VoxelRenderer.GrassColor(0,h) ||
+                VoxelRenderer.GrassColor(-(int)Finish.Hay,h)!=VoxelRenderer.GrassColor(0,h))
+                throw new InvalidOperationException("Сухие пятна в скошенной траве");
         var col=new WorldColumn(16);
         var repeat=new WorldColumn(16);
         // Одинаковая полоса между домом и огородом на каждом участке.
@@ -573,7 +726,7 @@ internal sealed partial class VillagePlan
             for (int at=0;at<256;at++)
             {
                 int soil=(Ground<<8)+at;
-                if (col.ids[soil]!=dirt) continue;
+                if (col.ids[soil]!=dirt || col.ids[soil+256]!=0 && col.ids[soil+256]!=grass) continue;
                 samples[group]++;
                 int height=0;
                 while (col.ids[soil+((height+1)<<8)]==grass) height++;
@@ -590,7 +743,7 @@ internal sealed partial class VillagePlan
         }
         float Share(int g) => tall[g]/(float)Math.Max(1,samples[g]);
         for(int g=0;g<3;g++)
-            if(covered[g]<samples[g]*.6f) throw new InvalidOperationException("Слишком много голой земли во дворе "+g);
+            if(covered[g]!=samples[g]) throw new InvalidOperationException("Проплешины во дворе "+g);
         report.AppendLine($"PASS Покрытие травой во дворах {covered[0]}/{samples[0]}, {covered[1]}/{samples[1]}, {covered[2]}/{samples[2]}");
         if (Share(2)<=Share(0) || samples[1]>0 && (Share(1)<=Share(0) || Share(1)>=Share(2)) ||
             high==0 || shortGrass==0 || dry[2]==0 || dry[2]>=tall[2])
@@ -666,9 +819,10 @@ internal sealed partial class VillagePlan
                     col.ids[At(well)-15*256]!=water) throw new InvalidOperationException("Ворот или навес колодца");
                 for (int j=-3;j<=3;j++)
                 {
-                    var q=well+along*j-14*inward;
+                    var q=well+along*j-11*inward;
                     int at=At(q);
-                    if (!RoadGround(col.ids[at]) || col.ids[at+256]!=0)
+                    if (Math.Abs(j)<=2 && col.ids[at]!=wood ||
+                        col.ids[at+256]!=0 && col.ids[at+256]!=grass)
                         throw new InvalidOperationException("Нет подхода к колодцу "+q);
                 }
             }
@@ -714,10 +868,24 @@ internal sealed partial class VillagePlan
             {
                 int index=At(post);
                 for (int y=1;y<=HouseFurniture.WicketHeight;y++)
-                    if (col.ids[index+256*y]!=(plot.wireFront ? steel : wood)) throw new InvalidOperationException("Нет опоры калитки "+post);
+                    if (col.ids[index+256*y]!=(plot.wire ? steel : wood)) throw new InvalidOperationException("Нет опоры калитки "+post);
             }
             var fence=new HashSet<int>();
-            if (plot.wireFront)
+            if (gate.finish!=plot.fencePaint) throw new InvalidOperationException("Цвет калитки "+left);
+            foreach (var point in new[]{plot.Front(plot.start+4),plot.Front(plot.start)+
+                plot.side*28*(lane.vertical ? Vector3Int.right : Vector3Int.forward),
+                plot.Front(plot.start+4)+plot.side*plot.Back(plot.start+4)*(lane.vertical ? Vector3Int.right : Vector3Int.forward)})
+            {
+                if (plot.wire)
+                {
+                    if (plot.netPosts.Count==0 || col.ids[At(point)+3*256]==wood)
+                        throw new InvalidOperationException("Штакетник на участке с сеткой "+point);
+                }
+                else if (plot.netPosts.Count!=0 || col.ids[At(point)+3*256]!=wood ||
+                    FinishAt(point.x,Ground+3,point.z,wood)!=-(int)plot.fencePaint)
+                    throw new InvalidOperationException("Несогласованная ограда "+point);
+            }
+            if (plot.wire)
                 foreach (var frame in nets)
                 {
                     var a=frame.a; var b=frame.b;
@@ -732,7 +900,7 @@ internal sealed partial class VillagePlan
                 int at=At(p),u=s-plot.start;
                 bool closed=col.ids[at+3*256]==wood || col.ids[at+3*256]==steel || fence.Contains(s);
                 bool entry=Math.Abs(s-plot.Entrance)<=HouseFurniture.WicketWidth/2;
-                if (closed==entry) throw new InvalidOperationException($"Лишний или закрытый вход {p}, смещение {u}, сетка {plot.wireFront}, столб {plot.netPosts.Contains(p)}");
+                if (closed==entry) throw new InvalidOperationException($"Лишний или закрытый вход {p}, смещение {u}, сетка {plot.wire}, столб {plot.netPosts.Contains(p)}");
                 if (entry)
                 {
                     for (int d=lane.half[s]+1;d<lane.front;d++)
@@ -740,25 +908,25 @@ internal sealed partial class VillagePlan
                         var q=lane.Point(s,lane.axis[s]+plot.side*d);
                         q.y=ApproachHeight(q.x,q.z);
                         int top=At(q);
-                        bool ground=lane==lanes[0] ? col.ids[top]==gravel : RoadGround(col.ids[top]);
-                        if (!ground || col.ids[top+256]!=0)
+                        bool sill=plot.AtSill(q.x,q.z) && col.ids[top]==wood;
+                        if (!sill && !RoadGround(col.ids[top]) || col.ids[top+256]!=0 && col.ids[top+256]!=grass)
                             throw new InvalidOperationException("Покрытие или препятствие на въезде "+q);
                     }
                     if (lane.tracks!=null)
                     {
                         var edge=lane.Point(s,lane.axis[s]+plot.side*lane.half[s]);
                         int shoulder=At(edge);
-                        if (!RoadGround(col.ids[shoulder]) || col.ids[shoulder+256]!=0)
+                        if (!RoadGround(col.ids[shoulder]) || col.ids[shoulder+256]!=0 && col.ids[shoulder+256]!=grass)
                             throw new InvalidOperationException("Въезд не соединён с дорогой "+edge);
                     }
                     at=At(p);
                     for (int y=1;y<=12;y++)
                     {
                         byte id=col.ids[at+y*256];
-                        if (id!=0) throw new InvalidOperationException("Занят вход во двор "+p);
+                        if (id!=0 && id!=grass) throw new InvalidOperationException("Занят вход во двор "+p);
                     }
                 }
-                else if (plot.wireFront)
+                else if (plot.wire)
                 {
                     if (col.ids[at+4*256]==ChainLink.Id) throw new InvalidOperationException("Сплошная рабица "+p);
                     if (plot.netPosts.Contains(p))

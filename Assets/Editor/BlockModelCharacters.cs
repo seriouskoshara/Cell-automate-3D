@@ -206,7 +206,7 @@ public partial class BlockModelWindow
         {
             roster=ResidentRoster.Read(characterWorld,rosterSeed,lib);
             rosterNames=new[]{"Свободная сборка"}.Concat(roster.Select(r=>
-                $"Двор {r.lot} · {r.name} · {r.age}"+(r.assigned?" ✦":""))).ToArray();
+                (r.id==0?"Игрок · ":"")+$"Двор {r.lot} · {r.name} · {r.age}"+(r.assigned?" ✦":""))).ToArray();
             int i=Array.FindIndex(roster,r=>preferred<0 ? r.name=="Василий" : r.id==preferred);
             ChooseResident(i<0?Math.Min(roster.Length,1):i+1);
             if(roster.Length==0)rosterError="В этой деревне нет жителей";

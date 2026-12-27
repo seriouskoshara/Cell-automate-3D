@@ -69,9 +69,7 @@ internal sealed partial class VillagePlan
         var p=plots[home];
         var lane=p.lane;
         var gate=yards[home].gate;
-        var door=p.house.entry;
         int s=p.Entrance;
-        route.Add(new Vector3Int(door.x,Ground,door.z));
         Vector3Int Road(int u)
         {
             int axis=lane.tracks==null?lane.axis[u]:Mathf.RoundToInt(lane.tracks[u-lane.start].center);
@@ -90,9 +88,7 @@ internal sealed partial class VillagePlan
             }
             route.Add(to);
         }
-        Vector3Int Bend(int u)=>lane.Point(u,lane.axis[u]+p.side*(lane.front+Plot.WalkDepth));
-        for(int u=p.Door;u!=s;u+=Math.Sign(s-p.Door)) route.Add(Bend(u));
-        route.Add(Bend(s));
+        for(int i=p.porchRoute.Count-1;i>0;i--) route.Add(p.porchRoute[i]);
         route.Add(gate);
         if(Array.IndexOf(data.closedGates,home)>=0) return route.Reject($"Перекрыта калитка №{home}",gate);
         if(place.pier ? lane!=lanes[1] : yards[home].street!=place.street)

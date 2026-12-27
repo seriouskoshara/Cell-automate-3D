@@ -105,6 +105,8 @@ public static class ShotgunCheck
         UnityEngine.Object.Destroy(equipped);
         var shader = Shader.Find("Hidden/ShotVoxel");
         if (!shader || ShaderUtil.ShaderHasError(shader)) throw new Exception("ShotVoxel");
+        shader=Shader.Find("Hidden/ShotHalo");
+        if(!shader || ShaderUtil.ShaderHasError(shader)) throw new Exception("ShotHalo");
         CheckParticles();
         var lib = AssetDatabase.LoadAssetAtPath<MaterialLibrary>("Assets/MaterialLibrary.asset");
         var reg = new MaterialRegistry();

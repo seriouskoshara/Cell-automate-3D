@@ -22,8 +22,8 @@ public class Shooter
     float stillTime,focusTime;
     Vector3 previousPosition;
     bool onHull;
-    internal bool CanBreach => fp.HullDamage(gun.Preview(0).round.ContactEnergy)>0 ||
-        fp.HullDamage(gun.Preview(1).round.ContactEnergy)>0;
+    internal bool CanBreach => fp.HullDamage(gun.ContactPreview(0).energy)>0 ||
+        fp.HullDamage(gun.ContactPreview(1).energy)>0;
     internal void DrawRunHud() => hud.Draw(gun,ReloadRate,library,fp);
     float ReloadRate => gun.coldGrip && player.life.surface[reg.surfaces.fire]>0 ? 1 : player.life.surface.Reload;
     internal void ResetRun()
@@ -38,15 +38,20 @@ public class Shooter
         active=true;
     }
     readonly WeaponWorkshop workshop;
-    public bool Editing => workshop.open;
-    public void Draw()
+    public bool Editing { get=>workshop.open; internal set=>workshop.open=value; }
+    public void Draw(Rect area)
     {
-        workshop.Draw(gun);
+        workshop.Draw(gun,area);
     }
-    readonly WeaponMount mount;
+    WeaponMount mount;
+    internal void BindWeapon()
+    {
+        mount = new WeaponMount(player.Actor);
+        mount.SetVisible(active && !player.Climbing);
+    }
     readonly AimArc arc = new AimArc();
-    float aimDistance = .24f;
     internal bool MouseLook => arc.Visible;
+    internal bool OffscreenAhead(Vector3 position) => cam != null && cam.OffscreenAhead(position, player.pos);
     internal void DrawAim() => arc.Draw(gun);
 
     internal void StopAiming()
@@ -75,15 +80,14 @@ public class Shooter
     }
     public void Clear() => proj.Clear();
     public string Label => "F кисть / оружие · G мастерская" + (active ?
-        $" · ТОЗ-БМ {gun.Next + 1}/{gun.programs.Length} · Shift по цели · ПКМ уклонение · L зарядить" +
+        $" · ТОЗ-БМ {gun.Next + 1}/{gun.programs.Length} · ПКМ прицел · Shift бег · 2×Shift рывок · L зарядить" +
         (gun.Remaining > 0 ? $" · зарядка {gun.Remaining:F1}" : "") : "");
 
     public Shooter(VoxelWorld world, MaterialRegistry registry, FreeParticles particles,
                    PlayerController p, CameraController c, CellOperations ops, MaterialLibrary library)
     {
         w = world; reg = registry; fp = particles; player = p; cam = c;
-        mount = new WeaponMount(player.Actor);
-        mount.SetVisible(false);
+        BindWeapon();
         if (player.Actor) player.Actor.Posed += DrawMounted;
         this.library=library;
         gun = new Shotgun(library, reg);
@@ -106,7 +110,7 @@ public class Shooter
     {
         var round=ResidentRound;
         w.sound?.Shot((start+barrel)*w.sound.Scale,round,false);
-        proj.MuzzleFlash(start+barrel,direction);
+        proj.MuzzleFlash(start+barrel,direction,round);
         proj.Spawn(start,direction*round.speed,target,round,barrel,id);
     }
 
@@ -132,44 +136,40 @@ public class Shooter
             w.sound?.Play("Cartridge",SoundBus.Weapon,player.pos,.64f,12,local:true);
         if(reloadBefore>0 && gun.Remaining<=0) w.sound?.Reload(player.pos,true,true);
         if (dt > 0 && !player.life.Dead && gun.Shield) fp.ReflectIncoming((player.pos + Vector3.up * player.height * .5f) / vs, player.height * .65f / vs);
+        proj.ownerPosition=(player.pos+Vector3.up*player.height*.7f)/vs;
         if (dt > 0) proj.Step(dt);
         proj.Render(vs);
         if(observing) { StopAiming(); return; }
 
-        bool toggle = false, cyc = false, fire = false, reload = false, precise;
-        float mouseY;
+        bool toggle = false, fire = false, reload = false;
+        bool precise = cam.Aiming;
         bool typing = !Editing && GUIUtility.keyboardControl != 0;
 
 #if ENABLE_INPUT_SYSTEM
         var kb = Keyboard.current; var ms = Mouse.current;
         if (kb == null || ms == null) { StopAiming(); return; }
-        if (!typing) { toggle = kb.fKey.wasPressedThisFrame; cyc = kb.gKey.wasPressedThisFrame; }
+        if (!typing) toggle = kb.fKey.wasPressedThisFrame;
         fire = ms.leftButton.wasPressedThisFrame;
-        precise = kb.shiftKey.isPressed;
         reload = !typing && kb.lKey.wasPressedThisFrame;
-        mouseY = ms.delta.ReadValue().y;
 #else
-        if (!typing) { toggle = Input.GetKeyDown(KeyCode.F); cyc = Input.GetKeyDown(KeyCode.G); }
+        if (!typing) toggle = Input.GetKeyDown(KeyCode.F);
         fire = Input.GetMouseButtonDown(0);
-        precise = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
         reload = !typing && Input.GetKeyDown(KeyCode.L);
-        mouseY = Input.GetAxisRaw("Mouse Y") * 10f;
 #endif
 
         if(fp.combat?.population?.Run==true)
         {
-            toggle=cyc=false;
+            toggle=false;
             stillTime=(player.pos-previousPosition).sqrMagnitude>.000001f ? 0 : stillTime+dt;
             previousPosition=player.pos;
             gun.moving=stillTime<.3f;
             focusTime=precise ? focusTime+dt : 0;
-            if(gun.scope && focusTime<.2f) precise=false;
+            if(focusTime<gun.FocusTime) precise=false;
             if(fp.combat.population.Ended) { workshop.open=false; StopAiming(); return; }
         }
-        if (cyc) workshop.open = !workshop.open;
         if (toggle && !Editing) active = !active;
         mount.SetVisible(active && !player.Climbing);
-        if (player.life.Dead || player.Climbing || dt <= 0 || !active || overUI || Editing || typing || cyc || !Application.isFocused)
+        if (player.life.Dead || player.Climbing || dt <= 0 || !active || overUI || Editing || typing || !Application.isFocused)
         {
             StopAiming();
             return;
@@ -180,9 +180,7 @@ public class Shooter
         Vector3 target = muzzle + CameraController.Heading(cam.yaw);
         if (precise)
         {
-            float height = Mathf.Max(1, cam.cam.pixelHeight);
-            if (MouseLook) aimDistance = Mathf.Clamp(aimDistance + mouseY / height, .02f, .47f);
-            point.y = Mathf.Min(point.y + aimDistance * height, cam.cam.pixelRect.yMax - 8);
+            point = cam.AimPoint;
             target = PreciseTarget(cam.cam.ScreenPointToRay(point), muzzle, vs, viewLimit);
         }
         if (precise && gun.mark.HasValue && gun.Next==1 && !reload)
@@ -241,6 +239,7 @@ public class Shooter
     {
         bool marked=precise && gun.mark.HasValue && gun.Next==1;
         if (!gun.Fire(out var shot)) return;
+        proj.ActivateRemote();
         w.sound?.Shot(muzzle*vs,shot.round,true,shot.muzzles,shot.copies);
         Vector3 dir = (target - muzzle).normalized;
         Quaternion aim = Quaternion.LookRotation(dir);
@@ -249,32 +248,22 @@ public class Shooter
             player.Actor.PoseForShot(dir);
             mount.Hinge(0);
         }
-        var r = shot.round;
-        if(marked) r.guided=true;
         // Приклад отклоняет весь веер, сохраняя интервалы между копиями.
-        Vector2 fanSpread = shot.copies > 1 ? Random.insideUnitCircle * r.spread : Vector2.zero;
+        float deviation=precise ? .2f : shot.round.spread;
+        Vector2 fanSpread = shot.copies > 1 ? Random.insideUnitCircle * deviation : Vector2.zero;
         for (int i = 0; i < shot.Count; i++)
         {
+            var r=shot.Branch(i);
+            if(marked) r.guided=true;
             int muzzleIndex = shot.Muzzle(i);
             float offset = (muzzleIndex - (gun.Muzzles - 1) * .5f) * .65f;
             Vector3 start = muzzle + aim * new Vector3(offset, 0, 0);
             Vector3 end = mount.Ready ? mount.Muzzle(muzzleIndex) / vs : start + dir * 5;
             if (mount.Ready) start = end - mount.Left.forward * (4 * mount.Scale / vs);
             // Первые снаряды обходят все стволы, затем идут копии от делителей.
-            if (i < shot.muzzles) proj.MuzzleFlash(end,end-start);
-            // Прямой выстрел идёт параллельно прицелу из каждого дула.
-            Vector3 aimPoint = precise ? target : end + dir * r.range;
-            Vector3 path = aimPoint - end;
-            Quaternion launch = precise && Vector3.Dot(path,dir) > 0 ? Quaternion.LookRotation(path) : aim;
-            var split = shot.SplitOffset(i);
-            Vector3 lateral = launch * new Vector3(split.x, split.y, 0);
-            aimPoint += lateral * path.magnitude;
-            Vector2 spread = shot.copies > 1 ? fanSpread : Random.insideUnitCircle * r.spread;
-            if (!precise) spread.x = 0;
-            Vector3 localDir = new Vector3(split.x, split.y, 1).normalized;
-            Vector3 velocity = launch * Quaternion.Euler(spread.x, spread.y, 0) * localDir * r.speed;
-            if (precise) velocity.y += .5f * r.gravity * path.magnitude / r.speed;
-            proj.Spawn(start, velocity, aimPoint, r, end - start);
+            if (i < shot.muzzles) proj.MuzzleFlash(end,end-start,r,muzzleIndex);
+            Vector2 spread=shot.copies>1 ? fanSpread : Random.insideUnitCircle*deviation;
+            Launch(proj,shot,i,r,start,end,target,dir,precise,spread);
         }
         fp.combat?.population?.Noise(player.pos,48);
         player.ShowShot(dir);
@@ -282,6 +271,25 @@ public class Shooter
         {
             w.sound?.Reload(player.pos,true,false);
         }
+    }
+
+    internal static void Launch(Projectiles proj,Shotgun.Shot shot,int i,GunRound r,Vector3 start,
+        Vector3 end,Vector3 target,Vector3 dir,bool precise,Vector2 spread)
+    {
+        Quaternion aim=Quaternion.LookRotation(dir);
+        // Прямой выстрел идёт параллельно прицелу из каждого дула.
+        Vector3 aimPoint = precise ? target : end + dir * r.range;
+        Vector3 path = aimPoint - end;
+        Quaternion launch = precise && Vector3.Dot(path,dir) > 0 ? Quaternion.LookRotation(path) : aim;
+        var split = shot.SplitOffset(i);
+        Vector3 lateral = launch * new Vector3(split.x, split.y, 0);
+        aimPoint += lateral * path.magnitude;
+
+        if (!precise) spread.x = 0;
+        Vector3 localDir = new Vector3(split.x, split.y, 1).normalized;
+        Vector3 velocity = launch * Quaternion.Euler(spread.x, spread.y, 0) * localDir * r.speed;
+        if (precise) velocity.y += .5f * r.gravity * path.magnitude / r.speed;
+        proj.Spawn(start, velocity, aimPoint, r, end - start);
     }
 
     bool IsSolidCell(int x, int y, int z)

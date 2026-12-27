@@ -128,8 +128,13 @@ public static class ResidentTests
         using var catalog=new HouseCatalog(library,null);
         var plan=new VillagePlan(catalog,library,777,false,55,settings:new VillageCatalog{controlStreet=true});
         using var p=new VillagePopulation(plan,.25f);
+        var player=p.ReadRoster().Single(r=>r.id==0);
+        Check(player.lot==0 && player.look.Equals(p.residents[0].look) && player.name!="Герой" &&
+            player.look.BaseHeight==12*16 && !p.all.Any(c=>c.root==0),"Житель игрока и отсутствие двойника");
+        Check(VillagePopulation.PlayerResident(plan,.25f).look.Equals(player.look),"Игрок без активных NPC");
         var people=p.all.Where(c=>c.Person).ToArray();
-        Check(people.Length>4 && people.All(c=>c.resident.hasLook && Mathf.Abs(c.height-c.profile.height)<=5/16f),"Рост в деревне");
+        Check(people.Length>4 && people.All(c=>c.resident.hasLook && Mathf.Abs(c.height-c.profile.height)<=.376f &&
+            Mathf.Approximately(c.height,c.resident.look.Height*1.2f/16f) && c.height<=HouseLayout.DoorHeight),"Рост в деревне");
         Check(people.GroupBy(c=>c.profile.height).All(g=>g.Select(c=>c.height).Distinct().Count()>1),"Разброс роста");
         var mother=people.Single(c=>c.name=="Мария").resident;
         foreach(var c in people.Where(c=>c.name=="Анна" || c.name=="Пётр"))
@@ -144,7 +149,8 @@ public static class ResidentTests
         customized.hair=ResidentLook.Hair.Каре;
         customized.upper=ResidentLook.Fabric.Песочный;
         var settings=new VillageCatalog {controlStreet=true,appearances=new[] {
-            new ResidentAssignment{seed=777,controlStreet=true,id=mother.id,look=customized}
+            new ResidentAssignment{seed=777,controlStreet=true,id=mother.id,look=customized},
+            new ResidentAssignment{seed=777,controlStreet=true,id=0,look=player.look}
         }};
         var editedPlan=new VillagePlan(catalog,library,777,false,55,settings:settings);
         settings.appearances[0]=default;
@@ -152,6 +158,7 @@ public static class ResidentTests
         {
             var result=modified.ReadRoster().Single(r=>r.id==mother.id);
             Check(result.assigned && result.look.Equals(customized),"Облик из настроек мира");
+            Check(modified.residents[0].assigned,"Закрепление игрока в редакторе жителей");
         }
         using var replay=new VillagePopulation(plan,.25f);
         Check(original.SequenceEqual(replay.all.Where(c=>c.Person).Select(c=>c.resident.look)),"Повторяемость");
