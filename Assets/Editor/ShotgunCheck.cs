@@ -9,12 +9,23 @@ public static class ShotgunCheck
     static ShotgunCheck()
     {
         EditorApplication.playModeStateChanged += state => {
-            if (state != PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Key,false)) return;
-            SessionState.SetBool(Key,false);
+            if (state != PlayModeStateChange.EnteredPlayMode) return;
+            string suite=SessionState.GetString(Key,"");
+            if(suite.Length==0)return;
+            SessionState.EraseString(Key);
             try
             {
-                Smoke();
-                Debug.Log("SHOTGUN PASS");
+                if(suite==nameof(Batch))
+                {
+                    Smoke();
+                    Debug.Log("SHOTGUN PASS");
+                }
+                else
+                {
+                    var lib=AssetDatabase.LoadAssetAtPath<MaterialLibrary>("Assets/MaterialLibrary.asset");
+                    if(suite==nameof(GraphUI))LootBenchView.CheckGraph(lib);
+                    else RemasterTests.Run(lib,Enum.Parse<RemasterTests.Suite>(suite));
+                }
                 EditorApplication.Exit(0);
             }
             catch (Exception e)
@@ -25,12 +36,19 @@ public static class ShotgunCheck
         };
     }
 
-    public static void Batch()
+    static void StartChecks(string suite)
     {
         if (!Application.isBatchMode) throw new InvalidOperationException();
-        SessionState.SetBool(Key,true);
+        SessionState.SetString(Key,suite);
         EditorApplication.EnterPlaymode();
     }
+    public static void Batch()=>StartChecks(nameof(Batch));
+    public static void GraphUI()=>StartChecks(nameof(GraphUI));
+    public static void Remaster()=>StartChecks(nameof(RemasterTests.Suite.All));
+    public static void Programs()=>StartChecks(nameof(RemasterTests.Suite.Programs));
+    public static void Contact()=>StartChecks(nameof(RemasterTests.Suite.Contact));
+    public static void Targets()=>StartChecks(nameof(RemasterTests.Suite.Targets));
+    public static void Breach()=>StartChecks(nameof(RemasterTests.Suite.Breach));
 
     static void Smoke()
     {
@@ -57,7 +75,7 @@ public static class ShotgunCheck
             throw new Exception("Duplicate preview gun");
         UnityEngine.Object.Destroy(fallback);
         if (!mount.Ready || Mathf.Abs(Vector3.Distance(mount.Left.position,mount.Right.position) -
-            .75f * actor.ModelUnit) > .001f) throw new Exception("Muzzle spacing");
+            .75f * actor.ModelUnit * weapon.mountedScale) > .001f) throw new Exception("Muzzle spacing");
         var tip = mount.Left.position;
         mount.Hinge(32);
         if (mount.Left.position.y >= tip.y) throw new Exception("Barrel hinge");
@@ -107,6 +125,10 @@ public static class ShotgunCheck
         if (!shader || ShaderUtil.ShaderHasError(shader)) throw new Exception("ShotVoxel");
         shader=Shader.Find("Hidden/ShotHalo");
         if(!shader || ShaderUtil.ShaderHasError(shader)) throw new Exception("ShotHalo");
+        shader=Shader.Find("Hidden/ShotStreak");
+        if(!shader || ShaderUtil.ShaderHasError(shader)) throw new Exception("ShotStreak");
+        shader=Resources.Load<Shader>("AimCone");
+        if(!shader || !shader.isSupported || ShaderUtil.ShaderHasError(shader)) throw new Exception("AimCone");
         CheckParticles();
         var lib = AssetDatabase.LoadAssetAtPath<MaterialLibrary>("Assets/MaterialLibrary.asset");
         var reg = new MaterialRegistry();

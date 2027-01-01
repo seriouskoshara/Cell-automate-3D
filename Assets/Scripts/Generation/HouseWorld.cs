@@ -17,10 +17,13 @@ internal sealed class HouseWorld : IDisposable
     internal HousePlan Home => village?.home ?? houses[0];
     internal readonly Vector3Int spawn;
 
-    internal static string StandError(int x, int y, int z) =>
-        x < 128 || z < 128 || y < 4 + HousePlan.Height
-            ? $"Для стенда дома нужен размер сетки от 128 × {4 + HousePlan.Height} × 128."
-            : null;
+    internal static string StandError(int x,int y,int z,EstateSettings settings=null)
+    {
+        bool upper=settings?.enabled==true&&settings.era>=2&&
+            settings.architecture is EstateType.Tower or EstateType.Unfinished;
+        int height=upper?EstatePlan.DoubleStandHeight:4+HousePlan.Height;
+        return x<128||z<128||y<height?$"Для стенда дома нужен размер сетки от 128 × {height} × 128.":null;
+    }
 
     internal HouseWorld(WorldController owner, VoxelWorld w, int seed, SettlementMode mode)
     {
@@ -29,20 +32,29 @@ internal sealed class HouseWorld : IDisposable
         {
             if (mode==SettlementMode.House)
             {
-                string error = StandError(w.sx, w.sy, w.sz);
+                string error = StandError(w.sx,w.sy,w.sz,owner.estates);
                 if (error != null) throw new ArgumentException(error);
                 // В коротком окне оставляем перед дверью место для старта и взмаха створки.
                 bool alongZ=(owner.houseTurns&1)==0;
                 int space=((alongZ ? w.sz : w.sx)-1)/2;
                 int shift=Math.Max(0,HouseLayout.Extents(seed).y+HousePlan.EntryDistance+3-space);
                 var center=new Vector3Int(w.sx/2,4,w.sz/2)+HousePlan.Rotate(Vector3Int.forward*shift,owner.houseTurns);
-                var house=new HousePlan(catalog,seed,center,owner.houseTurns);
+                HousePlan house;
+                if(owner.estates?.enabled==true){
+                    var plan=new EstatePlan(seed,0,owner.estates,HousePlan.Condition.InUse,HousePlan.Household.Single,
+                        hero:true,allowTower:w.sy>=EstatePlan.DoubleStandHeight);
+                    if(w.sy<plan.height+4)throw new ArgumentException($"Для дома нужно {plan.height+4} клеток по высоте");
+                    int distance=plan.depth/2+HousePlan.EntryDistance+4;
+                    int extra=Math.Max(0,distance-space);
+                    center=new Vector3Int(w.sx/2,4,w.sz/2)+HousePlan.Rotate(Vector3Int.forward*extra,owner.houseTurns);
+                    house=new HousePlan(catalog,plan,center,owner.houseTurns);
+                }else house=new HousePlan(catalog,seed,center,owner.houseTurns);
                 houses=new[]{house};
                 spawn=house.entry;
             }
             else
             {
-                village=new VillagePlan(catalog,owner.library,seed,mode==SettlementMode.Impact,owner.occupiedPercent,owner.playerDiameterCells,owner.powerLines,owner.villageCatalog);
+                village=new VillagePlan(catalog,owner.library,seed,mode==SettlementMode.Impact,owner.occupiedPercent,owner.playerDiameterCells,owner.powerLines,owner.villageCatalog,owner.estates);
                 houses=village.houses;
                 wicket=catalog.CreateWicket(owner.library);
                 spawn=village.spawn;
@@ -82,7 +94,7 @@ internal sealed class HouseWorld : IDisposable
                 continue;
             }
             var p=house.Local(new Vector3Int(x,house.center.y,z));
-            for (int y=0;y<HousePlan.Height;y++)
+            for (int y=0;y<house.Layers;y++)
             {
                 byte m=house.At(p.x,y,p.z);
                 if (m!=0) ops.Create(w.Idx(x,y+house.center.y,z),m);
@@ -103,6 +115,7 @@ internal sealed class HouseWorld : IDisposable
         foreach (var h in houses)
         {
             Install(h.door,h.anchor,h.across);
+            foreach(var d in h.otherDoors)Install(d.door,d.anchor,d.across);
             foreach (var (anchor,inward,room) in h.curtains)
             {
                 if (!w.ContainsXZ(anchor.x-6,anchor.z-6) || !w.ContainsXZ(anchor.x+6,anchor.z+6) ||
@@ -115,6 +128,7 @@ internal sealed class HouseWorld : IDisposable
         }
         manager.InstallFurniture(owner,houses,placedFurniture);
         if (village==null) return;
+        foreach(var service in village.utilityDoors)Install(service.door,service.anchor,service.across);
         InstallYardGates(village.wickets);
         InstallYardGates(village.stockGates);
         void InstallYardGates(List<VillagePlan.Wicket> gates)

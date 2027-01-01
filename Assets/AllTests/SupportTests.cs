@@ -89,6 +89,42 @@ public partial class BodyManager
             }
             bool dropped = bm.haloUsed == 0 && plate.rb.position.y < 0;
             report.AppendLine("S17 Удаление пола будит плиту и убирает коллайдеры => " + (dropped ? "PASS" : "FAIL"));
+
+            for (int z=0;z<16;z+=2)
+                for (int x=0;x<16;x+=2) e.ops.Create(e.w.Idx(x,1,z),fix.idStone);
+            // Точный порядок важен для повторного использования коллайдеров.
+            var random=new System.Random(777);
+            var filled=new bool[VoxelWorld.ChunkVolume];
+            var rows=new ushort[VoxelWorld.ChunkSize*VoxelWorld.ChunkSize];
+            bool same=true;
+            bool[] used=null;
+            int[] reference=null;
+            for(int density=0; density<=16 && same; density++)
+            {
+                Array.Clear(rows,0,rows.Length);
+                for(int j=0;j<filled.Length;j++)
+                {
+                    filled[j]=random.Next(16)<density;
+                    if(filled[j])rows[j>>VoxelWorld.ChunkBits]|=(ushort)(1<<(j&VoxelWorld.ChunkMask));
+                }
+                int n=VoxelWorld.ChunkSize;
+                int count=Greedy(filled,n,n,n,ref used,ref reference);
+                same=bm.TerrainBoxes(rows)==count;
+                for(int j=0;j<count*6 && same;j++)same=reference[j]==bm.boxBuf[j];
+            }
+            report.AppendLine("S17a Разбиение чанка совпадает с обычным при 17 плотностях => "+(same?"PASS":"FAIL"));
+
+            var chunk=new TerrainChunk();
+            ulong corner=TerrainMask(0,0,0,3,3,3);
+            bm.UpdateTerrain(0,chunk,.25f,columns,false,corner);
+            bool filtered=chunk.boxes.Count==4;
+            var neighbor=filtered ? chunk.boxes[1].box : null;
+            e.ops.Clear(e.w.Idx(0,1,0));
+            bm.UpdateTerrain(0,chunk,.25f,columns,false,corner);
+            filtered &= chunk.boxes.Count==3 && chunk.boxes[0].box==neighbor;
+            bm.UpdateTerrain(0,chunk,.25f,columns,false,TerrainMask(12,0,12,15,3,15));
+            filtered &= chunk.boxes.Count==4 && chunk.boxes.TrueForAll(b=>b.box.center.x>=3 && b.box.center.z>=3);
+            report.AppendLine("S17b Коллайдеры плотного чанка при выгорании и смещении тела => "+(filtered ? "PASS" : "FAIL"));
         }
         finally { SceneManager.UnloadSceneAsync(scene); }
     }
@@ -144,7 +180,7 @@ public partial class BodyManager
             wc = gameObject.AddComponent<WorldController>();
             reg = fix.reg;
             ops = e.ops;
-            maxBodies = 0;
+            maxCutCells = 0; // В этом тесте даже маленькие куски идут в очередь осыпания.
             supportMargin = 0;
             supVis = null;
             crumblePerFrame = 800;

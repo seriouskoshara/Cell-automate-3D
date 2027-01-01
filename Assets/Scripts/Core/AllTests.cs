@@ -94,14 +94,22 @@ public class AllTests : MonoBehaviour
         sb.AppendLine("=== Состояние и карточки реакций ===");
         try { AudioTests.Run(fix,library); sb.AppendLine("PASS Звуки, окрики, препятствия, панорама, пауза и пул"); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { TissueTests.Run(sb); if(Application.isPlaying)TissueTests.Range(library,sb); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { TissueReactionTests.Run(library,sb); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { ActorTests.Run(sb); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { ShotgunTests.Run(); sb.AppendLine("PASS ТОЗ-БМ, очередь, блоки и перки"); }
+        catch (Exception e) { sb.AppendLine("FAIL " + e); }
+        try { RemasterTests.Run(library); sb.AppendLine("PASS Программы стволов, попадания, полигон и прорыв"); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { BlockModelTests.Run(sb); }
         catch (Exception e) { sb.AppendLine("FAIL " + e); }
         try { HouseTests.Run(sb,library); }
         catch (Exception e) { sb.AppendLine("FAIL Дом " + e); }
+        try { EstateTests.Run(sb,library); }
+        catch (Exception e) { sb.AppendLine("FAIL Хозяйства " + e); }
         try { VillageTests.Run(sb,library); }
         catch (Exception e) { sb.AppendLine("FAIL Деревня " + e); }
         try { BlockRigTests.Run(sb); }

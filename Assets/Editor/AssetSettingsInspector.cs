@@ -5,6 +5,38 @@ using UnityEngine;
 [CustomEditor(typeof(MaterialLibrary)), CanEditMultipleObjects]
 internal sealed class LibrarySettingsInspector : SettingsInspector<MaterialLibrary>
 {
+    bool showBody;
+    int current;
+    static readonly string[] labels=System.Array.ConvertAll(BodyMaterials.All,k=>
+        (k.Animal?"Животные":k.first<55?"Люди":"Ткани")+"  /  "+k.name+"  ·  "+k.Range);
+
+    protected override void Summary(MaterialLibrary library)
+    {
+        showBody=EditorGUILayout.Foldout(showBody,"Материалы тела",true,EditorStyles.foldoutHeader);
+        if(!showBody)return;
+        using var box=new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+        current=EditorGUILayout.Popup("Воксели",current,labels);
+        var defaults=BodyMaterials.All[current].initial;
+        var settings=library.bodyMaterials;
+        var saved=settings.Find(s=>s.key==defaults.key);
+        var edit=(saved??defaults).Copy();
+        EditorGUI.BeginChangeCheck();
+        edit.density=EditorGUILayout.Slider("Плотность",edit.density,.01f,10);
+        edit.strength=EditorGUILayout.Slider("Прочность",edit.strength,.01f,20);
+        edit.blood=EditorGUILayout.IntSlider("Кровь, из 10",edit.blood,0,10);
+        edit.recolor=EditorGUILayout.Toggle("Свой цвет",edit.recolor);
+        if(edit.recolor)
+            edit.color=EditorGUILayout.ColorField(new GUIContent("Цвет"),edit.color,true,false,false);
+        bool changed=EditorGUI.EndChangeCheck();
+        using var disabled=new EditorGUI.DisabledScope(saved==null);
+        bool reset=GUILayout.Button("Вернуть настройки материала");
+        if(!changed && !reset)return;
+        Undo.RecordObject(library,"Материал тела");
+        settings.Remove(saved);
+        if(!reset)settings.Add(edit);
+        EditorUtility.SetDirty(library);
+    }
+
     protected override void Describe()
     {
         Group("Материалы", "Номер материала зависит от позиции в списке. Перестановка меняет ссылки в сохранённых мирах.");
@@ -27,6 +59,7 @@ internal sealed class ModelSettingsInspector : SettingsInspector<BlockModel>
         Field("library", "Библиотека материалов");
         Field("houseRole", "Роль в доме");
         Field("houseVariant", "Вариант", m => m.houseRole != BlockModel.HouseRole.None);
+        Field("furnishing","Размещение и содержимое",m=>m.houseRole!=BlockModel.HouseRole.None);
         Field("furnitureKind", "Механизм");
         Field("blocks", "Кубы");
         Field("parts", "Части модели");
@@ -116,6 +149,7 @@ internal sealed class AssetElementDrawer : PropertyDrawer
         "id" => "Номер", "name" => "Название", "enabled" => "Включено",
         "exposure" => "Воздействие на персонажа", "worldOnly" => "Только мир, без внешнего слоя",
         "kind" => "Тип материала", "color" => "Цвет", "colorVariation" => "Разброс оттенков",
+        "stainMode" => "Следы на поверхностях", "stainColor" => "Цвет следа", "wetness" => "Сила мокрости",
         "surfaceTexture" => "Текстура поверхности", "normalMap" => "Карта нормалей",
         "pattern" => "Рисунок", "detail" => "Детализация", "patternScale" => "Масштаб рисунка",
         "roughness" => "Шероховатость", "metallic" => "Металличность",

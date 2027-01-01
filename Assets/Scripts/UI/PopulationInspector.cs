@@ -51,7 +51,8 @@ internal sealed partial class VillagePopulation
             }
             float Score(Creature c) => sort switch
             {
-                1=>-c.life.HP,2=>-c.speed,3=>-c.force,4=>-c.generation,5=>c.lot,_=>c.id
+                1=>c.life.UsesTissue?(c.Alive?-1:0):-c.life.HP,2=>-c.speed*c.storedPace,
+                3=>-c.force,4=>-c.generation,5=>c.lot,_=>c.id
             };
             rows.Sort((a,b)=>{int r=Score(a).CompareTo(Score(b));return r!=0?r:a.id.CompareTo(b.id);});
             summary=$"Историй {pop.residents.Count} • присутствуют {originals+1} • в зоне {inside+1} • заражённых в начале {pop.all.Count(c=>c.parent==0)+pop.archive.Count(c=>c.retired && c.parent==0)}\n"+
@@ -63,7 +64,7 @@ internal sealed partial class VillagePopulation
 
         void PopulationPage()
         {
-            if(Button($"Дерево жителей   ·   {pop.residents.Count}"))OpenTree();
+            if(Button($"Сеть жителей   ·   {pop.residents.Count}"))OpenTree();
             Heading("Поиск по населению");
             Row("Имя, вид, номер (#176), статус, оружие или мутация. Фильтры  ·  дом=3  группа=1  поколение=0  место=Гость");
             string next=Search(query);
@@ -82,7 +83,8 @@ internal sealed partial class VillagePopulation
             for(int i=page*PageSize;i<Math.Min(rows.Count,(page+1)*PageSize);i++)
             {
                 var c=rows[i];
-                if(Button($"{Title(c)}   •   {State(c)}   •   {Place(c)}\nЗдоровье {c.life.HP:0.#}   ·   {c.speed:0.##} м/с   ·   поколение {c.generation}"))
+                string status=c.life.UsesTissue?c.BodyStatus:$"Здоровье {c.life.HP:0.#}";
+                if(Button($"{Title(c)}   •   {State(c)}   •   {Place(c)}\n{status}   ·   {c.speed*c.storedPace:0.##} м/с   ·   поколение {c.generation}"))
                 {
                     Select(c); tab=Page.Overview;
                 }

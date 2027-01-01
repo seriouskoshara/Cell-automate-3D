@@ -236,7 +236,8 @@ public sealed class StreetReview:MonoBehaviour
         }
         int target=outside?t.x:t.x+grid.sx;
         int x=Mathf.Clamp(target,grid.MinX+32,grid.MaxX-32);
-        player.pos=new Vector3(x+.5f,VillagePlan.Ground+1,owner.TestVillage.RouteZ(x)+.5f)*vs;
+        int z=owner.TestVillage.RouteZ(x);
+        player.pos=new Vector3(x+.5f,owner.TestVillage.WalkHeight(x,z)+1,z+.5f)*vs;
     }
 }
 internal sealed partial class VillagePopulation

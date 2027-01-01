@@ -51,6 +51,41 @@ internal sealed class BreakDust
     readonly Matrix4x4[] matrices = new Matrix4x4[500];
     int count, serial, limit;
     Material material;
+    GraphicsBuffer puffBuffer, identity, white;
+    VoxelRenderer.GpuCell[] data;
+    MaterialPropertyBlock props;
+
+    void DrawDust(Mesh cube,float size,RenderOptions options)
+    {
+        if (puffBuffer==null)
+        {
+            data=new VoxelRenderer.GpuCell[puffs.Length];
+            puffBuffer=new GraphicsBuffer(GraphicsBuffer.Target.Structured,data.Length,48);
+            identity=new GraphicsBuffer(GraphicsBuffer.Target.Structured,1,64);
+            identity.SetData(new[]{Matrix4x4.identity});
+            white=new GraphicsBuffer(GraphicsBuffer.Target.Structured,1,16);
+            white.SetData(new[]{Vector4.one});
+            props=new MaterialPropertyBlock();
+            props.SetBuffer("_VisibleCells",puffBuffer);
+            props.SetBuffer("_CellTransforms",identity);
+            props.SetBuffer("_CellTints",white);
+        }
+        var bounds=new Bounds(puffs[0].start*size,Vector3.zero);
+        for (int i=0;i<count;i++)
+        {
+            ref var puff=ref puffs[i];
+            bounds.Encapsulate(puff.start*size);
+            data[i]=new VoxelRenderer.GpuCell {
+                position=new Vector4(puff.start.x,puff.start.y,puff.start.z,puff.age),
+                wear=new Vector4(puff.velocity.x,puff.velocity.y,puff.velocity.z,options.dustSize),
+                surface=new Vector4(0,0,size,Mathf.Max(.1f,options.dustSeconds)) };
+        }
+        bounds.Expand(size*(4+options.dustSize*2));
+        puffBuffer.SetData(data,0,0,count);
+        var rp=new RenderParams(material) { worldBounds=bounds, matProps=props,
+            shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off };
+        Graphics.RenderMeshPrimitives(rp,cube,0,count);
+    }
 
     internal void Add(Vector3 position)
     {
@@ -75,6 +110,8 @@ internal sealed class BreakDust
         }
         material.SetColor("_BaseColor",options.dustColor);
         material.SetFloat("_Transmission",1-options.dustDensity);
+        bool gpu=options.gpuInstances && SystemInfo.supportsComputeShaders &&
+            SystemInfo.graphicsShaderLevel>=45 && SystemInfo.supportsInstancing;
         int n=0;
         for (int i=count-1;i>=0;i--)
         {
@@ -83,12 +120,19 @@ internal sealed class BreakDust
             float t=p.age/Mathf.Max(.1f,options.dustSeconds);
             if (t>=1) { puffs[i]=puffs[--count]; continue; }
             puffs[i]=p;
+            if (gpu) continue;
             float r=size*options.dustSize*(.5f+Mathf.Sqrt(t))*Mathf.SmoothStep(1,0,t);
             matrices[n++]=Matrix4x4.TRS((p.start+p.velocity*(1-Mathf.Exp(-3*t)))*size,Quaternion.identity,Vector3.one*Mathf.Max(.001f,r));
         }
+        if (gpu && count>0) DrawDust(cube,size,options);
         if (n>0) Graphics.RenderMeshInstanced(new RenderParams(material) {shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off},cube,0,matrices,n);
     }
 
     internal void Clear() => count=0;
-    internal void Dispose() { if (material) Object.Destroy(material); }
+    internal void Dispose()
+    {
+        puffBuffer?.Dispose(); identity?.Dispose(); white?.Dispose();
+        puffBuffer=identity=white=null;
+        if (material) Object.Destroy(material);
+    }
 }

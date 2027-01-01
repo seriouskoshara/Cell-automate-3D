@@ -27,7 +27,7 @@ internal sealed partial class VillagePopulation
         var delta=Flat(goal-b.pos);
         float distance=delta.magnitude;
         var heading=distance>.01f ? delta/distance : Vector3.forward;
-        if(!c.diving && c.climb<=0 && target!=null && c.visible && c.cooldown<=0 && diveDelay<=0 &&
+        if(!c.morale.fleeing && !c.diving && c.climb<=0 && target!=null && c.visible && c.cooldown<=0 && diveDelay<=0 &&
             distance>=CreatureProfile.DiveNear && distance<=CreatureProfile.DiveFar &&
             b.pos.y>=target.pos.y+target.height)
         {
@@ -59,7 +59,7 @@ internal sealed partial class VillagePopulation
             if(t>=CreatureProfile.DiveContact && target.Bounds.SqrDistance(point)<=b.radius*b.radius &&
                 Clear(point,target.Bounds.center))
             {
-                b.life.surface.Exchange(target.life.surface,registry.surfaces,dt);
+                b.life.surface.Exchange(target.life.surface,registry.surfaces,dt,b,target);
                 target.life.Hit(new ActorHit(ContactDamage(c),DamageType.Physical,"Пикирование вороны",point,c.rush));
                 PullUp(c);
             }
@@ -67,14 +67,15 @@ internal sealed partial class VillagePopulation
             return;
         }
 
-        float altitude=c.visible ? goal.y+4.5f+.27f*(c.id%5) : c.spawn.y;
+        float altitude=c.morale.fleeing ? Mathf.Max(goal.y,c.spawn.y) :
+            c.visible ? goal.y+4.5f+.27f*(c.id%5) : c.spawn.y;
         Vector3 velocity;
         if(c.climb>0)
         {
             c.climb-=dt;
             velocity=c.rush*4.8f;
         }
-        else if(c.visible && distance<7)
+        else if(!c.morale.fleeing && c.visible && distance<7)
         {
             var tangent=Vector3.Cross(Vector3.up,heading);
             velocity=tangent*2.7f+heading*Mathf.Clamp((distance-5)*2,-4,4);
@@ -96,12 +97,27 @@ public partial class PlayerController
     // проверяем весь путь объёма, а не только конечную точку.
     internal bool Fly(Vector3 next,float vs,float dt)
     {
-        next+=life.impulse*dt;
-        life.impulse*=Mathf.Exp(-6*dt);
-        if(next.y+height>=w.sy*vs || !ClearMove(pos,next,vs)) return false;
+        if(dt<=0)return true;
+        life.NextMotion(0);
+        var flight=(next-pos)/dt;
+        float decay=Mathf.Exp(-1.6f*dt);
+        next+=life.impulse*((1-decay)/1.6f);
+        travelled=default;
+        if(next.y+height>=w.sy*vs || !ClearMove(pos,next,vs))
+        {
+            momentum=life.impulse=default;
+            return false;
+        }
+        // В момент гибели сохраняем и направление пикирования, и остаток
+        // толчка. Повторно включать толчок в скорость полёта нельзя.
+        vy=0;
+        momentum=flight;
+        life.impulse*=decay;
         travelled=next-pos;
-        if(travelled.sqrMagnitude>.00001f)
-            Visual.forward=new Vector3(travelled.x,travelled.y*.45f,travelled.z);
+        var heading=Vector3.ProjectOnPlane(travelled,Vector3.up);
+        if(heading.sqrMagnitude<.00001f)heading=Vector3.ProjectOnPlane(Visual.forward,Vector3.up).normalized*dt;
+        heading.y=Mathf.Clamp(travelled.y*.45f,-heading.magnitude,heading.magnitude);
+        Face(heading,dt,475);
         pos=next;
         UpdateBody();
         return true;

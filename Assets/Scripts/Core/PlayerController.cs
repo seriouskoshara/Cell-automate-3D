@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 #endif
 
-// WASD — ходьба, Shift — бег, двойной Shift — рывок, пробел — прыжок, перелезание и всплытие, левый Ctrl — пинок.
+// WASD — ходьба, Shift — бег, двойной Shift — рывок, пробел — прыжок, перелезание и всплытие, Ctrl — присесть, F — пинок.
 public partial class PlayerController
 {
     readonly VoxelWorld w;
@@ -14,10 +14,45 @@ public partial class PlayerController
     readonly BlockModelActor actor;
     BlockModel residentModel;
     public BlockModelActor Actor => actor;
+    readonly Renderer capsuleRenderer;
+    internal bool HiddenFromPlayer => actor ? actor.GeometryHidden : capsuleRenderer && capsuleRenderer.forceRenderingOff;
+
+    internal void SetEyeView(bool enabled)
+    {
+        if(actor && actor.UsesRig && !actor.model.rig.Animal)
+            actor.SetEyeView(enabled);
+        else SetHiddenFromPlayer(enabled);
+    }
+
+    internal Vector3 EyePosition(Vector3 heading,float pitch,float vs,bool aiming,out float advance,float motion=0)
+    {
+        var eye=pos+Vector3.up*(height*.9f);
+        advance=0;
+        if(!actor || !actor.EyeView)return eye;
+        float down=Mathf.SmoothStep(0,1,Mathf.InverseLerp(22,78,pitch));
+        actor.LookDown(down,aiming);
+        if(!aiming && motion>0)
+            eye.y-=actor.GaitDip*height*.012f*Mathf.Clamp01(motion)*(1-down);
+        // Размер опоры зависит от телосложения. Не выносим ближнюю плоскость за стену.
+        advance=radius*Mathf.Lerp(.12f,.86f,down);
+        advance*=WeaponContact(eye,eye+heading*advance,.09f,vs);
+        return eye+heading*advance;
+    }
+
+    internal void SetHiddenFromPlayer(bool hidden)
+    {
+        if(actor) actor.HideGeometry(hidden);
+        else if(capsuleRenderer && capsuleRenderer.forceRenderingOff!=hidden) capsuleRenderer.forceRenderingOff=hidden;
+    }
+
     bool shooting;
     Vector3 travelled;
     float terrainScale, aimPitch;
+    internal Vector3? LightTarget { get; private set; }
+    System.Func<Vector3,float> groundProbe;
     bool aiming;
+    internal bool Aiming=>aiming;
+    Vector3 aimHeading;
 
     public readonly ActorLife life;
     public Bounds Bounds => new Bounds(pos + Vector3.up * (.5f*height),new Vector3(radius*2,height,radius*2));
@@ -36,18 +71,34 @@ public partial class PlayerController
         if(terrainPace==NetPace) v=v.Times(StatSource.Net,terrainPace,StatCondition.InNet);
         else if(terrainPace==ShrubPace) v=v.Times(StatSource.Shrub,terrainPace,StatCondition.InShrub);
         if(life.surface.Walk!=1) v=v.Times(StatSource.Coating,life.surface.Walk,StatCondition.Coated);
-        if(inWater) v=v.Times(StatSource.Water,.5f,StatCondition.Immersed);
+        if(inWater) v=v.Times(StatSource.Water,.5f*life.swim,StatCondition.Immersed);
         return v.value;
     }
     internal Species species;
     float stride, hurtDelay;
     internal readonly CombatHud feedback;
+    internal System.Action<ActorHit,float> injury;
+    internal int ImpactPart {get;private set;}
 
     void Hurt(DamageType type)
     {
-        if (actor) actor.React(life.Last.impulse);
+        ImpactPart=0;
+        if(actor && type is DamageType.Physical or DamageType.Blast)
+        {
+            var hit=life.Last;
+            var direction=hit.WoundAxis;
+            if(direction==default && hit.point!=default)direction=(Bounds.center-hit.point).normalized;
+            if(hit.point!=default && direction!=default && (hit.impulse!=default || hit.point!=pos))
+                ImpactPart=life.tissue?.LastPart??VillagePopulation.StruckPart(actor,hit.point,direction);
+            if(ImpactPart!=0)actor.MarkWound(ImpactPart,hit.point,direction,life.LastLoss);
+            actor.React(ImpactPart,direction,hit.point,radius,
+                life.LastLoss,hit.impulse.magnitude*life.impulseScale*(life.braced?.5f:1));
+        }
+        if(type is DamageType.Physical or DamageType.Blast && (life.Last.FromShot || life.Last.impulse.sqrMagnitude>.0001f))
+            injury?.Invoke(life.Last,life.LastLoss);
         feedback?.Hit(life.Last.impulse,life.HP,life.LastLoss);
         if(!faceCameraHeading || w.sound==null || hurtDelay>0) return;
+        w.sound.Music?.Activity.Raise(life.HP<=life.Max*.3f ? MusicState.Peak : MusicState.Pressure);
         hurtDelay=.46f;
         w.sound.Play(type==DamageType.Electric?"Arc":"Strike",SoundBus.Impact,pos,.57f,9,.68f,local:true);
     }
@@ -57,9 +108,31 @@ public partial class PlayerController
     int pushX, pushY, pushZ;
     Vector3 pushDir;
 
-    public float height = 1.5f;
+    float standingHeight = 1.5f;
+    internal float StandingHeight=>standingHeight;
+    Vector3 momentum;
+    internal Vector3 FallVelocity=>life.impulse+Vector3.up*vy+momentum;
+    FallenBody death;
+
+    // У героя и мишени мастерской остаётся тот же контроллер.
+    // После конца забега шагает только представление, мир остаётся на паузе.
+    internal void StepDeath(float dt,float vs,Projectiles effects)
+    {
+        if(!life.Dead || !body || dt<=0)return;
+        death??=new FallenBody(this,vs,effects:effects);
+        death.Step(dt);
+    }
+
+    internal void LandSound(Vector3 point,float force)=>
+        w.sound?.Play("Strike",SoundBus.Impact,point,.38f+.25f*force,19,.68f+.06f*force);
+
+    public float height
+    {
+        get => standingHeight * (1 - CrouchDrop * crouchWeight);
+        set => standingHeight = value;
+    }
     public float radius = 0.3f;
-    public float walkSpeed = 5f;
+    public float walkSpeed;
     public float gravity = 25f;
     public float jumpSpeed = 6.7f;
 
@@ -76,13 +149,23 @@ public partial class PlayerController
         height=3;
         radius=.625f;
         life=new ActorLife();
+        walkSpeed=life.settings.walkSpeed;
     }
 
     public PlayerController(VoxelWorld world, MaterialRegistry registry, BlockModel source = null,
         float cellSize = .25f, float diameter = 5, VitalSettings vitals = null,bool cameraTarget=false, ActorLife persistentLife=null,bool fitPlayer=true)
+        : this(world,registry,source,cellSize,diameter,persistentLife,fitPlayer,null,null,false,vitals,cameraTarget) { }
+
+    internal PlayerController(VoxelWorld world,MaterialRegistry registry,BlockModel source,float cellSize,float diameter,
+        ActorLife persistentLife,bool fitPlayer,System.Collections.Generic.Dictionary<int,Mesh> savedSurfaces,
+        System.Collections.Generic.Dictionary<(BlockModel,int),Mesh> shared,bool shareModel,
+        VitalSettings vitals=null,bool cameraTarget=false)
     {
         life = persistentLife ?? new ActorLife(vitals);
         faceCameraHeading = cameraTarget;
+        walkSpeed = cameraTarget
+            ? CreatureProfile.PlayerSpeed(life.settings.walkSpeed, Mathf.CeilToInt(Mathf.Clamp(diameter,4,6))-4)
+            : life.settings.walkSpeed;
         if(cameraTarget) feedback = new CombatHud();
         life.Damaged+=Hurt;
         w = world;
@@ -95,12 +178,13 @@ public partial class PlayerController
             actor = body.AddComponent<BlockModelActor>();
             actor.model = source;
             actor.substances=life.substances;
+            actor.gameSkin=shared!=null;
             actor.fitPlayer = fitPlayer;
             actor.cameraTarget = cameraTarget;
             actor.controlled = true;
             actor.cellSize = cellSize;
             actor.startClip = source.idleClip;
-            actor.Rebuild();
+            actor.Rebuild(savedSurfaces,shared,shareModel);
             return;
         }
 
@@ -116,16 +200,20 @@ public partial class PlayerController
         Color c = new Color(0.95f, 0.45f, 0.1f);
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
         if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
-        body.GetComponent<Renderer>().sharedMaterial = mat;
+        capsuleRenderer=body.GetComponent<Renderer>();
+        capsuleRenderer.sharedMaterial = mat;
     }
 
-    internal void SetResident(VillagePopulation.Resident resident, BlockModel template, float diameter,float vs)
+    internal void SetResident(VillagePopulation.Resident resident, BlockModel template, float diameter,float vs,
+        MaterialLibrary library=null)
     {
+        walkSpeed=CreatureProfile.PlayerSpeed(life.settings.walkSpeed,(int)resident.look.build);
         height=resident.look.HeightCells()*vs;
         radius=ResidentLook.DiameterCells(Mathf.Clamp(diameter,4,6))*.5f*vs;
         if (!actor) return;
         var previous = residentModel;
         residentModel = ResidentModel.Create(resident.look, default, template);
+        if(library)library.BodySnapshot().Apply(residentModel.library,true);
         residentModel.name = resident.fullName;
         actor.model = residentModel;
         actor.fitPlayer = false;
@@ -148,12 +236,30 @@ public partial class PlayerController
     bool SolidCell(int x,int y,int z,out bool shrub)=>SolidCell(w,reg,x,y,z,out shrub);
 
     static bool SolidCell(VoxelWorld w,MaterialRegistry reg,int x,int y,int z,out bool shrub,PlayerController moving=null)
+        =>SolidCell(w,reg,x,y,z,BodyManager.InWorld(w),out shrub,moving);
+
+    // One synchronous contact pass can sample hundreds of points. Resolve
+    // the Unity object once, but always read current occupancy at each point.
+    internal readonly struct ContactProbe
+    {
+        readonly PlayerController actor;
+        readonly BodyManager bodies;
+        internal ContactProbe(PlayerController actor)
+        {
+            this.actor=actor;
+            bodies=BodyManager.InWorld(actor.w);
+        }
+        internal bool SolidCell(int x,int y,int z)
+            =>PlayerController.SolidCell(actor.w,actor.reg,x,y,z,bodies,out _,null);
+    }
+
+    static bool SolidCell(VoxelWorld w,MaterialRegistry reg,int x,int y,int z,BodyManager bodies,out bool shrub,PlayerController moving)
     {
         shrub = false;
         if (!w.ContainsXZ(x,z) || y < 0) return true;
         if (y >= w.sy) return false;
-        if (BodyManager.IsBodyCell(w,x,y,z,moving)) return true;
         int i = w.Idx(x,y,z);
+        if (bodies is not null && bodies.Occupies(i,0,moving)) return true;
         if (w.PaneAt(i)) return true;
         byte id = w.g[i];
         if (id == 0 || id >= reg.n) return false;
@@ -173,22 +279,98 @@ public partial class PlayerController
 
     bool Blocked(Vector3 p, float vs, out float pace)=>Blocked(w,reg,p,vs,radius,height,out pace,this);
 
-    internal static bool Blocked(VoxelWorld w,MaterialRegistry reg,Vector3 p,float vs,float radius,float height,out float pace,PlayerController moving=null)
+    internal static BoundsInt CellBox(Vector3 p, float vs, float radius, float height)
     {
-        pace = 1;
         int x0 = Mathf.FloorToInt((p.x - radius + 0.0001f) / vs);
         int x1 = Mathf.FloorToInt((p.x + radius - 0.0001f) / vs);
         int y0 = Mathf.FloorToInt(p.y / vs + Eps);
         int y1 = Mathf.FloorToInt((p.y + height - 0.0001f) / vs);
         int z0 = Mathf.FloorToInt((p.z - radius + 0.0001f) / vs);
         int z1 = Mathf.FloorToInt((p.z + radius - 0.0001f) / vs);
-        for (int y = y0; y <= y1; y++)
-            for (int z = z0; z <= z1; z++)
-                for (int x = x0; x <= x1; x++)
+        return new BoundsInt(x0,y0,z0,x1-x0+1,y1-y0+1,z1-z0+1);
+    }
+
+    internal static bool Blocked(VoxelWorld w,MaterialRegistry reg,Vector3 p,float vs,float radius,float height,out float pace,
+        PlayerController moving=null, BoundsInt occupied=default)
+    {
+        pace = 1;
+        var cells = CellBox(p,vs,radius,height);
+        var lo = cells.min;
+        var hi = cells.max;
+        // A one-axis substep can only enter a single slab. Clip the overlap
+        // before iterating rows (often the entire box). Nets use the complete
+        // continuous bounds even if both endpoints occupy exactly the same cells.
+        if(occupied.size.x>0)
+        {
+            var from=occupied.min;
+            var to=occupied.max;
+            bool x=lo.x>=from.x && hi.x<=to.x;
+            bool y=lo.y>=from.y && hi.y<=to.y;
+            bool z=lo.z>=from.z && hi.z<=to.z;
+            if(y && z)(lo.x,hi.x)=Clip(lo.x,hi.x,from.x,to.x);
+            else if(x && z)(lo.y,hi.y)=Clip(lo.y,hi.y,from.y,to.y);
+            else if(x && y)(lo.z,hi.z)=Clip(lo.z,hi.z,from.z,to.z);
+        }
+        static (int,int) Clip(int first,int end,int low,int high)
+        {
+            if(first>=low)first=Mathf.Max(first,high);
+            else if(end<=high)end=Mathf.Min(end,low);
+            return (first,end);
+        }
+        // Outside a loaded window retain the exact border and overlap rules.
+        if(lo.x>=hi.x || lo.y>=hi.y || lo.z>=hi.z)
+            return NetContact(w,p,radius,height,ref pace);
+        if(lo.y<0 || !w.ContainsXZ(lo.x,lo.z) || !w.ContainsXZ(hi.x-1,hi.z-1))
+        {
+            for (int y=lo.y;y<hi.y;y++)
+            for (int z=lo.z;z<hi.z;z++)
+            for (int x=lo.x;x<hi.x;x++)
+            {
+                if(SolidCell(w,reg,x,y,z,out bool shrub,moving) && !occupied.Contains(new Vector3Int(x,y,z)))return true;
+                if(shrub)pace=ShrubPace;
+            }
+        }
+        else
+        {
+            var bodies=BodyManager.InWorld(w);
+            var ignoreMin=occupied.min;
+            var ignoreMax=occupied.max;
+            const int bits=VoxelWorld.ChunkBits,mask=VoxelWorld.ChunkMask;
+            int ceiling=Mathf.Min(hi.y,w.sy);
+            // Adjacent x cells share a slot up to the chunk edge. Test pane
+            // and rigid body coverage once per span, then read the grid directly.
+            for(int y=lo.y;y<ceiling;y++)
+            for(int z=lo.z;z<hi.z;z++)
+            {
+                bool overlap=y>=ignoreMin.y && y<ignoreMax.y && z>=ignoreMin.z && z<ignoreMax.z;
+                int x=lo.x;
+                while(x<hi.x)
                 {
-                    if (SolidCell(w,reg,x,y,z,out bool shrub,moving)) return true;
-                    if (shrub) pace = ShrubPace;
+                    if(overlap && x>=ignoreMin.x && x<ignoreMax.x){x=ignoreMax.x;continue;}
+                    int end=Mathf.Min(hi.x,(x|mask)+1);
+                    if(overlap && x<ignoreMin.x)end=Mathf.Min(end,ignoreMin.x);
+                    int cell=w.Idx(x,y,z);
+                    int chunk=cell>>VoxelWorld.ChunkShift;
+                    var rows=bodies?.BodyRows(chunk);
+                    int row=rows==null?0:rows[(cell&(VoxelWorld.ChunkVolume-1))>>bits];
+                    bool panes=w.panes!=null && w.panes.Revision(chunk)!=0;
+                    for(;x<end;x++,cell++)
+                    {
+                        if((row&(1<<(x&mask)))!=0 && bodies.Occupies(cell,0,moving))return true;
+                        if(panes && w.PaneAt(cell))return true;
+                        byte id=w.g[cell];
+                        if(id==0 || id>=reg.n)continue;
+                        if(reg.IsShrub(id,w.state[cell]))pace=ShrubPace;
+                        else if(reg.Walkable(id))return true;
+                    }
                 }
+            }
+        }
+        return NetContact(w,p,radius,height,ref pace);
+    }
+
+    static bool NetContact(VoxelWorld w,Vector3 p,float radius,float height,ref float pace)
+    {
         var box = new Bounds(p+Vector3.up*(height*.5f),new Vector3(2*radius,height,2*radius));
         if (BodyManager.NetBlocks(w,box,out bool loose)) return true;
         if (loose) pace = NetPace;
@@ -199,24 +381,19 @@ public partial class PlayerController
     bool FindBodyCell(Vector3 p, float vs, out int bx, out int by, out int bz)
     {
         bx = by = bz = 0;
-        int x0 = Mathf.FloorToInt((p.x - radius + 0.0001f) / vs);
-        int x1 = Mathf.FloorToInt((p.x + radius - 0.0001f) / vs);
-        int y0 = Mathf.FloorToInt(p.y / vs + Eps);
-        int y1 = Mathf.FloorToInt((p.y + height - 0.0001f) / vs);
-        int z0 = Mathf.FloorToInt((p.z - radius + 0.0001f) / vs);
-        int z1 = Mathf.FloorToInt((p.z + radius - 0.0001f) / vs);
+        var cells = CellBox(p,vs,radius,height);
+        var bodies=BodyManager.InWorld(w);
+        if(!bodies || !bodies.HasContacts(w))return false;
         float best = float.PositiveInfinity;
         Vector3 center = (p + Vector3.up * (height * .5f)) / vs;
-        for (int y = y0; y <= y1; y++)
-            for (int z = z0; z <= z1; z++)
-                for (int x = x0; x <= x1; x++)
-                {
-                    if (!BodyManager.IsBodyCell(w,x,y,z,this)) continue;
-                    float distance = (new Vector3(x + .5f, y + .5f, z + .5f) - center).sqrMagnitude;
-                    if (distance >= best) continue;
-                    best = distance;
-                    bx = x; by = y; bz = z;
-                }
+        foreach (var cell in cells.allPositionsWithin)
+        {
+            if (!w.In(cell.x,cell.y,cell.z) || !bodies.Occupies(w.Idx(cell.x,cell.y,cell.z),0,this)) continue;
+            float distance = ((Vector3)cell + Vector3.one * .5f - center).sqrMagnitude;
+            if (distance >= best) continue;
+            best = distance;
+            bx = cell.x; by = cell.y; bz = cell.z;
+        }
         return best < float.PositiveInfinity;
     }
 
@@ -224,6 +401,16 @@ public partial class PlayerController
 
     public void Respawn(float vs)
     {
+        LightTarget=null;
+        if(death!=null)
+        {
+            death=null;
+            Visual.rotation=Quaternion.identity;
+            shooting=aiming=false;
+        }
+        if(actor)actor.ResetReactions();
+        ImpactPart=0;
+        momentum=default;
         life.Reset();
         BreakStrike();
         feedback?.Reset();
@@ -257,14 +444,59 @@ public partial class PlayerController
         pos = new Vector3((cx + 0.5f) * vs, top * vs, (cz + 0.5f) * vs);
         vy = 0f;
         grounded = false;
-        Unstuck(vs);
+        if (Blocked(pos,vs)) ResolveOverlap(vs,spawning:true);
         UpdateBody();
     }
 
-    void Unstuck(float vs)
+    // Сетка или подвижное тело могли войти в персонажа между шагами.
+    // Ищем кратчайший выход через одну грань, не перенося корпус за препятствие.
+    void ResolveOverlap(float vs, bool spawning = false)
     {
-        for (int t = 0; t < 80 && Blocked(pos, vs); t++) pos.y += vs;
+        var cells = CellBox(pos,vs,radius,height);
+        var lo = cells.max;
+        var hi = cells.min - Vector3Int.one;
+        foreach (var c in cells.allPositionsWithin)
+        {
+            if (!SolidCell(w,reg,c.x,c.y,c.z,out _,this)) continue;
+            lo = Vector3Int.Min(lo,c);
+            hi = Vector3Int.Max(hi,c);
+        }
+        if (hi.y < lo.y) return;
+
+        Vector3 best = default;
+        void TryOffset(Vector3 offset)
+        {
+            if (best != default && offset.sqrMagnitude >= best.sqrMagnitude) return;
+            var target = pos + offset;
+            if (Blocked(target,vs)) return;
+            if (grounded && offset.y == 0 && !Blocked(target - Vector3.up*.02f,vs)) return;
+            best = offset;
+        }
+
+        // Только нижний слой может стать ступенькой. Удар сверху не даёт опоры.
+        if (hi.y == cells.yMin) TryOffset(Vector3.up * ((hi.y + 1)*vs - pos.y));
+        if (lo.y == cells.yMax - 1) TryOffset(Vector3.up * (lo.y*vs - height - pos.y));
+        // Начальный и конечный объёмы перекрываются, поэтому между ними нет
+        // непроверенного промежутка, в котором можно пропустить стену.
+        float reach = Mathf.Min(2*radius, radius + vs);
+        void Side(Vector3 axis,float distance)
+        {
+            if (Mathf.Abs(distance) <= reach) TryOffset(axis * distance);
+        }
+        Side(Vector3.right, lo.x*vs - radius - pos.x);
+        Side(Vector3.right, (hi.x + 1)*vs + radius - pos.x);
+        Side(Vector3.forward, lo.z*vs - radius - pos.z);
+        Side(Vector3.forward, (hi.z + 1)*vs + radius - pos.z);
+        // Широкого персонажа не сбрасываем вбок на весь радиус за один кадр.
+        pos += spawning ? best : Vector3.ClampMagnitude(best,vs);
     }
+
+    // Под широкой плитой разрешаем выход вбок и падение. Исключаем только
+    // клетки текущего подшага. Освобождённая клетка сразу снова непроходима.
+    // NPC vertical motion and the foot probe follow the full check at step
+    // entry. As with horizontal motion, only newly entered cells need testing.
+    bool MoveBlocked(Vector3 next, float vs, bool escaping) =>
+        escaping || !faceCameraHeading ? Blocked(w,reg,next,vs,radius,height,out _,this,CellBox(pos,vs,radius,height)) : Blocked(next,vs);
 
     public Vector3 CameraTarget()
     {
@@ -282,41 +514,57 @@ public partial class PlayerController
     void UpdateBody()
     {
         if(!body) return; // У манекена полигона нет объекта в основной сцене.
-        if (actor) { body.transform.position = pos; return; }
+        if (actor) { body.transform.position = pos; actor.tissue?.RootMoved(); actor.grown?.PoseChanged(); return; }
         body.transform.position = pos + Vector3.up * (height * 0.5f);
         body.transform.localScale = new Vector3(radius * 2f, height * 0.5f, radius * 2f);
     }
 
-    public void ShowShot(Vector3 direction)
+    public void ShowShot(Vector3 direction,float strength=1)
     {
         if (!actor) return;
-        actor.Recoil();
+        actor.Recoil(strength);
         direction.y = 0;
-        if (!faceCameraHeading && direction.sqrMagnitude > .0001f) body.transform.forward = direction;
+        // В упор направление от дула к цели может сильно отличаться от
+        // направления корпуса. Наведённый стрелок уже развернулся до выстрела.
+        if (!faceCameraHeading && !aiming && direction.sqrMagnitude > .0001f) body.transform.forward = direction;
         var clip = actor.model.motions.Find(m => m.name == actor.model.shotClip);
         if (clip == null || clip.loop) return;
         actor.PlayUpper(clip.name);
         shooting = true;
     }
 
-    public void Aim(Vector3 direction)
+    public void Aim(Vector3 direction,Vector3? target=null,bool trackElevation=true)
     {
+        LightTarget = trackElevation && direction.sqrMagnitude > .0001f ? target : null;
         if (!actor || !actor.UsesRig) return;
         aiming = direction.sqrMagnitude > .0001f;
-        if (!aiming) return;
+        if (!aiming) { actor.SightAt(null); return; }
         aimPitch = Mathf.Asin(Mathf.Clamp(direction.normalized.y,-1,1))*Mathf.Rad2Deg;
         direction.y = 0;
-        if (direction.sqrMagnitude > .0001f) body.transform.forward = direction;
+        aimHeading=direction;
+        if ((faceCameraHeading || target.HasValue) && direction.sqrMagnitude > .0001f) body.transform.forward = direction;
+        actor.SightAt(target);
     }
 
-    public void PrepareRig(float dt, float vs)
+    internal void SyncStance()
     {
-        if (!actor) return;
+        if (actor && (faceCameraHeading || species==Species.Human))
+            actor.PlayerPose(crouchWeight,standingHeight-height,wallPose,ShoulderPose,KickSlope);
+    }
+
+    public void PrepareRig(float dt, float vs, Vector3 skippedMovement = default,bool includeTravel=true)
+    {
+        if (!actor || life.Dead) return;
         terrainScale = vs;
+        // У стрелка переводим взгляд вместе с корпусом. Нулевой шаг
+        // перед проверкой линии огня выставляет точную ось в том же кадре.
+        if(!faceCameraHeading && aiming && !Striking)Face(aimHeading,dt,680);
         StrikePose(out float load,out float thrust);
-        actor.CombatPose(DodgePose,load,thrust);
-        actor.PrepareRig(dt, travelled, grounded && !inWater, aiming, aimPitch, GroundHeight,
-            KickWeight, Climbing ? climbTime : 0, impact, vy, inWater);
+        SyncStance();
+        actor.CombatPose(DodgePose,load,thrust,StrikePoint);
+        actor.PrepareRig(dt, includeTravel?travelled+skippedMovement:skippedMovement, grounded && !inWater, aiming, aimPitch, groundProbe??=GroundHeight,
+            KickWeight, Climbing ? climbTime : 0, impact, vy, inWater,
+            Climbing ? Mathf.Clamp01((climbEdge.y-climbStart.y)/height-1) : 0,walkSpeed);
         if (faceCameraHeading) travelled = Vector3.zero;
         impact = 0;
     }
@@ -353,7 +601,7 @@ public partial class PlayerController
         if (scriptedWalk) return;
 #endif
         float mx = 0f, mz = 0f;
-        bool jump = false, pressed = false, respawn = false, kick = false, sprint = false, shiftDown = false;
+        bool jump = false, pressed = false, respawn = false, kick = false, crouch = false, sprint = false, shiftDown = false;
         bool typing = GUIUtility.keyboardControl != 0 || !Application.isFocused;
         if (typing || dt <= 0 || life.Dead || Climbing) CancelShiftTap();
 #if ENABLE_INPUT_SYSTEM
@@ -366,7 +614,8 @@ public partial class PlayerController
             if (kb.aKey.isPressed) mx -= 1f;
             jump = kb.spaceKey.isPressed;
             pressed = kb.spaceKey.wasPressedThisFrame;
-            kick = kb.leftCtrlKey.wasPressedThisFrame;
+            kick = kb.fKey.wasPressedThisFrame;
+            crouch = kb.ctrlKey.isPressed;
             sprint = kb.shiftKey.isPressed;
             shiftDown = kb.shiftKey.wasPressedThisFrame;
             respawn = kb.tKey.wasPressedThisFrame;
@@ -380,7 +629,8 @@ public partial class PlayerController
             if (Input.GetKey(KeyCode.A)) mx -= 1f;
             jump = Input.GetKey(KeyCode.Space);
             pressed = Input.GetKeyDown(KeyCode.Space);
-            kick = Input.GetKeyDown(KeyCode.LeftControl);
+            kick = Input.GetKeyDown(KeyCode.F);
+            crouch = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
             sprint = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
             shiftDown = Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift);
             respawn = Input.GetKeyDown(KeyCode.T);
@@ -394,19 +644,37 @@ public partial class PlayerController
         }
         if (dt <= 0) return;
         if (kick) BeginKick();
-        bool dodge = shiftDown && !life.Dead && !Climbing && PressShift(Time.unscaledTimeAsDouble);
-        Step(dt, yaw, vs, mx, mz, jump, pressed, dodge, sprint);
+        if (crouch || Crouching) CancelShiftTap();
+        bool dodge = shiftDown && !crouch && !Crouching && !life.Dead && !Climbing && PressShift(Time.unscaledTimeAsDouble);
+        Step(dt, yaw, vs, mx, mz, jump, pressed, dodge, sprint, crouch);
     }
 
+    internal float landingSpeed;
     // Один шаг движения (используется и тестами без ввода с клавиатуры)
     public void Step(float dt, float yaw, float vs, float mx, float mz, bool jump, bool pressed = false,
-        bool dodge = false, bool sprint = false)
+        bool dodge = false, bool sprint = false, bool crouch = false, Vector3 combatFacing = default)
     {
         if (life.Dead) return;
         dt = Mathf.Min(dt, 0.05f);
+        if(dt>0)
+        {
+            float support=grounded ? (actor ? actor.Support : 1)*(1+.36f*crouchWeight) : 0;
+            life.NextMotion(support);
+        }
         pushFound = false;
+        if (faceCameraHeading || crouch || Crouching)
+        {
+            UpdateStance(dt,vs,crouch);
+            if (Crouching) sprint = dodge = false;
+        }
 
-        if (Blocked(pos, vs, out float pace)) Unstuck(vs);
+        bool escaping = false;
+        if (Blocked(pos, vs, out float pace))
+        {
+            climbDuration = jumpLimit = 0;
+            ResolveOverlap(vs);
+            escaping = Blocked(pos,vs,out pace);
+        }
         var previous = pos;
 
         Vector3 chest = pos + Vector3.up * (height * .4f);
@@ -437,24 +705,40 @@ public partial class PlayerController
 
         terrainPace = pace;
         float speed = GroundSpeed(walkSpeed);
-        Vector3 d = GroundMove(wish,fwd,speed,dodge,sprint,dt) + (current + life.impulse)*dt;
+        var settle = faceCameraHeading ? GuideAlongWall(ref wish,vs,sprint || dodge || jumpIntent>0,dt,speed) : default;
+        float stagger=faceCameraHeading?0:Mathf.InverseLerp(1.7f,4.2f,life.impulse.magnitude);
+        if(stagger>.6f)BreakStrike();
+        Vector3 motion = GroundMove(wish,fwd,speed,dodge,sprint,dt)*(1-stagger);
+        if(dt>0)momentum=Vector3.ClampMagnitude(motion/dt,walkSpeed*SprintFactor);
+        if (faceCameraHeading) PrepareShoulder(motion,fwd,dt,vs,sprint);
+        // Точный интеграл затухающей скорости. В полёте нет трения подошв.
+        float drag=inWater?8:grounded?6:1.6f;
+        float decay=Mathf.Exp(-drag*dt);
+        Vector3 d = motion + settle + current*dt + life.impulse*((1-decay)/drag);
+        ActorHit collision=default;
         vy += life.impulse.y;
         life.impulse.y = 0;
-        life.impulse *= Mathf.Exp(-6*dt);
         d.y = 0;
         int n = Mathf.Max(1, Mathf.CeilToInt(d.magnitude / (vs * 0.5f)));
         Vector3 dx = new Vector3(d.x, 0f, 0f) / n;
         Vector3 dz = new Vector3(0f, 0f, d.z) / n;
         for (int i = 0; i < n; i++)
         {
-            MoveHoriz(dx, vs);
-            MoveHoriz(dz, vs);
+            if (MoveHoriz(dx, vs, escaping))
+                StopAtWall(0,dx,i,n,decay,vs,ref collision);
+            if (MoveHoriz(dz, vs, escaping))
+                StopAtWall(2,dz,i,n,decay,vs,ref collision);
         }
+        life.impulse*=decay;
+        life.bodyPush.x*=decay;
+        life.bodyPush.z*=decay;
 
-        if (pushFound && !w.rangeBodies) BodyManager.PushFromPlayer(pushX, pushY, pushZ, pushDir, dt);
+        if (pushFound && !w.rangeBodies && !TryShoulder(motion,wish,fwd,dt,sprint,escaping))
+            BodyManager.PushFromPlayer(pushX, pushY, pushZ, pushDir, dt);
+        TrackRun(previous,wish,dt,sprint);
         // Не копим скорость поперёк стены. Вдоль неё движение продолжается.
-        if (pos.x == previous.x && d.x != 0) drive.x = 0;
-        if (pos.z == previous.z && d.z != 0) drive.z = 0;
+        if (pos.x == previous.x && d.x != 0) drive.x = momentum.x = 0;
+        if (pos.z == previous.z && d.z != 0) drive.z = momentum.z = 0;
 
         if (inWater)
         {
@@ -464,30 +748,61 @@ public partial class PlayerController
         }
         else
         {
-            vy -= gravity * dt;
+            vy -= gravity * dt*(vy<0?1-Mathf.Clamp(life.lift,0,.7f):1);
             bool launch = faceCameraHeading ? jumpIntent > 0 && edgeTime > 0 : jump && grounded;
-            if (launch && !Dodging && !releaseJump && vy <= 0.01f)
+            if (launch && !Crouching && !escaping && !Dodging && !releaseJump && vy <= 0.01f)
             {
                 jumpIntent = edgeTime = 0;
-                vy = jumpSpeed * life.surface.Jump;
+                vy = jumpSpeed * life.surface.Jump * life.jump;
+                life.bodyPush.y=0;
                 // Ограничиваем высоту захвата даже при крупном шаге интегратора.
-                if (faceCameraHeading && vy > 0 && gravity > 0)
-                    jumpLimit = pos.y + height + vy * vy / (2 * gravity);
+                if ((faceCameraHeading || plannedLanding.HasValue && species==Species.Human) && vy > 0 && gravity > 0)
+                {
+                    float run=faceCameraHeading ? Mathf.InverseLerp(.75f,2.4f,runDistance) : 0;
+                    airSpeed=Mathf.Max(1,drive.magnitude);
+                    vy*=1+.2f*run;
+                    wallReach=height*1.14f*run*life.surface.Jump;
+                    jumpLimit = pos.y + height + wallReach + vy * vy / (2 * gravity);
+                    // Дальше MoveY использует скорость в середине шага.
+                    vy-=gravity*dt*.5f;
+                    runDistance=runGrace=0;
+                }
             }
         }
+        if (escaping) vy = Mathf.Min(vy, 0);
         vy = Mathf.Max(vy, -40f);
 
         float landing = -vy;
-        MoveY(vy * dt, vs, jump && jumpLimit > 0 ? wish : Vector3.zero);
-        if (!inWater && landing > 12 && vy == 0)
-            life.Hit(new ActorHit((landing-12)*4,DamageType.Physical,"Падение",pos));
+        // По вертикали толчок уже вошёл в vy. После вершины дуги остаётся обычное падение.
+        life.bodyPush.y=Along(life.bodyPush.y,vy);
+        if (MoveY(vy * dt, vs, jump && jumpLimit > 0 ? wish : Vector3.zero, escaping,out var blockedAt))
+        {
+            // Стоящий персонаж уже опирается на пол. Удар сверху не является вторым падением.
+            if (!onFloor || landing<0) RecordCollision(1,blockedAt,life.bodyPush.y,vs,ref collision);
+            life.bodyPush.y=0;
+            if (!onFloor && !inWater && landing > 12 && (landing-12)*4>collision.amount)
+                collision=new ActorHit((landing-12)*4,DamageType.Physical,"Падение",pos);
+        }
+        if(collision.amount>0)
+        {
+            // Локальная рана вычисляется относительно текущей позы, в том числе после длинного шага.
+            if(life.tissue!=null) UpdateBody();
+            life.Hit(collision);
+        }
 
         Vector3 probe = pos;
         probe.y -= 0.02f;
-        grounded = vy <= 0 && Blocked(probe, vs);
+        grounded = vy <= 0 && MoveBlocked(probe, vs, escaping);
         if (!onFloor && grounded && !wet && !inWater && landing > 3)
+        {
             impact = Mathf.Clamp01(landing / 10f);
-        if (grounded || inWater) jumpLimit = 0;
+            if(landing>12)landingSpeed=landing;
+        }
+        if (grounded || inWater)
+        {
+            jumpLimit=airSpeed=wallReach=0;
+            if(!onFloor || inWater)runDistance=runGrace=0;
+        }
         if (jump && jumpLimit > 0 && vy <= 0 && wish.sqrMagnitude > .01f && kickTime >= KickDuration)
             TryClimb(wish.normalized, vs);
 
@@ -512,7 +827,7 @@ public partial class PlayerController
                 if(stride>=length)
                 {
                     stride%=length;
-                    w.sound.Foot(pos,hero,species,1,speed<2.6f);
+                    w.sound.Foot(pos,hero,species,Crouching ? .48f : 1,Crouching || speed<2.6f);
                 }
             }
         }
@@ -521,20 +836,75 @@ public partial class PlayerController
             if (!actor.Running) shooting = false;
             var source = actor.model;
             bool moving = travelled.sqrMagnitude > .00000001f;
-            if (Striking) body.transform.forward = strikeHeading;
-            else if (!faceCameraHeading && moving && !aiming && wish.sqrMagnitude > .0001f) body.transform.forward = wish;
-            string clip = !grounded && !inWater ? source.jumpClip : moving ? source.walkClip : source.idleClip;
-            if (!source.motions.Exists(m => m.name == clip)) clip = source.idleClip;
-            actor.SetLocomotion(clip);
+            if (Striking) Face(strikeHeading,dt,1000);
+            else if (!faceCameraHeading && !aiming && combatFacing.sqrMagnitude>.0001f)
+            {
+                // В бою корпус ведёт цель, а риг шагает по фактическому
+                // локальному смещению, в том числе вбок и назад.
+                var target=Quaternion.LookRotation(combatFacing);
+                var turn=Quaternion.Slerp(Visual.rotation,target,1-Mathf.Exp(-16*dt));
+                Visual.rotation=Quaternion.RotateTowards(Visual.rotation,turn,420*dt);
+            }
+            else if (!faceCameraHeading && !plannedLanding.HasValue && moving && !aiming && wish.sqrMagnitude > .0001f)
+                Face(wish,dt,species==Species.Human?570:435);
+            if (source.rig?.Animal!=true)
+            {
+                string clip = !grounded && !inWater ? source.jumpClip : moving ? source.walkClip : source.idleClip;
+                actor.SetLocomotion(clip);
+            }
         }
         UpdateBody();
     }
 
-    void MoveHoriz(Vector3 d, float vs)
+    internal void Face(Vector3 direction,float dt,float degrees)
     {
-        if (d.sqrMagnitude < 1e-12f) return;
+        if(direction.sqrMagnitude<.000001f)return;
+        var target=Quaternion.LookRotation(direction);
+        Visual.rotation=dt>0?Quaternion.RotateTowards(Visual.rotation,target,degrees*dt):target;
+    }
+
+    static float Along(float component,float total) => Mathf.Clamp(component,Mathf.Min(0,total),Mathf.Max(0,total));
+
+    void StopAtWall(int axis,Vector3 step,int i,int count,float decay,float vs,ref ActorHit collision)
+    {
+        float speed=life.impulse[axis];
+        if(speed*step[axis]<=0)return;
+        // Доля пройденного пути линейна по потере скорости при экспоненциальном торможении.
+        RecordCollision(axis,pos+step,Along(life.bodyPush[axis],speed)*(1-(1-decay)*i/count),vs,ref collision);
+        life.impulse[axis]=life.bodyPush[axis]=0;
+    }
+
+    void RecordCollision(int axis,Vector3 blockedAt,float speed,float vs,ref ActorHit collision)
+    {
+        float amount=.3f*(speed*speed-16);
+        if(amount<=collision.amount)return;
+        // Ищем на новой грани ближайшую к центру точку препятствия. Граница
+        // загруженного окна и сам ударивший предмет не наносят второй удар.
+        var old=CellBox(pos,vs,radius,height);
+        var center=Bounds.center;
+        float best=float.PositiveInfinity;
+        foreach(var c in CellBox(blockedAt,vs,radius,height).allPositionsWithin)
+        {
+            if(old.Contains(c) || !w.In(c.x,c.y,c.z) || !SolidCell(w,reg,c.x,c.y,c.z,out _,this))continue;
+            if(life.impactBody && BodyManager.GraphBody(w,w.Idx(c.x,c.y,c.z))==life.impactBody)continue;
+            var lo=(Vector3)c*vs;
+            var point=Vector3.Max(lo,Vector3.Min(center,lo+Vector3.one*vs));
+            point[axis]=lo[axis]+(speed<0?vs:0);
+            float distance=(point-center).sqrMagnitude;
+            if(distance>=best)continue;
+            best=distance;
+            collision=new ActorHit(amount,DamageType.Physical,"Удар о препятствие",point);
+        }
+    }
+
+    // Возвращает true только при остановке, после всех попыток перешагнуть препятствие.
+    bool MoveHoriz(Vector3 d, float vs, bool escaping)
+    {
+        if (d.sqrMagnitude < 1e-12f) return false;
         Vector3 np = pos + d;
-        if (!Blocked(np, vs)) { pos = np; return; }
+        // Step already checked the current volume, including when escaping a
+        // new obstruction. Only the leading edge can introduce a new cell.
+        if (!Blocked(w,reg,np,vs,radius,height,out _,this,CellBox(pos,vs,radius,height))) { pos = np; return false; }
 
         if (!pushFound)
         {
@@ -547,11 +917,11 @@ public partial class PlayerController
             }
         }
 
-        if (grounded || inWater)
+        if (!escaping && (grounded || inWater))
         {
             Vector3 sp = np;
             sp.y = (Mathf.Floor(pos.y / vs + Eps) + 1f) * vs;
-            if (!Blocked(sp, vs)) { pos = sp; return; }
+            if (!Blocked(sp, vs)) { pos = sp; return false; }
             // У поднятой рамы нижняя планка на клетку выше обычной ступеньки.
             // Перешагиваем её только в проходе с ослабленной сеткой.
             if (grounded && BodyManager.Instance)
@@ -560,21 +930,23 @@ public partial class PlayerController
                 box.center+=d+d.normalized*vs;
                 BodyManager.NetBlocks(w,box,out bool loose,Mathf.RoundToInt(sp.y/vs));
                 sp.y+=vs;
-                if (loose && !Blocked(sp,vs) && !Blocked(new Vector3(pos.x,sp.y,pos.z),vs)) pos=sp;
+                if (loose && !Blocked(sp,vs) && !Blocked(new Vector3(pos.x,sp.y,pos.z),vs)) { pos=sp; return false; }
             }
         }
+        return true;
     }
 
-    void MoveY(float dy, float vs, Vector3 wish)
+    bool MoveY(float dy, float vs, Vector3 wish, bool escaping,out Vector3 blockedAt)
     {
-        if (Mathf.Abs(dy) < 1e-9f) return;
+        blockedAt=default;
+        if (Mathf.Abs(dy) < 1e-9f) return false;
         int n = Mathf.Max(1, Mathf.CeilToInt(Mathf.Abs(dy) / (vs * 0.5f)));
         float sdy = dy / n;
         for (int i = 0; i < n; i++)
         {
             Vector3 np = pos;
             np.y += sdy;
-            if (!Blocked(np, vs)) { pos = np; continue; }
+            if (!MoveBlocked(np, vs, escaping)) { pos = np; continue; }
 
             // Перекладина шире проволоки. У самой сетки отводим корпус
             // на долю клетки, если иначе голова заденет выступ снизу.
@@ -585,10 +957,12 @@ public partial class PlayerController
                 float top = (Mathf.Floor(np.y / vs + Eps) + 1f) * vs;
                 Vector3 sn = pos;
                 sn.y = top;
-                if (top <= pos.y + 0.0001f && !Blocked(sn, vs)) pos = sn;
+                if (top <= pos.y + 0.0001f && !MoveBlocked(sn, vs, escaping)) pos = sn;
             }
             vy = 0f;
-            break;
+            blockedAt=np;
+            return true;
         }
+        return false;
     }
 }

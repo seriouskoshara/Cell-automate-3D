@@ -71,7 +71,14 @@ internal sealed partial class VillagePlan
         {
             int a=(x-center.x)*along.x+(z-center.z)*along.z;
             int b=(x-center.x)*inward.x+(z-center.z)*inward.z;
+            if(a< -19 || a>22 || Math.Abs(b)>HalfStrip || pier)return Finish.Raw;
+            if(y==center.y)return (a+19)/6%2==0?Finish.Paver:Finish.PaverLight;
+            if(alcove && a==-16 && Math.Abs(b)<=5 && y>center.y && y<=center.y+HouseFurniture.WicketHeight)
+                return b%4==0?Finish.Umber:Finish.Ash;
             if(Math.Abs(b)>End) return Finish.Raw;
+            if(y>center.y && y<center.y+Height && a>=Left && a<=Right &&
+                (y==center.y+Height-1 || (a==Left+1||a==Right-1)&&Math.Abs(b)==End-1))return Finish.Walnut;
+            if(y>center.y && y<center.y+BenchHeight && Bench(a) && Math.Abs(b)==End-1)return Finish.Umber;
             if(y==center.y+Height && a>=Left && a<=Right)
                 return ((a-Left)/2) switch {0=>Finish.Teal,1=>Finish.Dado,2=>Finish.Teal,_=>Finish.Boards};
             if(y==center.y+BenchHeight && Bench(a)) return a<0?Finish.Boards:Finish.Oak;
@@ -137,6 +144,10 @@ internal sealed partial class VillagePlan
     static Vector3Int YardPoint(Plot p,Vector2Int local) =>
         p.lane.Point(p.start+local.x,p.lane.axis[p.Entrance]+p.side*(p.lane.front+local.y));
 
+    // Углы включены в прямоугольник, направление осей зависит от стороны улицы.
+    static RectInt GroundBounds(Vector3Int a,Vector3Int b) =>
+        new(Math.Min(a.x,b.x),Math.Min(a.z,b.z),Math.Abs(a.x-b.x)+1,Math.Abs(a.z-b.z)+1);
+
     internal Vector3Int ToolCell(int lot,ToolKind kind)
     {
         var p=plots[lot];
@@ -145,15 +156,14 @@ internal sealed partial class VillagePlan
         if(kind==ToolKind.Axe)
         {
             var pile=p.pile;
-            return YardPoint(p,pile.yMin<p.well.y ? new Vector2Int(pile.xMin-6,pile.yMin+6) :
+            return YardPoint(p,pile.yMin<p.well.y ? new Vector2Int(p.mirror?pile.xMax+6:pile.xMin-6,pile.yMin+6) :
                 new Vector2Int(p.well.x,pile.yMin-7))+Vector3Int.up;
         }
         int depth=kind switch
         {
             ToolKind.Fork=>p.shed.yMin-7,ToolKind.Shovel=>23,ToolKind.Scythe=>39,_=>55
         };
-        return p.Front(p.Entrance)+Vector3Int.up+
-            (p.lane.vertical?Vector3Int.right:Vector3Int.forward)*(depth*p.side);
+        return YardPoint(p,new Vector2Int(p.Entrance-p.start,depth))+Vector3Int.up;
     }
 
     void PlanYards()
@@ -171,16 +181,17 @@ internal sealed partial class VillagePlan
                 Condition.Abandoned=>4+random.Ri(12),_=>14+random.Ri(31)
             };
             if(check && i==7) years=8;
+            if(h.estate!=null)years=h.estate.years;
             p.yearsIdle=years;
             p.blocked=Array.IndexOf(data.closedGates,i)>=0;
             p.waterPath=check ? i==9 : years>5 && h.condition!=Condition.Vacant &&
-                p.lane==lanes[1] && p.side>0 && random.Rf()<.17f;
+                p.lane==lanes[1] && p.side==riverSide && random.Rf()<.17f;
             if(p.waterPath)
             {
                 // Сохраняем правый край построек и проход посередине двери.
                 // Проём в сетке и свободная земля должны совпадать по всей глубине.
-                p.shed.xMin=16;
-                if(p.bath.width>0) p.bath.xMin=16;
+                if(p.shed.xMin<16)p.shed.xMin=16;
+                if(p.bath.width>0&&p.bath.xMin<16) p.bath.xMin=16;
                 p.ShorePath();
                 p.border.RemoveAll(a=>p.lane.S(a.root.x,a.root.z)-p.start<=17);
             }
@@ -199,9 +210,23 @@ internal sealed partial class VillagePlan
                 },
                 use=p.waterPath?"Пролом и тропа к воде":p.unusedPath?"Тропа заросла":
                     years>0?"Старый проезд":i==0?"Дом героя":"Вход и хозяйственный проезд",
-                border=new[]{p.Front(p.start),p.Front(last),p.Front(last)+inward*p.Back(last),
-                    p.Front(p.start)+inward*p.Back(p.start)}
+                border=new[]{p.Front(p.start),p.Front(last),
+                    YardPoint(p,new Vector2Int(last-p.start,p.Offset(last)+p.Back(last))),
+                    YardPoint(p,new Vector2Int(0,p.Offset(p.start)+p.Back(p.start)))}
             };
+            if(h.estate!=null){
+                yard.use+=" · "+h.estate.Title;
+                foreach(var item in h.shedItems)yard.Option(item.origin,item.model.name);
+                foreach(var scene in h.scenes){
+                    var room=h.estate.rooms[scene.space-1];
+                    yard.Option(h.World(room.target.x-h.X,room.floor*EstatePlan.Storey+1,room.target.y-h.Z),scene.title);
+                }
+                yard.beds=h.items.Count(t=>t.role is BlockModel.HouseRole.Bed or BlockModel.HouseRole.Sofa);
+                if(h.estate.usedGarden)yard.use="Сосед ходит через межу к картошке";
+                foreach(var e in h.estate.events)yard.Option(h.center,EstatePlan.Periods[e.period]+" · "+e.change);
+                foreach(var issue in h.estate.issues)yard.Option(h.center,"Планировка",issue);
+            }
+            foreach(var b in p.buildings)yard.Option(YardPoint(p,b.threshold),b.title);
             h.ReserveSleepingPlaces(yard.people-yard.beds,yard.bedding);
             if(yard.people>yard.beds+yard.bedding.Count)
                 refusals.Add($"Двор {i}, на ночь не хватает мест • {yard.people-yard.beds-yard.bedding.Count}");
@@ -263,23 +288,42 @@ internal sealed partial class VillagePlan
                     yard.Option(center,site.Title,yard.rejection);
                     continue;
                 }
+                var lo=site.Point(-19,0,-StreetPlace.HalfStrip);
+                var hi=site.Point(22,0,StreetPlace.HalfStrip);
+                var pad=GroundBounds(lo,hi);
+                site.center.y=LevelPad(pad,site.center.y);
                 site.PlaceSeats();
-                yard.Option(center,site.Title);
+                yard.Option(site.center,site.Title);
                 if(garage) yard.rejection="У ворот сидящие занимают проезд. Выбран закуток за выступом стены";
                 // Не закладывать куст под площадкой. Старые деревья сохраняем при выборе места.
                 p.border.RemoveAll(plant=>plant.height<=12 && site.Covers(plant.root));
                 yard.place=site;
                 places.Add(site);
-                var lo=site.Point(-19,0,-StreetPlace.HalfStrip);
-                var hi=site.Point(22,0,StreetPlace.HalfStrip);
-                for(int x=Math.Min(lo.x,hi.x)>>4;x<=Math.Max(lo.x,hi.x)>>4;x++)
-                for(int z=Math.Min(lo.z,hi.z)>>4;z<=Math.Max(lo.z,hi.z)>>4;z++)
+                for(int x=pad.xMin>>4;x<=(pad.xMax-1)>>4;x++)
+                for(int z=pad.yMin>>4;z<=(pad.yMax-1)>>4;z++)
                 {
                     var key=new Vector2Int(x,z);
                     if(!placeColumns.TryGetValue(key,out var list)) placeColumns.Add(key,list=new());
                     list.Add(site);
                 }
                 break;
+            }
+        }
+        // Площадки столов могут затронуть подходы и посадки соседнего двора.
+        // Все адреса уже выбраны, теперь известна окончательная высота грунта.
+        foreach(var p in plots)
+        {
+            for(int i=0;i<p.border.Count;i++)
+            {
+                var (root,height)=p.border[i];
+                root.y=WalkHeight(root.x,root.z);
+                p.border[i]=(root,height);
+            }
+            for(int i=0;i<p.porchRoute.Count;i++)
+            {
+                var point=p.porchRoute[i];
+                point.y=GroundAt(point.x,point.z);
+                p.porchRoute[i]=point;
             }
         }
     }
@@ -300,9 +344,9 @@ internal sealed partial class VillagePlan
             {
                 var cell=a+site.inward*v;
                 var ground=new Site(this,cell.x,cell.z);
-                if(ground.plot!=p || ground.asphalt || ground.DirtRoad ||
-                    Elevation(cell.x,cell.z,ground,out int liquid)!=Ground || liquid!=0)
-                { reason="Перепад грунта или проезжая часть";return false; }
+                Elevation(cell.x,cell.z,ground,out int liquid);
+                if(ground.plot!=p || ground.asphalt || ground.DirtRoad || liquid!=0)
+                { reason="Вода или проезжая часть";return false; }
             }
         }
         return true;

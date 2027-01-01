@@ -145,7 +145,7 @@ public partial class Projectiles
         int n=Mathf.CeilToInt(pair.radius);
         // Проверяем обе области до первой перестановки. Выгруженные колонки
         // не должны обращаться к чужим слотам кольцевого буфера.
-        for(int pass=0;pass<2;pass++)
+        affected.Clear();
         for(int z=-n;z<=n;z++)
         for(int y=-n;y<=n;y++)
         for(int x=-n;x<=n;x++)
@@ -157,12 +157,23 @@ public partial class Projectiles
                 pair.result="Обмен заблокирован";
                 return;
             }
-            if(pass==1 && (w.g[i]!=0 || w.g[j]!=0)) fp.ExchangeCells(i,j);
+            if(w.g[i]!=0 || w.g[j]!=0)affected.Add(d);
         }
         pair.result="Области обменены";
-        fx.Outline(Center(a),pair.radius,pair.tint);
-        fx.Outline(Center(b),pair.radius,pair.tint);
+        // Снимаем обе поверхности до обмена. Второй контакт уже открыт в Finish.
+        foreach(var d in affected)fx.waves.Changed(point+d);
+        var other=point==a?b:a;
+        using(fx.waves.Begin(other,Axis(-p.vel),fx.waves.Current,area:true))
+            foreach(var d in affected)fx.waves.Changed(other+d);
+        foreach(var d in affected)
+        {
+            var u=a+d;
+            var v=b+d;
+            fp.ExchangeCells(w.Idx(u.x,u.y,u.z),w.Idx(v.x,v.y,v.z));
+        }
         fx.Flash(Center(a),pair.tint,1.8f);
         fx.Flash(Center(b),pair.tint,1.8f);
+        Pulse(p,Center(a),GunCard.Exchange,-p.vel);
+        Pulse(p,Center(b),GunCard.Exchange,p.vel);
     }
 }

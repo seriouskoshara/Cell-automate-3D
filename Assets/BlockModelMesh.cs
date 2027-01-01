@@ -86,9 +86,10 @@ public static class BlockModelMesh
     public static Mesh Build(BlockModel model,int partId,out int originalTriangles)
         =>Build(model,partId,out originalTriangles,null);
 
-    internal static Mesh Build(BlockModel model,int partId,out int originalTriangles,ActorMaterials substances)
+    internal static Mesh Build(BlockModel model,int partId,out int originalTriangles,ActorMaterials substances,
+        List<BlockModel.Block> group=null,bool game=false)
     {
-        if(model.residentGrid && ResidentSurface.TryBuild(model,partId,out var surface,out originalTriangles,substances))
+        if(model.residentGrid && ResidentSurface.TryBuild(model,partId,out var surface,out originalTriangles,substances,group,game))
             return surface;
         var faces = new List<Face>();
         var byPlane = new Dictionary<(Vector3Int,int),List<Face>>();
@@ -97,10 +98,13 @@ public static class BlockModelMesh
             foreach (var m in model.library.materials)
                 if (m != null) palette[m.id] = m.color;
         originalTriangles = 0;
+        var sourceSize=FurnitureFinish.SourceSize(model);
         foreach (var b in model.blocks)
         {
             if (b.partId != partId) continue;
             if (!palette.TryGetValue(b.materialId, out var color)) color = Color.magenta;
+            var finish=FurnitureFinish.Source(model,b,sourceSize);
+            if(finish!=Finish.Raw)color=VillagePalette.Color(finish);
             if(substances!=null) color=substances.Tint(b,color);
             foreach (var indices in b.IsWedge ? wedge : cube)
             {

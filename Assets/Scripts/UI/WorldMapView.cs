@@ -103,15 +103,18 @@ public sealed class WorldMapView : IDisposable
         this.source=source;
         view=new MapViewport(source.width,source.depth);
         full=new RectInt(0,0,source.width,source.depth);
+        if (source.Village!=null)
+            foreach (var place in source.Village.Landmarks())
+                labels.Add((place.point,place.title,new Color(.96f,.86f,.62f)));
         Start(full,source.generator==null ? 1 : 8);
     }
 
 #if UNITY_EDITOR
     public static WorldMapView Preview(MaterialLibrary library,BlockModel[] models,int seed,
-        bool impact,int occupied,float meters,float playerDiameterCells=5,PowerLineSettings powerLines=null)
+        bool impact,int occupied,float meters,float playerDiameterCells=5,PowerLineSettings powerLines=null,VillageCatalog settings=null,EstateSettings estates=null)
     {
         using var catalog=new HouseCatalog(library,models);
-        var village=new VillagePlan(catalog,library,seed,impact,occupied,playerDiameterCells,powerLines);
+        var village=new VillagePlan(catalog,library,seed,impact,occupied,playerDiameterCells,powerLines,settings,estates);
         var generator=new ColumnGenerator(seed,VoxelWorld.MapHeight,new GenSettings(),library,village);
         return new WorldMapView(new WorldMapSource(seed,meters,library,generator));
     }
@@ -192,9 +195,9 @@ public sealed class WorldMapView : IDisposable
         Start(new RectInt(x,z,right-x,back-z),step);
     }
 
-    static readonly Color32 Ink=new(17,30,34,255), Panel=new(26,42,45,255), Edge=new(66,86,87,255),
-        Light=new(237,241,226,255), Muted=new(175,196,190,255), Gold=new(255,201,96,255), Cyan=new(99,232,224,255);
-    GUIStyle text,title,button;
+    static readonly Color Ink=GunPaint.Ink, Panel=GunPaint.Panel, Edge=GunPaint.Edge,
+        Light=GunPaint.Text, Muted=GunPaint.Soft, Gold=GunPaint.Gold, Cyan=GunPaint.Mint;
+    GUIStyle text,title;
     static void Fill(Rect r,Color color)
     {
         Color old=GUI.color;
@@ -215,9 +218,7 @@ public sealed class WorldMapView : IDisposable
     }
     bool Button(Rect r,string name)
     {
-        Fill(r,r.Contains(Event.current.mousePosition) ? Edge : Panel);
-        Outline(r,Edge);
-        return GUI.Button(r,name,button);
+        return MenuControls.Key(r,name,false,13);
     }
     static Vector2 XZ(Vector3Int p) => new Vector2(p.x+.5f,p.z+.5f);
 
@@ -270,7 +271,7 @@ public sealed class WorldMapView : IDisposable
             Fill(new Rect(m.point.x-4,m.point.y-4,8,8),m.color);
             var r=captions[i];
             if(r.width<=0)continue;
-            Fill(r,Ink);
+            XenoMenu.Card(r,Ink,XenoMenu.Alpha(m.color,.65f));
             r.xMin+=8;
             Label(r,m.name,m.color);
         }
@@ -326,11 +327,18 @@ public sealed class WorldMapView : IDisposable
             HousePlan.Condition.InUse=>"Обжитой дом", HousePlan.Condition.Empty=>"Пустующий дом",
             HousePlan.Condition.Abandoned=>"Заброшенный дом",HousePlan.Condition.Ruin=>"Руины",_=>"Пустырь"
         };
+        if (h.estate!=null && h.condition is HousePlan.Condition.Abandoned or HousePlan.Condition.Ruin)
+            state+=$"    ·    Без жильцов {h.estate.years} г.    ·    {EstatePlan.Causes[(int)h.estate.cause]}";
         if (h.HasRoof && h.Contains(x,z))
         {
             state+=$"    ·    Внутри {h.layout.insideArea:F1} м²";
             var p=h.Local(new Vector3Int(x,0,z));
-            if (h.layout.At(p.x,p.z) is HousePlan.Room room)
+            if(h.estate!=null){
+                state+="    ·    "+h.estate.Title;
+                var r=h.estate.At(p.x+h.X,p.z+h.Z);
+                if(r!=null)state+=$"    ·    {r.title} {r.Area:F1} м²";
+            }
+            else if (h.layout.At(p.x,p.z) is HousePlan.Room room)
             {
                 string name=room switch
                 {
@@ -350,14 +358,13 @@ public sealed class WorldMapView : IDisposable
     {
         text??=new GUIStyle(GUIStyle.none) { font=GUI.skin.label.font,fontSize=13,alignment=TextAnchor.MiddleLeft,clipping=TextClipping.Clip };
         title??=new GUIStyle(text) { fontSize=16,fontStyle=FontStyle.Bold };
-        button??=new GUIStyle(text) { alignment=TextAnchor.MiddleCenter,normal={textColor=Light},hover={textColor=Gold},active={textColor=Cyan} };
         GUI.BeginGroup(bounds);
         float w=bounds.width,h=bounds.height;
         bool wide=w>=860 && h>=500;
         float left=wide ? 216 : 0;
         Fill(new Rect(0,0,w,h),Ink);
-        Fill(new Rect(0,0,w,54),Panel);
-        if (w>=510) Label(new Rect(16,0,136,54),"Карта мира",Light,true);
+        XenoMenu.Frame(new Rect(0,1,w,53),GunPaint.Ice);
+        if (w>=510) XenoMenu.Title(18,4,130,"Карта мира",XenoMenu.Words.map,GunPaint.Ice,17);
         if (w>=790) Label(new Rect(153,0,202,54),$"Семя {source.seed}",Muted);
         float right=w-12;
         bool Action(string caption,float width)
@@ -390,6 +397,7 @@ public sealed class WorldMapView : IDisposable
         Rect clip=view.panel;
         GUI.BeginGroup(clip);
         view.panel=new Rect(Vector2.zero,clip.size);
+        XenoMenu.Grid(view.panel,XenoMenu.Alpha(GunPaint.Ice,.18f));
         if (overview)
         {
             GUI.DrawTexture(view.ScreenRect(full),overview);
@@ -410,6 +418,13 @@ public sealed class WorldMapView : IDisposable
         view.panel=clip;
         GUI.EndGroup();
         Outline(view.panel,Edge);
+        for(int i=0;i<4;i++)
+        {
+            bool leftEdge=i%2==0,top=i<2;
+            float x=leftEdge?clip.x:clip.xMax, y=top?clip.y:clip.yMax;
+            Fill(new Rect(leftEdge?x:x-16,top?y:y-2,16,2),GunPaint.Ice);
+            Fill(new Rect(leftEdge?x:x-2,top?y:y-16,2,16),GunPaint.Ice);
+        }
         Label(new Rect(left+12,h-43,w-left-182,38),Status(view.WorldPoint(cursor)),Light);
         Label(new Rect(w-158,h-43,150,38),failed ? "Ошибка карты" : Busy ? "Обновление…" : $"Масштаб  ×{view.zoom:0.#}",Gold);
         GUI.EndGroup();
@@ -417,13 +432,14 @@ public sealed class WorldMapView : IDisposable
 
     void Sidebar(float height)
     {
-        Fill(new Rect(0,54,216,height-54),Panel);
+        XenoMenu.Card(new Rect(0,60,216,height-60),Panel,Edge);
         Label(new Rect(16,68,190,25),$"{source.width*source.meters:0.#} × {source.depth*source.meters:0.#} м",Light,true);
         Label(new Rect(16,94,185,24),"Север ↑    +Z",Muted);
+        Fill(new Rect(16,122,184,1),Edge);
         float y=132;
         void Key(Color c,string name)
         {
-            Fill(new Rect(17,y+6,11,11),c);
+            Fill(new Rect(17,y+6,13,11),c);
             Label(new Rect(39,y,174,23),name,Light);
             y+=24;
         }
@@ -442,9 +458,11 @@ public sealed class WorldMapView : IDisposable
             Key(Gold,"Дом героя");
             Key(MapColors.Roof,"Обжитой дом");
             Key(MapColors.Empty,"Пустующий дом");
-            Key(MapColors.Ruin,"Прочие постройки");
+            Key(MapColors.Abandoned,"Заброшенный дом");
+            Key(MapColors.Ruin,"Руины и постройки");
             Key(MapColors.Asphalt,"Асфальт");
             Key(MapColors.Road,"Просёлок");
+            Key(MapColors.Trail,"Тропинка");
             if (source.Village.ImpactMode) Key(MapColors.Wall,"Стены");
             Key(MapColors.Forest,"Лес");
         }
@@ -455,14 +473,14 @@ public sealed class WorldMapView : IDisposable
             Key(MapColors.Sand,"Песок");
         }
         Key(MapColors.Water,"Вода");
-        if (height>=590)
+        if (height>=y+194)
         {
             Label(new Rect(16, height-189,185,24),Surface ? "Поверхность" : "План мира",Light,true);
             Label(new Rect(16,height-162,185,22),source.generator==null ? "Снимок сетки" :
                 source.loaded.width>0 ? "За окном — генерация" : "Исходная генерация",Muted);
         }
-        Label(new Rect(16,height-120,190,24),"Колесо   ·   масштаб",Muted);
-        Label(new Rect(16,height-97,190,24),"ЛКМ   ·   перемещение",Muted);
+        if(height>=y+120)Label(new Rect(16,height-120,190,24),"Колесо   ·   масштаб",Muted);
+        if(height>=y+120)Label(new Rect(16,height-97,190,24),"ЛКМ   ·   перемещение",Muted);
         float pixels=view.Scale/source.meters;
         float step=Mathf.Pow(10,Mathf.Floor(Mathf.Log10(160/pixels)));
         if (step*pixels*5<=160) step*=5;

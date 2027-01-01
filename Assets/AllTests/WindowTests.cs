@@ -61,13 +61,62 @@ internal static class WindowTests
         }
     }
 
+    static void FirstPersonChunks()
+    {
+        const int row=26,layer=row*row;
+        var boxes=new Bounds[3*layer];
+        var groups=new Bounds[(boxes.Length+VoxelRenderer.ViewGroup-1)/VoxelRenderer.ViewGroup];
+        var loaded=new bool[boxes.Length];
+        var visible=new bool[boxes.Length];
+        var slots=new int[boxes.Length];
+        var eye=new Vector3(1024,6,1024);
+        var clip=Matrix4x4.Perspective(60,16f/9,.05f,36)*Matrix4x4.Scale(new Vector3(1,1,-1));
+        var planes=new Plane[6];
+        bool any=false,empty=false;
+        for(int shift=0;shift<3;shift++)
+        {
+            for(int i=0;i<boxes.Length;i++)
+            {
+                // Разрыв кольца в середине группы, незагруженные колонки.
+                int x=(i%row+3)%row,z=(i/row+5)%row;
+                if(x<shift)x+=row;
+                if(shift==0 || x==row+shift-1)
+                {
+                    boxes[i]=new Bounds(new Vector3(974+4*x,2+4*(i/layer),974+4*z),Vector3.one*4.5f);
+                    groups[i/VoxelRenderer.ViewGroup]=default;
+                }
+                loaded[i]=x%7!=0;
+            }
+            VoxelRenderer.GroupBounds(boxes,groups);
+            for(int yaw=0;yaw<360;yaw+=15)
+            {
+                var pose=Matrix4x4.TRS(eye,Quaternion.Euler(30*(yaw/15%3-1),yaw,0),Vector3.one);
+                GeometryUtility.CalculateFrustumPlanes(clip*pose.inverse,planes);
+                int count=yaw%2==0 ? boxes.Length : layer;
+                int n=VoxelRenderer.DirectView(planes,boxes,groups,loaded,count,visible,slots);
+                int j=0;
+                for(int i=0;i<count;i++)
+                {
+                    bool seen=loaded[i] && GeometryUtility.TestPlanesAABB(planes,boxes[i]);
+                    Check(visible[i]==seen,"Видимость у границы группы или окна");
+                    if(seen)Check(j<n && slots[j++]==i,"Порядок видимых чанков");
+                }
+                Check(j==n,"Число видимых чанков");
+                any|=n>0;
+                empty|=n==0;
+            }
+        }
+        Check(any && empty,"Не проверена смена пустого и заполненного кадра");
+    }
+
     static void CameraTurn()
     {
         var planes = new VoxelRenderer.ChunkPlane[6];
         var camera = new Vector3(1024,35,1024);
         var clip = Matrix4x4.Perspective(57,1.78f,.1f,80) * Matrix4x4.Scale(new Vector3(1,1,-1));
-        int direct=0, shadow=0, hidden=0;
-        foreach (var sweep in new[]{Vector3.zero, new Vector3(.65f,-1,-.38f)})
+        int direct=0, shadow=0, hidden=0, saved=0;
+        foreach (var sweep in new[]{Vector3.zero, new Vector3(.65f,-1,-.38f),
+            new Vector3(12,-1,8),new Vector3(-1,0,1)})
         for (int yaw=0; yaw<360; yaw+=15)
         {
             var rotation=Quaternion.Euler(yaw%2==0 ? 90 : 65,yaw,0);
@@ -80,20 +129,111 @@ internal static class WindowTests
                 var b=new Bounds(new Vector3(1026+4*x,2+4*y,1026+4*z),Vector3.one*4.5f);
                 bool visible=VoxelRenderer.InView(planes,frustum,b,sweep,.25f,out bool onlyShadow);
                 bool onScreen=GeometryUtility.TestPlanesAABB(frustum,b);
-                b.Encapsulate(new Bounds(b.center+sweep*(b.max.y+.25f),b.size));
-                bool needed=onScreen || GeometryUtility.TestPlanesAABB(frustum,b);
-                Check(visible==needed && (!visible || onlyShadow!=onScreen),"Отсечение чанка или тени при повороте");
+                Check(!onScreen || visible && !onlyShadow,"Отсечён видимый чанк при повороте");
+                Check(!visible || onScreen || onlyShadow && sweep!=Vector3.zero,"Неверный тип видимости");
+                // Старый общий AABB задаёт верхнюю границу, реальные положения
+                // вдоль луча — нижнюю. Проверяем также почти горизонтальное солнце.
+                float length=sweep.y<0 ? b.max.y+.25f : 200;
+                var union=b;
+                union.Encapsulate(new Bounds(b.center+sweep*length,b.size));
+                bool broad=GeometryUtility.TestPlanesAABB(frustum,union);
+                Check(!visible || broad,"Чанк за пределами всей тени");
+                if (!visible && broad)
+                {
+                    saved++;
+                    for (int step=1;step<=64;step++)
+                        Check(!GeometryUtility.TestPlanesAABB(frustum,new Bounds(
+                            b.center+sweep*(length*step/64),b.size)),"Пропущена тень при повороте");
+                }
                 if (!visible) hidden++;
                 else if (onlyShadow) shadow++;
                 else direct++;
             }
         }
-        Check(direct>0 && shadow>0 && hidden>0,"Не проверены все режимы видимости");
+        Check(direct>0 && shadow>0 && hidden>0 && saved>0,"Не проверены все режимы видимости");
+
+        // Горизонтальная тень пересекает кадр лишь за пределом дистанции URP.
+        var view=GeometryUtility.CalculateFrustumPlanes(clip);
+        for (int i=0;i<planes.Length;i++) planes[i]=new VoxelRenderer.ChunkPlane(view[i],Vector3.right);
+        var caster=new Bounds(new Vector3(-65,0,50),Vector3.one);
+        Check(VoxelRenderer.InView(planes,view,caster,Vector3.right,.25f,out bool only) && only &&
+            !VoxelRenderer.InView(planes,view,caster,Vector3.right,.25f,out _,44),"Дальность получателя тени");
+        caster.center=Vector3.forward*50;
+        Check(VoxelRenderer.InView(planes,view,caster,Vector3.right,.25f,out only,44) && !only,
+            "Дальность теней не должна обрезать сам объект");
     }
 
     internal static void Run(StringBuilder log,TestFixture fix,MaterialLibrary library)
     {
+        // Повторное использование и снимка, и обоих буферов массы.
+        var pages=fix.Make(16,32,16);
+        var snapshot=new WorldColumn(2);
+        int last=VoxelWorld.ChunkVolume-1;
+        for(int pass=0;pass<3;pass++)
+        {
+            snapshot.Reset(0,0);
+            Array.Clear(snapshot.mass,0,snapshot.mass.Length);
+            Array.Clear(snapshot.ids,0,snapshot.ids.Length);
+            if(pass!=1)
+            {
+                snapshot.ids[last]=fix.idWater;
+                snapshot.mass[last]=.375f;
+            }
+            snapshot.IndexMaterials();
+            snapshot.Install(pages.w,pages.ops,null);
+            Check(pages.w.mass[last]==snapshot.mass[last] && pages.w.newMass[last]==snapshot.mass[last] &&
+                (pages.w.mass.Page(0)==null)==(pass==1) && (pages.w.newMass.Page(0)==null)==(pass==1) &&
+                pages.w.mass.Page(1)==null && pages.w.newMass.Page(1)==null,
+                "Сухая и мокрая страницы после смены колонки");
+        }
+        log.AppendLine("PASS Повторная установка мокрой, сухой и мокрой колонок");
+        var glass=fix.Make(64,32,64).w;
+        var tracks=new GrassPressure.GpuHistory();
+        var contacts=new System.Collections.Generic.List<GrassPressure.Contact>{
+            new(new Vector3(7,3,7),Vector3.one,Quaternion.identity,1,true)
+        };
+        var patch=new Bounds(Vector3.one*8,Vector3.one*18);
+        tracks.Begin(contacts,0,1,glass,1);
+        tracks.Begin(contacts,.5f,1,glass,1);
+        contacts.Clear();
+        tracks.Begin(contacts,.5f,1,glass,1);
+        tracks.Select(0,patch,1);
+        Check(tracks.selected.Count==1 && tracks.selected[0].centerAge.w==.5f,"Восстановление травы после нажатия");
+        glass.SetWindow(4,0);
+        tracks.Begin(contacts,0,1,glass,1);
+        tracks.Select(0,patch,1);
+        Check(tracks.selected.Count==0,"След на переиспользованном слоте");
+        glass.SetWindow(0,0);
+        tracks.Begin(contacts,.5f,1,glass,1);
+        tracks.Select(0,patch,1);
+        Check(tracks.selected.Count==0,"Истёкший след травы");
+        contacts.Add(new GrassPressure.Contact(new Vector3(6,3,7),Vector3.one,Quaternion.identity,1,true));
+        contacts.Add(new GrassPressure.Contact(new Vector3(7,3,7),Vector3.one,Quaternion.identity,1,true));
+        contacts.Add(new GrassPressure.Contact(new Vector3(8,3,7),Vector3.one,Quaternion.identity,1,true));
+        tracks.Begin(contacts,0,1,glass,1);
+        contacts.RemoveAt(1);
+        tracks.Begin(contacts,.5f,1,glass,1);
+        // После удаления среднего следа последний переедет на его место.
+        contacts.RemoveAt(0);
+        contacts.Add(contacts[0]);
+        tracks.Begin(contacts,.5f,1,glass,1);
+        tracks.Select(0,patch,1);
+        Check(tracks.selected.Count==2 && tracks.selected[0].centerAge.Equals(new Vector4(6,3,7,.5f)) &&
+            tracks.selected[1].centerAge.Equals(new Vector4(8,3,7,0)),"Перенос и повторное нажатие на траву");
+        tracks.Clear();
+        tracks.Begin(contacts,0,0,glass,1);
+        tracks.Select(0,patch,1);
+        Check(tracks.selected.Count==1 && tracks.selected[0].centerAge.w==0,"Сброс истории травы");
+        glass.panes=new WindowPanes(glass,new[]{new BoundsInt(22,2,8,2,3,1),new BoundsInt(69,2,8,2,3,1)});
+        glass.panes.Refresh();
+        int slot=glass.ChunkOf(glass.Idx(22,2,8));
+        int revision=glass.panes.Revision(slot);
+        glass.SetWindow(1,0);
+        glass.panes.Refresh();
+        Check(revision!=0 && glass.panes.Revision(slot)==revision && glass.PaneAt(glass.Idx(69,2,8)),
+            "Сдвиг не должен менять коллайдеры стекла в общей части окна");
         CameraTurn();
+        FirstPersonChunks();
         log.AppendLine("PASS Поворот камеры, видимые чанки и тени за экраном совпадают с проверкой Unity");
         Trees(fix);
         log.AppendLine("PASS Масштаб деревьев, связность веток и крон, совпадение на стыках колонок");
@@ -177,6 +317,10 @@ internal static class WindowTests
             var beforeSteel=Path.Combine(dir,"Terrain",ColumnGenerator.Version+"_"+fix.seed+"_"+Hash128.Compute(profile.ToString()));
             Directory.CreateDirectory(beforeSteel);
             Check(current!=beforeSteel && WorldController.TerrainFolder(dir,fix.seed,settings,library)==beforeSteel,"Архив до стальных стоек");
+            profile.Append('|').Append(library.materials[30].name).Append('/').Append((int)library.materials[30].kind);
+            var beforeBlood=Path.Combine(dir,"Terrain",ColumnGenerator.Version+"_"+fix.seed+"_"+Hash128.Compute(profile.ToString()));
+            Directory.CreateDirectory(beforeBlood);
+            Check(current!=beforeBlood && WorldController.TerrainFolder(dir,fix.seed,settings,library)==beforeBlood,"Архив до добавления крови");
             Directory.CreateDirectory(current);
             Check(WorldController.TerrainFolder(dir,fix.seed,settings,library)==current,"Приоритет текущего архива");
             log.AppendLine("PASS OM6 Выбор старого архива после добавления асфальта");
@@ -188,13 +332,13 @@ internal static class WindowTests
             var particles=new FreeParticles(w,e.ops,fix.reg,100);
             using var window=new WorldWindow(w,e.ops,particles,archive);
             window.Start(31,31);
-            void Move(int x,int z)
+            void Move(int x,int z,int ring=1)
             {
                 int fx=(x+w.ncx/2)*16, fz=(z+w.ncz/2)*16;
                 var clock=System.Diagnostics.Stopwatch.StartNew();
                 while (window.X!=x || window.Z!=z || window.Busy)
                 {
-                    window.Follow(fx,fz,1);
+                    window.Follow(fx,fz,ring);
                     if (window.Error!=null) throw window.Error;
                     if (clock.ElapsedMilliseconds>10000) throw new TimeoutException("Ожидание окна");
                     if (window.Busy) Thread.Sleep(1);
@@ -211,25 +355,46 @@ internal static class WindowTests
             w.SetMixture(i,mix);
             w.state[i]=83;
             particles.charred[i]=fix.idStone;
+            int wall=w.Idx(497,28,497);
+            e.ops.Create(wall,fix.idStone);
+            // Проверка архива работает и при отключённых в пользовательской библиотеке следах.
+            var previousStyle=fix.reg.stainStyles[other];
+            try
+            {
+                fix.reg.stainStyles[other]=new StainStyle(new MatDef {kind=MatKind.Liquid,stainMode=StainMode.Wet});
+                w.stains.Splash(wall,other,0,20,new Vector3(497,28.5f,497.5f));
+            }
+            finally { fix.reg.stainStyles[other]=previousStyle; }
+            uint stain=w.stains.marks[wall];
+            Check(stain!=0,"Пятно на исходной стене");
             e.ops.Clear(w.Idx(497,1,497));
             int retained=w.Idx(530,27,530);
             e.ops.Create(retained,fix.idStone);
             window.Follow(34*16,34*16,1);
             Move(31,31);
             Check(window.Discarded==1 && window.Shifts==0,"Разворот");
-            Move(32,32);
+            w.materials.Prepare(fix.reg);
+            int thaw=w.ChunkOf(retained);
+            w.chunkSleep[thaw]=true;
+            w.chunkDirty[thaw]=w.plantDirty[thaw]=false;
+            Move(32,32,2);
+            Check(!w.chunkSleep[thaw] && w.plantDirty[thaw] && !w.chunkDirty[thaw],
+                "Оттаивание внутреннего чанка без изменения геометрии");
             Check(window.Allocated==14 && !w.IsMixed(i) && particles.charred[i]==0,"Переиспользование угла");
+            Check(w.stains.marks[wall]==0,"Чужое пятно в загруженной колонке");
             Check(w.Idx(530,27,530)==retained && w.g[retained]==fix.idStone,"Сдвиг пересечения");
             Move(31,31);
             Check(w.state[i]==83 && w.mass[i]==.75f && w.Mixture(i).Amount(other)==.5f &&
                 w.Mixture(i).Amount(fix.idWater)==.25f && particles.charred[i]==fix.idStone &&
                 w.g[w.Idx(497,1,497)]==0,"Возврат колонки");
-            log.AppendLine("PASS OM2–ОМ5 Разворот, диагональ, возврат пробоины, смеси, состояния и повреждения");
+            Check(w.stains.marks[wall]==stain,"Возврат окрашенной стены");
+            log.AppendLine("PASS OM2–ОМ5 Разворот, диагональ, возврат пробоины, смеси, пятна и повреждения");
             window.Flush(true);
             var restored=new WorldColumn(w.ncy);
             restored.Reset(31,31);
             new ColumnArchive(dir,generator,fix.seed,w.ncy).Load(restored);
             Check(restored.mixes.Count==1 && restored.mixes[0].value.Amount(other)==.5f,"Файл региона");
+            Check(restored.stains[1][wall & (VoxelWorld.ChunkVolume-1)]==stain,"След жидкости в архиве");
             byte[] baseline=(byte[])w.g.Clone();
             for (int k=0;k<4;k++) { Move(32,31); Move(32,32); Move(31,32); Move(31,31); }
             Check(window.Allocated==14 && baseline.AsSpan().SequenceEqual(w.g),"Рост пула или шов генерации");

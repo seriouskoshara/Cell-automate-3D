@@ -65,30 +65,35 @@ internal sealed partial class VillagePlan
         return false;
     }
 
-    static bool TryPen(Plot p,Shelter role,Species[] group)
+    bool TryPen(Plot p,Shelter role,Species[] group)
     {
         var specs=Pen.Profile(role);
         // Площадка за домом, перед ней поперечная дорожка. Слева — проход вдоль сарая.
-        int front=Math.Max(196,p.houseRear+59);
+        int front=Math.Max(196,p.houseRear+(p.house.estate!=null?72:59));
         int right=p.end-p.start-9;
         var lane=p.lane;
         Vector3Int along=lane.vertical ? Vector3Int.forward : Vector3Int.right;
         Vector3Int inward=(lane.vertical ? Vector3Int.right : Vector3Int.forward)*p.side;
-        var start=lane.Point(p.start,lane.axis[p.Entrance]+lane.front*p.side)+Vector3Int.up;
         for(int pass=0;pass<2;pass++)
         for(int x=61;x+specs.width<=right;x+=4)
         {
             var r=new RectInt(x,front,specs.width,specs.depth);
-            var pad=new RectInt(x-5,front-10,r.width+10,r.height+15);
+            int gap=p.house.estate==null?5:14;
+            var pad=new RectInt(x-gap,front-10,r.width+gap*2,r.height+15);
             if(pad.Overlaps(p.pile) || pad.Overlaps(p.bath) || pad.Overlaps(p.shed) ||
+                p.house.estate!=null && pad.Overlaps(new RectInt(p.well.x-8,p.well.y-8,17,17)) ||
                 p.farm.pens.Exists(other=>pad.Overlaps(other.bounds))) continue;
             bool fits=true;
             for(int s=p.start+x;s<p.start+r.xMax;s++)
                 if(r.yMax+9>p.Back(s)+p.Offset(s)) { fits=false; break; }
             if(!fits) continue;
             bool flip=pass==1;
-            var origin=start+along*(flip?r.xMax-1:x)+inward*front;
             if(role==Shelter.Kennel && pass==0 && (p.house.seed&1)==0) continue;
+            // У ворот, загона, кормушки и точек появления общий пол.
+            // Разворот меняет начало ряда, но не высоту площадки.
+            int floor=LevelLot(p,r);
+            var origin=YardPoint(p,new Vector2Int(flip?r.xMax-1:r.xMin,r.yMin));
+            origin.y=floor+1;
             p.farm.pens.Add(new Pen(role,group,r,origin,flip?-along:along,inward));
             return true;
         }
@@ -122,7 +127,7 @@ internal sealed partial class VillagePlan
             int x=local.x-r.xMin,z=local.y-r.yMin;
             if(pen.across.x+pen.across.z<0) x=r.width-1-x;
             int side=Math.Abs(x-pen.Half), back=r.height-1-z;
-            void Put(int y,byte id) => cells[at+((Ground+y)<<8)]=id;
+            void Put(int y,byte id) => cells[at+(y<<8)]=id;
             void Wall(int h) { for(int y=1;y<=h;y++) Put(y,wood); }
             bool ruin=pen.Disused && plot.house.condition>=HousePlan.Condition.Abandoned;
             Put(0,dirt);

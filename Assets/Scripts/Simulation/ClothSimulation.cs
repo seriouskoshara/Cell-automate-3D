@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
 using UnityEngine;
 
 // Сегменты связаны по общим граням. Вспомогательные связи действуют только пока целы обе опорные связи.
@@ -28,6 +32,7 @@ public sealed class ClothSimulation
     {
         public float inverseMass, stiffness, stretch, resistance, freeSquared;
         public Vector3 tip, forceStep, start;
+        public byte missing;
     }
     StepNode[] stepNodes;
     bool supportDirty, hasDetached;
@@ -158,7 +163,29 @@ public sealed class ClothSimulation
 
     // У длинной нити координаты соседей отличаются на сантиметры даже
     // в двух километрах от начала карты. Интегрируем относительно опоры.
-    readonly Vector3 origin;
+    Vector3 origin;
+    // В жёстком режиме узлы остаются в локальной системе полотна.
+    internal void TranslateRigid(Vector3 delta) => origin += delta;
+    internal void ResumeCloth(Vector3 displacement)
+    {
+        for(int i=0;i<Count;i++)
+        {
+            previous[i]=positions[i]-(Fixed(i) ? Vector3.zero : displacement);
+            contacts[i]=default;
+        }
+    }
+
+    internal Vector3 MeanMotion()
+    {
+        Vector3 sum=default;
+        int n=0;
+        for(int i=0;i<Count;i++)if(!torn[i] && !Fixed(i))
+        {
+            sum+=positions[i]-previous[i];
+            n++;
+        }
+        return n==0?Vector3.zero:sum/n;
+    }
     readonly Quaternion initialRotation=Quaternion.identity;
     readonly bool[] frozen;
     // Коэффициенты трёхдиагональной системы натяжения для одного ряда.
@@ -568,21 +595,11 @@ public sealed class ClothSimulation
         if (IsCable) MaterialVersion++;
     }
 
-    // collision возвращает исправленную позицию частицы.
-    public void Step(float dt, Vector3 acceleration, int iterations,
-        Func<Vector3, Vector3, Vector3> collision = null, Vector3 wind = default, Func<int, Vector3, Vector3, Vector3> voxelCollision = null,
-        Func<Vector3, float, float> freeRadius = null)
+    void PrepareNodes(int lo,int hi,float h,Vector3 acceleration,Vector3 wind,bool collision,Func<Vector3,float,float> freeRadius)
     {
-        if (dt <= 0f) return;
-        // Сначала развести складки, чтобы в конце шага земля осталась
-        // последним ограничением и кубы не выталкивались сквозь пол.
-        ResolveContacts();
-        // Масса и материал постоянны на всех подшагах и общие для всех связей узла.
-        int steps = Mathf.Clamp(iterations,1,16);
-        float h = dt / steps;
-        stepNodes ??= new StepNode[Count];
-        for (int i=0; i<Count; i++)
+        for (int i=lo; i<hi; i++)
         {
+            stepNodes[i].missing=(byte)(torn[i]?1:0);
             stepNodes[i].inverseMass = Fixed(i) || torn[i] ? 0 : 1/Mass(i);
             stepNodes[i].stiffness = Stiffness(i);
             stepNodes[i].stretch = Stretch(i);
@@ -592,7 +609,7 @@ public sealed class ClothSimulation
             stepNodes[i].resistance = 1f + drag[i] * h;
             stepNodes[i].freeSquared = 0;
             // У длинного элемента проверяем края, чтобы нижний конец не уходил в пол.
-            if (!IsCable && voxelCollision != null && stepNodes[i].inverseMass > 0)
+            if (!IsCable && collision && stepNodes[i].inverseMass > 0)
             {
                 var axis = dimensions[i] - Vector3.one*sizes[i];
                 stepNodes[i].tip = axis.sqrMagnitude > sizes[i]*sizes[i]*.01f ? Rotation(i)*axis*.5f : default;
@@ -604,29 +621,62 @@ public sealed class ClothSimulation
                 }
             }
         }
+    }
+
+    // Держим захваченные аргументы вне обычного последовательного Step.
+    void PrepareParallel(int workers,float h,Vector3 acceleration,Vector3 wind,bool collision,Func<Vector3,float,float> freeRadius)
+    {
+        int ranges=Math.Min(workers,Count/64);
+        Parallel.For(0,ranges,i=>PrepareNodes(i*Count/ranges,(i+1)*Count/ranges,h,
+            acceleration,wind,collision,freeRadius));
+    }
+
+    // collision возвращает исправленную позицию частицы.
+    public void Step(float dt, Vector3 acceleration, int iterations,
+        Func<Vector3, Vector3, Vector3> collision = null, Vector3 wind = default, Func<int, Vector3, Vector3, Vector3> voxelCollision = null,
+        Func<Vector3, float, float> freeRadius = null, int nodeWorkers = 1)
+    {
+        if (dt <= 0f) return;
+        // Сначала развести складки, чтобы в конце шага земля осталась
+        // последним ограничением и кубы не выталкивались сквозь пол.
+        ResolveContacts();
+        // Масса и материал постоянны на всех подшагах и общие для всех связей узла.
+        int steps = Mathf.Clamp(iterations,1,16);
+        float h = dt / steps;
+        stepNodes ??= new StepNode[Count];
+        // Позиции, соседство, тела и сетка неизменны до окончания подготовки.
+        // Только для одного большого полотна. Внешний Parallel.For не вкладываем.
+        bool batch=nodeWorkers>1 && Count>=192 && !IsCable;
+        int workers=batch ? ParallelSwitch.FrameWorkers(nodeWorkers) : 1;
+        if(batch)PerfStats.clothBatches++;
+        if(workers>1)PrepareParallel(workers,h,acceleration,wind,voxelCollision!=null,freeRadius);
+        else PrepareNodes(0,Count,h,acceleration,wind,voxelCollision!=null,freeRadius);
         // Делим шаг по времени, чтобы вес длинной шторы не рвал верхние связи
         // до того, как ограничения успеют передать нагрузку соседям.
         float damping = Mathf.Pow(IsCable ? .96f : materials[0]?.clothHole>0 ? .95f : .995f,1f/steps);
+        // NativeArray создаём только на главном потоке и на один шаг.
+        // Связи остаются в рабочем буфере между итерациями. Коллизии меняют
+        // позиции, поэтому перед каждым проходом синхронизируем только их.
+        using var nativeNodes=batch ? new NativeArray<StepNode>(stepNodes,Allocator.TempJob) : default;
+        using var nativeLinks=batch ? new NativeArray<Link>(links,Allocator.TempJob) : default;
+        using var nativePoints=batch ? new NativeArray<Vector3>(Count,Allocator.TempJob,NativeArrayOptions.UninitializedMemory) : default;
+        using var breaks=batch ? new NativeArray<int>(1,Allocator.TempJob) : default;
         for (int pass = 0; pass < steps; pass++)
         {
             Integrate(damping, pass == 0 ? 1f/steps : 1);
             if (IsCable) SolveCable(h);
-            for (int k = IsCable ? Count-1 : 0; k < links.Length; k++)
+            int broken;
+            bool damaged=Holes!=0 || BrokenLinks!=0;
+            if(batch)
             {
-                ref var link = ref links[k];
-                int a = link.a, b = link.b;
-                if (Cut(k) || (link.parentA >= 0 && (Cut(link.parentA) || Cut(link.parentB)))) continue;
-                float wa = stepNodes[a].inverseMass;
-                float wb = stepNodes[b].inverseMass;
-                if (wa + wb == 0f) continue;
-                Vector3 delta = positions[b] - positions[a];
-                float length = delta.magnitude;
-                if (length < 1e-6f) continue;
-                if (link.parentA < 0 && Overloaded(ref links[k],length,h)) continue;
-                Vector3 correction = delta * Mathf.Min(stepNodes[a].stiffness, stepNodes[b].stiffness) * ((length - link.length) / length * link.stiffness / (wa + wb));
-                positions[a] += correction * wa;
-                positions[b] -= correction * wb;
+                nativePoints.CopyFrom(positions);
+                new LinkPass { nodes=nativeNodes, links=nativeLinks, points=nativePoints,
+                    h=h, damaged=damaged, breaks=breaks }.Run();
+                nativePoints.CopyTo(positions);
+                broken=breaks[0];
             }
+            else broken=SolveLinks(links,stepNodes,positions,IsCable ? Count-1 : 0,h,damaged);
+            if(broken>0) { supportDirty=true; BrokenLinks+=broken; }
             if (collision == null && voxelCollision == null) continue;
             for (int i = 0; i < Count; i++)
             {
@@ -658,12 +708,74 @@ public sealed class ClothSimulation
             }
         }
 
+        if(batch)nativeLinks.CopyTo(links);
         for (int i=0; i<Count; i++)
             previous[i] = positions[i] - (positions[i] - previous[i])*steps;
     }
 
+    // Проходим связи в исходном порядке. До первого разрыва нет смысла
+    // проверять оба узла и две родительские связи у каждой диагонали.
+    [BurstCompile(FloatMode=FloatMode.Strict)]
+    struct LinkPass : IJob
+    {
+        public NativeArray<Link> links;
+        public NativeArray<StepNode> nodes;
+        public NativeArray<Vector3> points;
+        public NativeArray<int> breaks;
+        public float h;
+        public bool damaged;
+        public void Execute() => breaks[0]=SolveLinks(links.AsSpan(),nodes.AsSpan(),points.AsSpan(),0,h,damaged);
+    }
+
+    static bool Cut(Span<Link> links, Span<StepNode> nodes, int i)
+    {
+        ref var l=ref links[i];
+        return l.broken || nodes[l.a].missing!=0 || nodes[l.b].missing!=0;
+    }
+
+    static int SolveLinks(Span<Link> links,Span<StepNode> stepNodes,Span<Vector3> positions,int start,float h,bool damaged)
+    {
+        int broken=0;
+        for(int k=start;k<links.Length;k++)
+        {
+            ref var link=ref links[k];
+            if(damaged && (Cut(links,stepNodes,k) || link.parentA>=0 && (Cut(links,stepNodes,link.parentA) || Cut(links,stepNodes,link.parentB)))) continue;
+            ref var a=ref stepNodes[link.a];
+            ref var b=ref stepNodes[link.b];
+            float wa=a.inverseMass, wb=b.inverseMass;
+            if(wa+wb==0) continue;
+            ref var p=ref positions[link.a];
+            ref var q=ref positions[link.b];
+            float x=q.x-p.x, y=q.y-p.y, z=q.z-p.z;
+            float length=Mathf.Sqrt(x*x+y*y+z*z);
+            if(length<1e-6f) continue;
+            // Основные связи троса уже прошли SolveCable. Здесь проверяем
+            // только полотно, вспомогательные связи собственного разрыва не имеют.
+            if(link.parentA<0)
+            {
+                float limit=1+Mathf.Min(a.stretch,b.stretch);
+                link.overload=length>link.length*limit ? link.overload+h : 0;
+                if(link.overload>=.02f)
+                {
+                    link.broken=true;
+                    broken++;
+                    damaged=true;
+                    continue;
+                }
+            }
+            // Сохраняем порядок умножений исходной векторной формулы.
+            float stiffness=Mathf.Min(a.stiffness,b.stiffness);
+            float scale=(length-link.length)/length*link.stiffness/(wa+wb);
+            x=x*stiffness*scale; y=y*stiffness*scale; z=z*stiffness*scale;
+            p.x+=x*wa; p.y+=y*wa; p.z+=z*wa;
+            q.x-=x*wb; q.y-=y*wb; q.z-=z*wb;
+        }
+        return broken;
+    }
+
     void Integrate(float damping, float velocityScale)
     {
+        float velocity=damping*velocityScale;
         for (int i = 0; i < Count; i++)
         {
             if (torn[i]) continue;
@@ -672,7 +784,12 @@ public sealed class ClothSimulation
             Vector3 p = positions[i];
             // Сохраняем исходный порядок операций при масштабировании скорости:
             // малые различия в округлении накапливаются при провисании сетки.
-            positions[i] += ((p - previous[i]) * (damping * velocityScale) + stepNodes[i].forceStep) / stepNodes[i].resistance;
+            ref var node=ref stepNodes[i];
+            ref var last=ref previous[i];
+            positions[i]=new Vector3(
+                p.x+((p.x-last.x)*velocity+node.forceStep.x)/node.resistance,
+                p.y+((p.y-last.y)*velocity+node.forceStep.y)/node.resistance,
+                p.z+((p.z-last.z)*velocity+node.forceStep.z)/node.resistance);
             previous[i] = p;
         }
     }

@@ -170,20 +170,24 @@ public class SimulationManager
     {
         if (cnt == 0) return;
         int nw = curThreads < cnt ? curThreads : cnt;
-        if (nw == 1)
+        void Run(Worker wk,int first,int end)
         {
-            if (mode == 0) WalkChunk(workers[0], batch[0], salt, matCount);
-            else workers[0].liquid.FlowChunk(batch[0], salt);
-            return;
+            for (int k=first;k<end;k++)
+                if (mode==0) WalkChunk(wk,batch[k],salt,matCount);
+                else wk.liquid.FlowChunk(batch[k],salt);
         }
-        Parallel.For(0, nw, popt, wi =>
+        if (nw==1 || cnt<=2) { Run(workers[0],0,cnt); return; }
+
+        // Цвет и соль остаются прежними. Быстрый воркер забирает следующий
+        // диапазон, когда остальным достались плотные или смешанные чанки.
+        int next=0, size=Math.Min(4,Math.Max(1,cnt/(nw*4)));
+        Parallel.For(0,nw,popt,wi =>
         {
-            var wk = workers[wi];
-            for (int k = wi; k < cnt; k += nw)
+            while (true)
             {
-                int ch = batch[k];
-                if (mode == 0) WalkChunk(wk, ch, salt, matCount);
-                else wk.liquid.FlowChunk(ch, salt);
+                int start=System.Threading.Interlocked.Add(ref next,size)-size;
+                if (start>=cnt) return;
+                Run(workers[wi],start,Math.Min(cnt,start+size));
             }
         });
     }
@@ -217,7 +221,7 @@ public class SimulationManager
         for (int ch = 0; ch < w.chunkCount; ch++)
             if (w.chunkActive[ch] && hasLiquid[ch]) batch[cnt++] = ch;
         RunBatch(cnt, 1, salt, 0);
-        liquid.EndFlow();
+        liquid.EndFlow(curThreads);
     }
 
     // Период Reduced и частота Flow могут никогда не совпасть. Если
@@ -408,7 +412,9 @@ public class SimulationManager
         }
     }
 
-    public void Step()
+    public void Step() => Step(1);
+
+    internal void Step(int frameSteps)
     {
         var w = c.w;
         var reg = c.reg;
@@ -505,7 +511,7 @@ public class SimulationManager
         long p4 = PerfStats.Now();
         PerfStats.phFlow += p4 - p3;
 
-        if (useSleep) sched.UpdateSleep(sleepAfter, fullFlow);
+        if (useSleep) sched.UpdateSleep(sleepAfter, fullFlow, frameSteps, curPar ? popt : null);
 
         PerfStats.phSleep += PerfStats.Now() - p4;
     }

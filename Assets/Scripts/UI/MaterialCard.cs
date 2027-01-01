@@ -17,19 +17,20 @@ internal sealed class MaterialCard
     readonly RuleWidgets ui;
     readonly MaterialLibrary library;
     readonly MatDef mat;
-    readonly Action notify, redraw, refreshList;
+    readonly Action notify, notifyStains, redraw, refreshList;
     readonly Action<Color> preview;
     Image swatch;
     TMP_Text title;
     RectTransform decay;
 
     internal MaterialCard(RuleWidgets ui, MaterialLibrary library, MatDef mat,
-        Action notify, Action redraw, Action refreshList, Action<Color> preview)
+        Action notify, Action notifyStains, Action redraw, Action refreshList, Action<Color> preview)
     {
         this.ui = ui;
         this.library = library;
         this.mat = mat;
         this.notify = notify;
+        this.notifyStains = notifyStains;
         this.redraw = redraw;
         this.refreshList = refreshList;
         this.preview = preview;
@@ -58,6 +59,7 @@ internal sealed class MaterialCard
             ChangedLayout();
         });
         Appearance(parent);
+        if (mat.kind == MatKind.Liquid) Stains(parent);
         Surface(parent);
         if (mat.kind != MatKind.Cloth) Fragments(parent);
         Physics(parent);
@@ -107,6 +109,7 @@ internal sealed class MaterialCard
             if (!input.wasCanceled && name != mat.name && Validate(name) == "")
             {
                 string old = mat.name;
+                if (mat.kind == MatKind.Liquid) mat.stainMode = mat.Stains;
                 if (!mat.exposure.custom) { mat.exposure = mat.Contact; mat.exposure.custom = true; }
                 mat.name = name;
                 if (!string.IsNullOrEmpty(old))
@@ -130,26 +133,67 @@ internal sealed class MaterialCard
         var box = ui.Box(parent, Panel);
         var top = Row(box);
         ui.Label(top, "Внешний вид", size: 18, bold: true);
-        ui.Label(top, "HEX", 38, Muted);
-        string Hex() => "#" + ColorUtility.ToHtmlStringRGB(mat.color);
-        var hex = ui.Input(top, Hex(), "#RRGGBB", 112);
         var (left, right) = Columns(box);
-        Action sync = null;
-        void SetColor(Color color)
+        ColorFields(ui, top, left, () => mat.color, color =>
         {
-            color.a = mat.color.a;
             mat.color = color;
             swatch.color = Opaque(color);
             preview(swatch.color);
-            hex.SetTextWithoutNotify(Hex());
             notify();
+        });
+        Range(right, "Разброс цвета", () => mat.colorVariation, v => mat.colorVariation = v);
+        Range(right, "Размер элемента", () => mat.size, v => mat.size = v, min: .2f);
+        Range(right, "Свечение", () => mat.glow, v => mat.glow = v, 3);
+    }
+
+    void Stains(Transform parent)
+    {
+        var box = ui.Box(parent, Panel);
+        var top = Row(box, 10);
+        ui.Label(top, "Следы на поверхностях", 240, size: 18, bold: true);
+        ui.Choice(top, "Следы на поверхностях",
+            new[] { "Выключены", "Мокрость", "Цвет жидкости", "Свой цвет" }, (int)mat.Stains - 1, i =>
+        {
+            mat.stainMode = (StainMode)(i + 1);
+            notifyStains();
+            redraw();
+        });
+        if (mat.Stains == StainMode.Wet)
+        {
+            ui.Range(box, "Сила мокрости", () => mat.Wetness, v => { mat.wetness = v; notifyStains(); }, .05f, 1);
+            ui.Label(box, "Поверхность темнеет и блестит, сохраняя свой оттенок.", color: Muted);
+        }
+        else if (mat.Stains == StainMode.Custom)
+        {
+            var sample = Node(top, "Цвет следа");
+            Size(sample, 30, 30);
+            var chip = ui.Paint(sample, Opaque(mat.stainColor));
+            ColorFields(ui, top, box, () => mat.stainColor, color =>
+            {
+                mat.stainColor = chip.color = Opaque(color);
+                notifyStains();
+            });
+        }
+    }
+
+    internal static void ColorFields(RuleWidgets ui, Transform top, Transform sliders, Func<Color> read, Action<Color> write)
+    {
+        ui.Label(top, "HEX", 38, Muted);
+        string Hex() => "#" + ColorUtility.ToHtmlStringRGB(read());
+        var hex = ui.Input(top, Hex(), "#RRGGBB", 112);
+        Action sync = null;
+        void SetColor(Color color)
+        {
+            color.a = read().a;
+            write(color);
+            hex.SetTextWithoutNotify(Hex());
         }
         for (int index = 0; index < 3; index++)
         {
             int channel = index;
-            sync += ui.Range(left, ChannelNames[index], () => mat.color[channel], v =>
+            sync += ui.Range(sliders, ChannelNames[index], () => read()[channel], v =>
             {
-                Color color = mat.color;
+                Color color = read();
                 color[channel] = v;
                 SetColor(color);
             }, 0, 1, tint: Channels[index]);
@@ -171,9 +215,6 @@ internal sealed class MaterialCard
             hex.SetTextWithoutNotify(Hex());
             hex.image.color = Background;
         });
-        Range(right, "Разброс цвета", () => mat.colorVariation, v => mat.colorVariation = v);
-        Range(right, "Размер элемента", () => mat.size, v => mat.size = v, min: .2f);
-        Range(right, "Свечение", () => mat.glow, v => mat.glow = v, 3);
     }
 
     void Range(Transform parent, string name, Func<float> read, Action<float> set,
@@ -206,13 +247,10 @@ internal sealed class MaterialCard
         var box = ui.Box(parent, Panel);
         var top = Row(box, 12);
         ui.Label(top, "Частицы", size: 18, bold: true);
-        ui.Choice(top, "Форма частиц", new[] { "Авто", "Куб", "Осколок", "Щепка", "Капля", "Крупинка", "Искра" },
-            (int)mat.fragmentStyle, i => { mat.fragmentStyle = (FragmentStyle)i; notify(); });
+        ui.Label(top, "Кубы размером в один воксель");
         var (left, right) = Columns(box);
-        Range(left, "Размер", () => mat.fragmentSize, v => mat.fragmentSize = v, 1.5f, .2f);
         Range(left, "Вращение, °/с", () => mat.fragmentSpin, v => mat.fragmentSpin = v, 1080, 0, true);
-        Range(right, "Вытягивание", () => mat.fragmentStretch, v => mat.fragmentStretch = v);
-        Range(right, "Мелкие частицы", () => mat.fragmentExtras, v => mat.fragmentExtras = (int)v, 5, 0, true);
+        Range(right, "Дополнительные кубы", () => mat.fragmentExtras, v => mat.fragmentExtras = (int)v, 5, 0, true);
     }
 
     void ActorEffects(Transform parent)

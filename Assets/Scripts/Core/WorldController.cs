@@ -16,13 +16,18 @@ public partial class WorldController : MonoBehaviour
     public bool randomSeed = false;
 
     public SettlementMode settlement;
+    public bool remasteredWeapons=true;
     public bool villageEnemies;
     public bool showEnemyPaths;
     public EvolutionSettings evolution=new();
     public VillageCatalog villageCatalog=new();
+    public EstateSettings estates=new();
     public SoundSettings sounds=new();
     internal WorldAudio Sound => w?.sound;
     internal VillagePopulation Population => combat?.population;
+    internal bool FarShotsInFlight => shooter?.Shots.HasFarShots==true;
+    internal PlayerSight Sight { get; private set; }
+    readonly AimCone sightRing=new();
     [Range(15,85)] public int occupiedPercent = 55;
     [Range(0,3)] public int houseTurns;
     public BlockModel[] houseModels = Array.Empty<BlockModel>();
@@ -67,6 +72,7 @@ public partial class WorldController : MonoBehaviour
     string sessionFolder;
     bool persistentWindow, useWindow;
     Exception reportedWindowError;
+    internal VoxelWorld Grid => w;
 #if UNITY_EDITOR || WINDOW_BENCHMARK
     internal FreeParticles TestParticles => fp;
     internal Camera TestCamera => camCtl.cam;
@@ -75,7 +81,6 @@ public partial class WorldController : MonoBehaviour
     internal WorldMapView TestMap => map;
     internal VillagePlan TestVillage => buildings?.village;
     internal HousePlan TestHouse => buildings?.Home;
-    internal VoxelWorld Grid => w;
     internal CellOperations TestOperations => ops;
     internal WorldWindow Window => window;
 #endif
@@ -96,15 +101,16 @@ public partial class WorldController : MonoBehaviour
     [Min(1)] public int sleepAfter = 20;
 
     public bool simRadiusAuto = true;
-    [Min(.001f)] public float autoRadiusScale = 0.8f;
+    [Min(1)] public float autoRadiusScale = 1.125f;
     [Min(0)] public int minFullRadius = 1;
-    [Min(0)] public int maxFullRadius = 6;
+    [Min(0)] public int maxFullRadius = 32;
 
     public CameraController.HeightMode cameraHeightMode = CameraController.HeightMode.Damped;
     [Tooltip("90° — строго сверху. Прежний наклон — 50°.")]
     [Range(15f, 90f)] public float cameraPitch = 90f;
     [Range(.02f, .6f)] public float mouseSensitivity = .18f;
-    [Range(.18f, .5f)] public float playerScreenY = .24f;
+    [Range(0,1)] public float eyeMotion = .45f;
+    [Range(.18f, .5f)] public float playerScreenY = .42f;
     [Range(0, .15f)] public float aimPan = .08f;
     [Tooltip("Время сглаживания высоты в секундах. Больше — плавнее.")]
     [Min(0.01f)] public float cameraSmoothTime = 0.4f;
@@ -150,7 +156,7 @@ public partial class WorldController : MonoBehaviour
 
     public bool playerEnabled = true;
     public VitalSettings playerVitals = new VitalSettings();
-    public VitalSettings enemyVitals = new VitalSettings { maxHP = 60 };
+    public VitalSettings enemyVitals = new VitalSettings { maxHP = 60, walkSpeed = 1.76f };
     ActorCombat combat;
     readonly HealthPanel health = new HealthPanel();
     public bool useBlockPlayer = true;
@@ -165,9 +171,11 @@ public partial class WorldController : MonoBehaviour
     public bool shooterEnabled = true;
     [Min(100)] public int maxParticles = 6000;
     public bool animateFragments = true;
+    public BloodSettings blood = new();
+    static readonly int DryWounds = Shader.PropertyToID("_ResidentDryWounds");
     [Range(0, 4096)] public int detailBudget = 2048;
     [Range(0, 100)]
-    [Tooltip("Для жидкости и возвращаемых обломков. При 100 % все частицы исчезают при посадке.")]
+    [Tooltip("Для жидкостей и возвращаемых обломков. Капли из ран сохраняются при любом значении.")]
     public int particleRemovalPercent;
     [Tooltip("При выключении твёрдые и сыпучие осколки исчезают при посадке. Жидкости используют прежний шанс удаления.")]
     public bool returnDebrisToWorld;
@@ -188,6 +196,9 @@ public partial class WorldController : MonoBehaviour
     VoxelRenderer vr;
     internal VoxelRenderer Voxels => vr;
     CameraController camCtl;
+    internal bool FirstPerson => camCtl?.FirstPerson == true;
+    // В песочнице остаётся обзор сверху. Перезапуск забега сохраняет выбор O.
+    bool runFirstPerson=true;
     VoxelBrush vb;
     SandboxUI ui;
     public bool EditingRules => ui != null && (ui.RulesOpen || ui.Typing);
@@ -257,14 +268,14 @@ public partial class WorldController : MonoBehaviour
             return $"Для окна задайте размеры X и Z от 64 до {VoxelWorld.MapSide} клеток, кратные 32.";
         if (!UsesWindow && !VoxelWorld.FitsMassArray(size.x, size.y, size.z))
             return "Сетка превышает лимит памяти. Уменьшите размеры мира.";
-        return settlement == SettlementMode.House ? HouseWorld.StandError(size.x, size.y, size.z) : null;
+        return settlement == SettlementMode.House ? HouseWorld.StandError(size.x,size.y,size.z,estates) : null;
     }
 
     void Start()
     {
         if (minMass <= 0f) minMass = 0.03f;
         if (flowDamping <= 0f) flowDamping = 0.5f;
-        if (autoRadiusScale <= 0f) autoRadiusScale = 0.8f;
+        if (autoRadiusScale < 1f) autoRadiusScale = 1.125f;
         if (minFullRadius < 0) minFullRadius = 0;
         if (maxFullRadius < minFullRadius) maxFullRadius = minFullRadius;
         if (gen == null) gen = new GenSettings();
@@ -302,6 +313,7 @@ public partial class WorldController : MonoBehaviour
         {
             if (!FindAnyObjectByType<AudioListener>()) camCtl.cam.gameObject.AddComponent<AudioListener>();
             w.sound=new WorldAudio(w,reg,library,voxelSize,sounds,transform);
+            w.sound.EnableMusic();
         }
         ui = new SandboxUI();
         st = new SandboxState();
@@ -322,7 +334,13 @@ public partial class WorldController : MonoBehaviour
                 if (equippedPlayer) source = equippedPlayer;
             }
             float unit=activeSettlement==SettlementMode.Terrain ? voxelSize : voxelSize*ResidentLook.WorldScale;
+            Sight=default;
             player = new PlayerController(w, reg, source, unit, playerDiameterCells, playerVitals,cameraTarget:true);
+            player.shoulderHit = direction =>
+            {
+                camCtl.Recoil(direction,.52f);
+                Population?.Noise(player.pos,22);
+            };
             if (activeSettlement!=SettlementMode.Terrain)
             {
                 player.height=12*unit;
@@ -339,17 +357,9 @@ public partial class WorldController : MonoBehaviour
         sim.SetParticles(fp);
         fp.SetLibrary(library);   // [Э8б]
         if (player != null && shooterEnabled)
-            shooter = new Shooter(w, reg, fp, player, camCtl, ops, library) { active = true };
-
-
-        if (!RenderSettings.sun && !Array.Exists(FindObjectsByType<Light>(FindObjectsSortMode.None),
-            light => light.type == LightType.Directional && light.enabled))
         {
-            var lg = new GameObject("Sun");
-            var l = lg.AddComponent<Light>();
-            l.type = LightType.Directional;
-            l.shadows = LightShadows.Soft;
-            lg.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+            shooter = new Shooter(w, reg, fp, player, camCtl, ops, library) { active = true };
+            shooter.Shots.blood=blood;
         }
 
 
@@ -367,6 +377,8 @@ public partial class WorldController : MonoBehaviour
 
     void OnDisable()
     {
+        RestoreGrowthCamera();
+        Population?.EndGrowth();
         shooter?.StopAiming();
         player?.CancelShiftTap();
         camCtl?.ResetView();
@@ -376,6 +388,7 @@ public partial class WorldController : MonoBehaviour
         Sound?.Suspend();
         ui?.CloseRules();
         quality.Dispose();
+        sightRing.Dispose();
         look?.Suspend();
         vr?.Suspend();
     }
@@ -384,6 +397,7 @@ public partial class WorldController : MonoBehaviour
     void OnDestroy()
     {
         JoinSimulation();
+        Shader.SetGlobalFloat(DryWounds,0f);
         try { CloseWindow(); }
         catch (Exception ex) { Debug.LogException(ex); }
         buildings?.Dispose();
@@ -406,6 +420,8 @@ public partial class WorldController : MonoBehaviour
     }
 
 
+    void FixedUpdate() { PerfStats.physicsSteps++; }
+
     // Ждёт окончания фонового тика. Можно вызывать снаружи (например, из тестов) перед обращением к миру.
     public void JoinSimulation()
     {
@@ -416,6 +432,7 @@ public partial class WorldController : MonoBehaviour
         try { simTask.Wait(); }
         catch (Exception e) { if (tkError == null) tkError = e; }
         long w1 = System.Diagnostics.Stopwatch.GetTimestamp();
+        PerfStats.joinTicks+=w1-w0;
         float cur = (float)((w1 - w0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
         waitMs = waitMs * 0.9f + cur * 0.1f;
 
@@ -455,7 +472,7 @@ public partial class WorldController : MonoBehaviour
                 for (int i = 0; i < steps; i++)
                 {
                     long s0 = PerfStats.Now();
-                    s.Step();
+                    s.Step(steps);
                     long sd = PerfStats.Now() - s0;
                     tkTicks += sd;
                     if (sd > tkMax) tkMax = sd;
@@ -476,9 +493,16 @@ public partial class WorldController : MonoBehaviour
     }
 
 
+    void ApplyEditorChanges()
+    {
+        if (ui.ConsumeEditorChanges(ref selected, out bool stains)) RebuildTables();
+        else if (stains) w.stains?.Refresh(library);
+    }
+
     void RebuildTables()
     {
         reg.Build(library, stepsPerSecond);
+        shooter?.RunGun.nodes?.RefreshMaterials(library,reg);
         ops.SetKinds(reg.kind);
         Array.Copy(reg.stateMerge, ops.mergeOf, reg.n);
         vr.Refresh(library);
@@ -510,9 +534,13 @@ public partial class WorldController : MonoBehaviour
         string Folder() => System.IO.Path.Combine(root,"Terrain",ColumnGenerator.Version+"_"+seed+"_"+Hash128.Compute(profile.ToString()));
         var materials=library.materials;
         int legacy=materials.Count;
+        bool hasBlood=legacy>0 && materials[legacy-1].name=="Blood" && materials[legacy-1].kind==MatKind.Liquid;
+        if(hasBlood) legacy--;
+        int bloodIndex=legacy;
         bool hasSteel=legacy>0 && materials[legacy-1].name=="Steel";
         if(hasSteel) legacy--;
-        string beforeSteel=null;
+        int steelIndex=legacy;
+        string beforeBlood=null,beforeSteel=null;
         if(legacy>0 && materials[legacy-1].name=="Hull") legacy--;
         if(legacy>0 && materials[legacy-1].name=="Acid") legacy--;
         string beforeRun=null;
@@ -543,7 +571,8 @@ public partial class WorldController : MonoBehaviour
                 profile.Length=length;
             }
             if (i==25 && cables && mesh && roads) withMesh=Folder();
-            if(hasSteel && i==materials.Count-1) beforeSteel=Folder();
+            if(hasBlood && i==bloodIndex) beforeBlood=Folder();
+            if(hasSteel && i==steelIndex) beforeSteel=Folder();
             if(i==legacy) beforeRun=Folder();
             if (glass && i==legacy-1 && materials[26].name=="Clay") withClay=Folder();
             if (i==26 && clay && cables && mesh && roads) withCables=Folder();
@@ -551,6 +580,7 @@ public partial class WorldController : MonoBehaviour
         }
         string current=Folder();
         if (System.IO.Directory.Exists(current)) return current;
+        if(System.IO.Directory.Exists(beforeBlood)) return beforeBlood;
         if(System.IO.Directory.Exists(beforeSteel)) return beforeSteel;
         if(System.IO.Directory.Exists(beforeRun)) return beforeRun;
         if (System.IO.Directory.Exists(withClay)) return withClay;
@@ -573,6 +603,7 @@ public partial class WorldController : MonoBehaviour
         terrain = new ColumnGenerator(currentSeed,w.sy,gen,library,buildings?.village);
         var archive = new ColumnArchive(sessionFolder,terrain,currentSeed,w.ncy);
         var next = new WorldWindow(w,ops,fp,archive);
+        if(activeSettlement==SettlementMode.Impact)next.Cover=new DistantCover(reg);
         w.SimulationTicks = 0;
         // Спальня может быть в нескольких колонках от центра карты. Если
         // открыть окно сразу у игрока, Follow не сдвигает его в первые кадры.
@@ -619,30 +650,34 @@ public partial class WorldController : MonoBehaviour
             player.houseSpawn=buildings?.spawn;
             combat.population?.Dispose();
             combat.population=null;
+            combat.cover=window?.Cover;
             if(activeSettlement==SettlementMode.Impact)
             {
                 player.life.settings=playerVitals.Copy();
-                player.walkSpeed=5;
                 player.life.impulseScale=1;
                 player.life.braced=false;
-                shooter?.ResetRun();
+                shooter?.ResetRun(remasteredWeapons);
                 paused=false;
             }
+            else if(shooter?.RunGun.nodes!=null)shooter.ResetRun();
             if(buildings?.village is VillagePlan plan)
             {
                 var template = equippedPlayer ? equippedPlayer : playerModel;
                 if(activeSettlement==SettlementMode.Impact || villageEnemies)
                 {
                     combat.population=new VillagePopulation(plan,voxelSize);
+                    combat.population.growthEnabled=true;
                     combat.population.Configure(evolution);
                     combat.population.Connect(w,reg,ops,player,template,library,shooter);
                     if(combat.population.Run && shooter!=null) combat.population.Assemble(shooter.RunGun);
                 }
                 var resident = Population?.residents[0] ?? VillagePopulation.PlayerResident(plan,voxelSize);
-                player.SetResident(resident, template, playerDiameterCells,voxelSize);
+                player.SetResident(resident, template, playerDiameterCells,voxelSize,library);
                 if (player.Actor) shooter?.BindWeapon();
             }
             combat.Respawn();
+            if (Population?.Run == true && runFirstPerson && !player.life.Dead)
+                camCtl.ToggleFirstPerson(player);
         }
     }
 
@@ -654,9 +689,53 @@ public partial class WorldController : MonoBehaviour
         Sound.Listen(point,camCtl.cam.transform.right,paused && Population?.Ended!=true);
     }
 
+    // У чётного окна игрок может стоять в дальнем конце центрального чанка.
+    // Постоянный предел убирает скачки зума на стыках. Пока сдвиг окна
+    // задержан, дополнительно проверяем расстояние до реальной границы Full.
+    internal static float WindowRadiusCells(VoxelWorld world, Vector3 feet, float vs, int ring)
+    {
+        if (!world.Windowed) return float.PositiveInfinity;
+        const int n=VoxelWorld.ChunkSize;
+        int half=Mathf.Min(world.ncx,world.ncz)/2;
+        float radius=Mathf.Max(.5f,half-ring-1)*n;
+        Vector3 p=feet/vs;
+        if (world.MinX>0) radius=Mathf.Min(radius,p.x-world.MinX-ring*n);
+        if (world.MinZ>0) radius=Mathf.Min(radius,p.z-world.MinZ-ring*n);
+        if (world.MaxX<VoxelWorld.MapSide) radius=Mathf.Min(radius,world.MaxX-ring*n-p.x);
+        if (world.MaxZ<VoxelWorld.MapSide) radius=Mathf.Min(radius,world.MaxZ-ring*n-p.z);
+        return Mathf.Max(1,radius-1);
+    }
+
+    internal int FullRadiusFor(float radiusCells)
+    {
+        float radius=radiusCells/VoxelWorld.ChunkSize;
+        ViewColumns=Mathf.CeilToInt(radius);
+        if (!simRadiusAuto) return fullRadius;
+        // Округляем только после добавления запаса. Лимит может уменьшить
+        // запас за кадром, но не переводит видимые колонки в Reduced.
+        int padded=Mathf.CeilToInt(radius*autoRadiusScale);
+        return Mathf.Max(ViewColumns,Mathf.Clamp(padded,minFullRadius,maxFullRadius));
+    }
+
     void Update()
     {
-        if (!ready || HandleMenu()) return;
+        if(ready && Population?.Processing==true)
+        {
+            JoinSimulation();
+            Sound?.Music?.Tick(Time.unscaledDeltaTime,AudioSettings.dspTime,true,false);
+            bool skip=false;
+#if ENABLE_INPUT_SYSTEM
+            skip=Keyboard.current?.spaceKey.wasPressedThisFrame==true;
+#endif
+            Population.ProcessGrowth(Time.unscaledDeltaTime,skip);
+            return;
+        }
+        if (!ready || HandleMenu())
+        {
+            Sound?.Music?.Tick(Time.unscaledDeltaTime,AudioSettings.dspTime,true,false);
+            if(look!=null) look.Projector=null;
+            return;
+        }
 
 
         // Всё, что трогает мир, выполняется только когда фоновый тик закончен
@@ -667,8 +746,8 @@ public partial class WorldController : MonoBehaviour
         w.panes?.CheckFrames(reg,fp);
         combat?.ResolveBlasts();
 
-        if (ui.ConsumeEditorChanges(ref selected)) RebuildTables();
-        else if (reg.StepsPerSecond != stepsPerSecond) reg.SetStepRate(library, stepsPerSecond);
+        ApplyEditorChanges();
+        if (reg.StepsPerSecond != stepsPerSecond) reg.SetStepRate(library, stepsPerSecond);
         if (pendingRegen)
         {
             pendingRegen = false;
@@ -684,18 +763,21 @@ public partial class WorldController : MonoBehaviour
 
         long t0 = PerfStats.Now();
         Vector2? aimDelta = null;
-        if(!Inspecting) HandleInput(ref aimDelta);
+        bool exactAim=false;
+        if(!Inspecting) HandleInput(ref aimDelta,ref exactAim);
         PerfStats.inputTicks += PerfStats.Now() - t0;
 
 
         camCtl.ApplyLimits();
-
+        int ring = Mathf.Max(1, borderRing);
+        if (w.Windowed) ring = Mathf.Min(ring, Mathf.Min(w.ncx,w.ncz)/2-1);
 
         if (player != null)
         {
             bool run=Population?.Run==true;
             if(!run) health.Apply(combat,player,reg.surfaces);
-            if(run && Population.Ended) paused=true;
+            if(run && Population.Ended){paused=true;Population.SaveGrowth();}
+            if (camCtl.FirstPerson && player.life.Dead) camCtl.ResetView();
             float dt = paused ? 0 : Time.deltaTime;
             player.dodgeDistance = dodgeDistance;
             if(Inspecting) player.Observe(dt,camCtl.yaw,voxelSize);
@@ -704,48 +786,57 @@ public partial class WorldController : MonoBehaviour
             else player.CancelShiftTap();
 
             bool aiming = aimDelta.HasValue && dt > 0 && !player.Climbing && !player.life.Dead;
-            camCtl.FramePlayer(playerScreenY, aimPan*(shooter?.RunGun.CameraPan??1), aiming, aimDelta.GetValueOrDefault(), Time.deltaTime);
+            camCtl.EyeMotion=eyeMotion;
+            camCtl.FramePlayer(playerScreenY, aimPan*(shooter?.RunGun.CameraPan??1), aiming && exactAim,
+                aimDelta.GetValueOrDefault(), Time.deltaTime,aiming);
             // Стрелки, выбор видимых чанков и прицел используют кадр после перемещения.
+            float loaded=WindowRadiusCells(w,player.pos,voxelSize,ring);
+            float available=loaded;
+            if (simRadiusAuto) available/=Mathf.Max(1,autoRadiusScale);
+            // Сохраняем радиусы симуляции и число колонок для предзагрузки.
+            // Геометрия может использовать уже рассчитанный запас Full.
+            float drawCells=available;
+            bool fitEyes=camCtl.FirstPerson && simRadiusAuto && !float.IsPositiveInfinity(loaded);
+            if(fitEyes)
+            {
+                effRadius=FullRadiusFor(available);
+                drawCells=Mathf.Min(loaded,effRadius*VoxelWorld.ChunkSize-1);
+            }
             camCtl.Follow(player.CameraTarget(), voxelSize, cameraHeightMode,
-                cameraBaseLevel, cameraSmoothTime, Time.deltaTime);
-        }
-
-        // Радиус Full в чанках из видимой области камеры (камера кэширует расчёт сама)
-        effRadius = simRadiusAuto
-            ? Mathf.Clamp(Mathf.CeilToInt(camCtl.VisibleRadiusCells(voxelSize) * autoRadiusScale / VoxelWorld.ChunkSize),
-                          minFullRadius, maxFullRadius)
-            : fullRadius;
-
-
-        int ring = Mathf.Max(1, borderRing);
-        if (w.Windowed) ring = Mathf.Min(ring, Mathf.Min(w.ncx,w.ncz)/2-1);
-
-
-        if (player != null)
-        {
+                cameraBaseLevel, cameraSmoothTime, Time.deltaTime,available,drawCells);
+            var floor=new Vector3(player.pos.x,0,player.pos.z);
+            if(!fitEyes)effRadius=FullRadiusFor(camCtl.GroundRadiusCells(floor,voxelSize));
             float actorDt = paused ? 0 : Time.deltaTime;
-            if (!paused) combat.Step(actorDt);
+            if (!paused)
+            {
+                Population?.SetActivity(w.Windowed && simLevels && reducedPeriod>1 ? effRadius : -1,vr);
+                // Тот же снимок, по которому игрок видел врагов в последнем кадре.
+                Population?.ObserveLamp(Sight,graphics,quality.Night);
+                combat.Step(actorDt);
+                if(Population?.Processing==true)return;
+            }
             int fx, fy, fz;
             player.CellPos(voxelSize, out fx, out fy, out fz);
             sim.SetFocus(fx, fy, fz);
 
 
             // [Э8] Стрельба
+            combat.horizon=camCtl.FirstPerson || FarShotsInFlight ? look.Horizon : null;
             if (!SettingsOpen && shooter != null && !EditingRules)
-                shooter.Update(actorDt,voxelSize,pointerOverUI,vr.ViewLimit,Inspecting || releaseMouse);
+                shooter.Update(actorDt,voxelSize,pointerOverUI,camCtl.FirstPerson ? w.sy : vr.ViewLimit,Inspecting || releaseMouse);
             else shooter?.StopAiming();
             if (!EditingRules && shooter == null) player.PrepareRig(actorDt, voxelSize);
 
 
             if (window != null)
             {
+                long followStart=PerfStats.Now();
                 window.Lifetimes = distantLifetimes ? reg : null;
                 var manager = BodyManager.Instance;
                 bool safe = SupportEvents.Pending == 0 && (!manager || manager.CanShift(this));
                 window.Prefetch = prefetchColumns;
                 window.TileSide = tileSide;
                 window.TilesPerBatch = tilesPerBatch;
-                ViewColumns = Mathf.CeilToInt(camCtl.GroundRadiusCells(player.pos,voxelSize) / VoxelWorld.ChunkSize);
                 int required = Mathf.Max(ViewColumns + viewReserve, effRadius + ring);
                 EffectiveMargin = Mathf.Clamp(windowMargin,0,Mathf.Max(0,WindowSize/2-required-1));
                 if (window.Follow(fx,fz,ring,safe,EffectiveMargin))
@@ -753,6 +844,7 @@ public partial class WorldController : MonoBehaviour
                     if(manager) manager.WindowChanged(this);
                     buildings?.InstallFixtures(this,w,manager);
                 }
+                PerfStats.windowTicks+=PerfStats.Now()-followStart;
                 if (window.Error != null && window.Error != reportedWindowError)
                 {
                     reportedWindowError = window.Error;
@@ -779,6 +871,16 @@ public partial class WorldController : MonoBehaviour
             fp.removalPercent = particleRemovalPercent;
             fp.returnDebrisToWorld = returnDebrisToWorld;
             fp.Step(Time.deltaTime);
+        }
+        bool showDeath=player!=null && player.life.Dead && (!paused || Population?.Ended==true);
+        if(showDeath)
+        {
+            player.StepDeath(Time.deltaTime,voxelSize,shooter?.Shots);
+            if(paused)
+            {
+                shooter?.Shots.StepDebris(Time.deltaTime);
+                fp.Step(Time.deltaTime,onlyBlood:true);
+            }
         }
 
 
@@ -817,7 +919,7 @@ public partial class WorldController : MonoBehaviour
                 acc -= dt;
                 due++;
             }
-            if (acc > dt) acc = 0f;
+            if (acc > dt) { PerfStats.droppedSeconds+=acc; acc = 0f; }
         }
 
 
@@ -828,7 +930,7 @@ public partial class WorldController : MonoBehaviour
             for (int i = 0; i < due; i++)
             {
                 long s0 = PerfStats.Now();
-                sim.Step();
+                sim.Step(due);
                 long sd = PerfStats.Now() - s0;
                 PerfStats.simTicks += sd;
                 if (sd > PerfStats.simMaxTicks) PerfStats.simMaxTicks = sd;
@@ -845,6 +947,18 @@ public partial class WorldController : MonoBehaviour
 
 
         long r0 = PerfStats.Now();
+        // Сетка ещё доступна на главном потоке. В LateUpdate фонарь возьмёт готовую ось.
+        if(player!=null && !player.life.Dead)
+        {
+            Sight=new PlayerSight(player,graphics,camCtl.FirstPerson ? camCtl.cam : null);
+            long visibilityStart=PerfStats.Now();
+            combat.UpdateVisibility(Sight);
+            PerfStats.visibilityTicks+=PerfStats.Now()-visibilityStart;
+        }
+        if(shooter!=null)shooter.Shots.DebrisSight=Sight;
+        vr.LampShadows(Sight, player!=null && !player.life.Dead && graphics.chestLight && graphics.beamBrightness>0);
+        look.ObserveRoofs(w,buildings?.village);
+        Shader.SetGlobalFloat(DryWounds,blood?.enabled==false ? 1f : 0f);
         float daylight = quality.Apply(camCtl.cam,this);
         vr.Configure(graphics,fp,daylight);
         vr.BeginLights(camCtl.cam, materialLights);
@@ -857,52 +971,94 @@ public partial class WorldController : MonoBehaviour
         var bodyManager = BodyManager.Instance;
         if (bodyManager != null) bodyManager.PlantContacts(this);
         vr.PlantActor(player);
-        vr.PlantActor(combat?.Enemy);
+        if(combat?.Enemy is { HiddenFromPlayer:false } enemy) vr.PlantActor(enemy);
         if(Population!=null)
             foreach(var creature in Population.active)
-                if(creature.Alive) vr.PlantActor(creature.body);
-        vr.PlayerView(camCtl.cam,player);
+                if(creature.Alive && !creature.body.HiddenFromPlayer) vr.PlantActor(creature.body);
+        vr.PlayerView(camCtl.cam,camCtl.FirstPerson ? null : player);
+        long drawStart=PerfStats.Now();
+        PerfStats.setupTicks+=drawStart-r0;
         vr.Render(viewReserve,paused ? 0 : Time.deltaTime);
+        long bodiesStart=PerfStats.Now();
+        PerfStats.gridTicks+=bodiesStart-drawStart;
         if (bodyManager != null) bodyManager.RenderBodies(this);
-        shooter?.RenderEffects(vr,paused ? 0 : Time.deltaTime);
+        long lightStart=PerfStats.Now();
+        PerfStats.ragdollTicks+=lightStart-bodiesStart;
+        // Проектор читает преграды после обновления позы и до фонового тика.
+        look.Projector = !FirstPerson && menu==MenuPage.Game && !HudHidden && Population?.Run==true && !Population.Ended
+            ? Population.PrepareProjection(camCtl.cam,graphics) : null;
+        shooter?.RenderEffects(vr,paused && !showDeath ? 0 : Time.deltaTime);
         vr.EndLights();
+        long particleStart=PerfStats.Now();
+        PerfStats.lightTicks+=particleStart-lightStart;
         if (fp != null)
         {
-            fp.Render(voxelSize);
+            fp.Render(voxelSize,graphics.gpuInstances);
             // После LaunchSimulation взрыв может пополнять пул, пока рисуется OnGUI.
             displayedParticles = fp.count;
             displayedMass = fp.InFlightMass();
             displayedClothWater = BodyManager.ClothWater(w);
         }
-        PerfStats.renderTicks += PerfStats.Now() - r0;
+        long rendered=PerfStats.Now();
+        PerfStats.particleTicks+=rendered-particleStart;
+        PerfStats.renderTicks += rendered - r0;
         if (graphics.counters) quality.Measure(r0,vr);
 
 
         Listen();
-        Sound?.Update(Time.unscaledDeltaTime);
+        Sound?.Update(Time.unscaledDeltaTime,quality.Night,
+            player==null ? 1 : player.life.HP/player.life.Max,
+            Population?.Ended==false ? Population.PulseWarning : 0);
+        if(Sound?.Music is AdaptiveMusic music)
+        {
+            bool freeze=paused || player?.life.Dead==true || Population?.Ended==true;
+            if(!freeze) music.Activity.Tick(Time.unscaledDeltaTime,player,Population);
+            music.Tick(Time.unscaledDeltaTime,AudioSettings.dspTime,freeze,SettingsOpen);
+        }
 
         // Тики запускаются в самом конце, после рендера: мир дальше меняет только фоновый поток
         if (due > 0) LaunchSimulation(due);
     }
 
 
+    Camera pausedGrowthCamera;
+
+    void RestoreGrowthCamera()
+    {
+        if(pausedGrowthCamera)pausedGrowthCamera.enabled=true;
+        pausedGrowthCamera=null;
+    }
+
     void LateUpdate()
     {
+        // The opaque growth screen draws its own model to a separate texture.
+        // Leave manually rendered cameras disabled when the overlay goes away.
+        if(ready && Population?.ShowingGrowth==true)
+        {
+            if(!pausedGrowthCamera && camCtl.cam && camCtl.cam.enabled)
+            {
+                pausedGrowthCamera=camCtl.cam;
+                pausedGrowthCamera.enabled=false;
+            }
+            return;
+        }
+        if(pausedGrowthCamera)RestoreGrowthCamera();
         if (!ready) return;
-        look.Apply(this);
+        Population?.DrawAnchors();
+        look.Apply(this,quality.Night);
     }
 
 
     static void IgnoreReset() {}
 
-    void HandleInput(ref Vector2? aimDelta)
+    void HandleInput(ref Vector2? aimDelta,ref bool exactAim)
     {
-        if (SettingsOpen || shooter?.Editing == true) { pointerOverUI = true; return; }
+        if (SettingsOpen || menu==MenuPage.Materials || shooter?.Editing == true) { pointerOverUI = true; return; }
         int n = reg.n;
-        int rot = 0; float scroll = 0f; bool lmb = false, rmb = false;
+        float scroll = 0f; bool lmb = false, rmb = false;
         Vector2 mpos = Vector2.zero;
         int sel = 0, br = 0, cyc = 0;
-        bool pause = false, regen = false;
+        bool pause = false, regen = false, projection = false, toggleView = false;
         bool typing = GUIUtility.keyboardControl != 0 || EditingRules;
 
 
@@ -912,8 +1068,10 @@ public partial class WorldController : MonoBehaviour
         if (kb == null) return;
         if (!typing)
         {
-            if (kb.qKey.isPressed) rot -= 1;
-            if (kb.eKey.isPressed) rot += 1;
+            exactAim=kb.qKey.isPressed;
+            toggleView=kb.oKey.wasPressedThisFrame;
+            projection=kb.tabKey.wasPressedThisFrame;
+            if (player != null && !paused && kb.lKey.wasPressedThisFrame) graphics.chestLight = !graphics.chestLight;
             for (int k = 0; k < 9; k++)
                 if (kb[Key.Digit1 + k].wasPressedThisFrame) sel = k + 1;
             if (kb.digit0Key.wasPressedThisFrame) sel = 10;
@@ -936,8 +1094,10 @@ public partial class WorldController : MonoBehaviour
         if (!EditingRules && Input.GetKeyDown(KeyCode.F1)) HudHidden = !HudHidden;
         if (!typing)
         {
-            if (Input.GetKey(KeyCode.Q)) rot -= 1;
-            if (Input.GetKey(KeyCode.E)) rot += 1;
+            exactAim=Input.GetKey(KeyCode.Q);
+            toggleView=Input.GetKeyDown(KeyCode.O);
+            projection=Input.GetKeyDown(KeyCode.Tab);
+            if (player != null && !paused && Input.GetKeyDown(KeyCode.L)) graphics.chestLight = !graphics.chestLight;
             for (int k = 0; k < 9; k++)
                 if (Input.GetKeyDown(KeyCode.Alpha1 + k)) sel = k + 1;
             if (Input.GetKeyDown(KeyCode.Alpha0)) sel = 10;
@@ -957,7 +1117,13 @@ public partial class WorldController : MonoBehaviour
         bool over = EditingRules || releaseMouse || PauseTabs && mpos.y>Screen.height-GameTabs.Height || !looking && Population?.Run!=true && ui.OverUI(mpos, uiScale, panelVisible: !HudHidden);
         pointerOverUI = over;   // [Э8]
         bool canTurn = !paused && !pause && !typing && player?.life.Dead != true && Application.isFocused;
-        if (canTurn && rot != 0) camCtl.Rotate(rot, Time.deltaTime);
+        if (toggleView && canTurn && player != null)
+        {
+            camCtl.ToggleFirstPerson(player);
+            if(Population?.Run==true)runFirstPerson=camCtl.FirstPerson;
+        }
+        // Во время боя R обслуживает патронники. Сброс доступен в паузе и после завершения.
+        if(shooter?.active==true && !paused && Population?.Ended!=true) regen=false;
         if (canTurn && !over && shooter?.active == true)
         {
 #if ENABLE_INPUT_SYSTEM
@@ -966,14 +1132,15 @@ public partial class WorldController : MonoBehaviour
             Vector2 delta = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")) * 10f;
 #endif
             if (!looking) delta = Vector2.zero;
-            if (rmb) aimDelta = delta * (mouseSensitivity / .18f);
-            else camCtl.Turn(delta.x, mouseSensitivity);
+            if(!exactAim || camCtl.FirstPerson) camCtl.Turn(delta.x, mouseSensitivity, delta.y);
+            aimDelta=delta*(mouseSensitivity/.18f);
         }
         if (!over) camCtl.Zoom(scroll);
         if(Population?.Run==true)
         {
             if(regen) BuildWorld();
             else if(pause && !Population.Ended) paused=!paused;
+            if(!regen) Population.projection.Update(projection,paused || HudHidden || Population.Ended,Time.unscaledDeltaTime);
             return;
         }
         if (sel > 0 && sel < n) selected = (byte)sel;
@@ -1002,16 +1169,24 @@ public partial class WorldController : MonoBehaviour
 
     void OnGUI()
     {
+        if(Population?.ShowingGrowth==true){Population.DrawGrowth();return;}
+        XenoMenu.Words=graphics.xenoEstonian?XenoText.Estonian:XenoText.Basque;
         if (menu!=MenuPage.Game) { DrawMenu(); return; }
         long t0 = PerfStats.Now();
         if (ready && !HudHidden && !EditingRules && Population?.Ended!=true)
-            player?.feedback?.Draw(player,combat,camCtl.cam,shooter?.active==true ? shooter.RunGun : null);
+        {
+            if (graphics.showSightRadius && Sight.radius>0 && player!=null && !player.life.Dead &&
+                Event.current.type==EventType.Repaint)
+                sightRing.Draw(camCtl.cam,default,player.pos,Vector3.up,Sight.radius,
+                    XenoMenu.Alpha(XenoHud.Mint,.39f),default,Shotgun.Both,sight:true);
+            player?.feedback?.Draw(player,combat,camCtl.cam,shooter?.active==true ? shooter.RunGun : null,FirstPerson);
+        }
         if (EditingRules) shooter?.StopAiming();
         if (Event.current.type != EventType.Used)
         {
             if(Population?.Run==true)
             {
-                if(!HudHidden || Population.Ended) Population.DrawRun(paused,camCtl.cam);
+                if(!HudHidden || Population.Ended) Population.DrawRun(paused,camCtl.cam,graphics);
             }
             else if (!HudHidden) DrawGui();
             else if (ready && player != null && !EditingRules && player.life.Dead) HealthPanel.Death(player.life);
@@ -1020,7 +1195,7 @@ public partial class WorldController : MonoBehaviour
         if(!HudHidden && Population?.Run==true) Population.Markers(camCtl.cam);
         if(showEnemyPaths && Population?.Run==false && !HudHidden)
             Population.DrawBehaviour(camCtl.cam);
-        if (!HudHidden && graphics.counters) quality.Draw();
+        if (!HudHidden && graphics.counters && !(Population?.projection.Open>0)) quality.Draw();
         if (!EditingRules) shooter?.DrawAim();
         if(PauseTabs) DrawTabs();
         PerfStats.guiTicks += PerfStats.Now() - t0;
@@ -1061,8 +1236,9 @@ public partial class WorldController : MonoBehaviour
         st.seedLabel = "Семя мира: " + currentSeed + (randomSeed ? " (случайный)" : " (фиксированный)") + chunks;
 
 
-        if (player != null && !EditingRules) health.Draw(player,combat,reg.surfaces,camCtl.cam);
-        ui.Draw(st, library, reg, ops, top:PauseTabs?GameTabs.Height:0);
+        float top=PauseTabs?GameTabs.Height:0;
+        if (player != null && !EditingRules) health.Draw(player,combat,reg.surfaces,camCtl.cam,top);
+        ui.Draw(st, library, reg, ops, top:top);
         if (ui.settingsRequested) requestedPage=MenuPage.Settings;
         if (ui.hideRequested) HudHidden = true;
 

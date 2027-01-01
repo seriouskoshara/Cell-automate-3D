@@ -16,11 +16,11 @@ internal sealed partial class VillagePlan
 
         // Планируем один раз для всего участка. Не расходуем случайные числа
         // разметки улиц и домов. Соседние колонки получают одни и те же корни.
-        internal void PlanBorder(Lane highway)
+        internal void PlanBorder()
         {
             var random=new SimRandom((uint)house.seed);
-            random.Seed(18,start);
-            wire=random.Ri(10)<4;
+            random.Seed(18,house.estate?.yard??start);
+            wire=random.Ri(10)<4 && !shareLeft && !shareRight;
             bool wild=house.condition>=HousePlan.Condition.Abandoned;
             fencePaint=wire ? Finish.Zinc : random.Ri(10) switch
             {
@@ -29,6 +29,7 @@ internal sealed partial class VillagePlan
                 <8=>Finish.Dado, 8=>Finish.Cream, _=>Finish.Oak
             };
             int width=end-start;
+            if(house.estate!=null)random.Seed(19,house.estate.plants);
 
             void Plant(int u,int v,int height)
             {
@@ -36,9 +37,8 @@ internal sealed partial class VillagePlan
                 int reach=BorderReach(height);
                 int s=start+u;
                 if (u<reach || u>=width-reach || NearPath(u,v,reach) ||
-                    u>LeftPost-reach && u<RightPost+reach && v+Offset(s)<shed.yMin+reach) return;
+                    u>Left-reach && u<Right+reach && v+Offset(s)<shed.yMin+reach) return;
                 var p=lane.Point(s,lane.axis[s]+side*(lane.front+v));
-                if (lane==highway) p.y+=RoadLift(highway.Edge(p.x,p.z));
                 if (house.condition!=HousePlan.Condition.Vacant &&
                     Math.Abs(p.x-house.center.x)<=house.halfX+reach &&
                     Math.Abs(p.z-house.center.z)<=house.halfZ+reach) return;
@@ -90,12 +90,20 @@ internal sealed partial class VillagePlan
 
     internal readonly List<ChainLink.Frame> nets=new();
     readonly Dictionary<Vector2Int,List<(int frame,int step,Vector3Int cell)>> rails=new();
+    readonly Dictionary<Vector3Int,int> extendedPosts=new();
 
     void PlanNet(Vector3Int a, Vector3Int b)
     {
         int index=nets.Count;
-        int rise=VoxelRenderer.Hash(a.x,seed+81,a.z)<.42f ? 1 : 0;
+        int rise=a.y==b.y && VoxelRenderer.Hash(a.x,seed+81,a.z)<.42f ? 1 : 0;
         var frame=new ChainLink.Frame(a,b,rise);
+        // Рама горизонтальна. Низкую стойку доводим до верхней перекладины,
+        // учитывая оба пролёта, которые могут сходиться на этой стойке.
+        var low=a.y<b.y ? a : b;
+        int height=frame.Top-low.y;
+        if(height>ChainLink.PostHeight &&
+            (!extendedPosts.TryGetValue(low,out int previous) || height>previous))
+            extendedPosts[low]=height;
         nets.Add(frame);
         for (int step=1;step<frame.steps;step++)
         {
@@ -152,7 +160,7 @@ internal sealed partial class VillagePlan
             return p;
         }
 
-        internal Wicket(Vector3Int anchor,Vector3Int strike,bool vertical,Finish finish=Finish.Raw)
+        internal Wicket(Vector3Int anchor,Vector3Int strike,bool vertical,Finish finish)
         {
             this.finish=finish;
             this.anchor=anchor;
@@ -185,7 +193,7 @@ internal sealed partial class VillagePlan
                 var a=pen.Gate-span;
                 var b=pen.Gate+span;
                 if(!after || !CrossesWall(a,b))
-                    stockGates.Add(new Wicket(a,b,lane.vertical));
+                    stockGates.Add(new Wicket(a,b,lane.vertical,(plot.house.seed&1)==0?Finish.Oak:Finish.Ash));
             }
             Vector3Int Point(int s,int v) => lane.Point(s,lane.axis[s]+plot.side*(lane.front+v));
             void Row(int from,int to,Func<int,Vector3Int> point,bool front=false,bool back=false)
@@ -211,20 +219,20 @@ internal sealed partial class VillagePlan
                     Section(from,plot.start+5);
                     if(front)
                     {
-                        Section(plot.start+15,plot.start+Plot.LeftPost);
-                        Section(plot.start+Plot.RightPost,to);
+                        Section(plot.start+15,plot.start+plot.Left);
+                        Section(plot.start+plot.Right,to);
                     }
                     else Section(plot.start+15,to);
                 }
                 else if (!front) Section(from,to);
                 else
                 {
-                    Section(from,plot.start+Plot.LeftPost);
-                    Section(plot.start+Plot.RightPost,to);
+                    Section(from,plot.start+plot.Left);
+                    Section(plot.start+plot.Right,to);
                 }
             }
-            var left=plot.Front(plot.start+Plot.LeftPost)+Vector3Int.up;
-            var right=plot.Front(plot.start+Plot.RightPost)+Vector3Int.up;
+            var left=plot.Front(plot.start+plot.Left)+Vector3Int.up;
+            var right=plot.Front(plot.start+plot.Right)+Vector3Int.up;
             if (!after || !CrossesWall(left,right))
             {
                 var gate=new Wicket(left,right,lane.vertical,plot.fencePaint);
@@ -244,14 +252,15 @@ internal sealed partial class VillagePlan
         }
     }
 
-    bool Fence(WorldColumn c,int at,Plot plot,int s,int v)
+    bool Fence(WorldColumn c,int index,Plot plot,int s,int v)
     {
         int u=s-plot.start;
-        int depth=plot.Back(s),index=at+(Ground<<8);
+        int depth=plot.Back(s);
         bool front=v==0,back=v==depth;
         bool edge=u==0 || s==plot.end-1 && v>plot.sharedDepth;
         bool worn=plot.house.condition>=HousePlan.Condition.Abandoned;
         if (v<=2 && plot.Opening(s)) return false;
+        if(plot.Gap(u,v)) return false;
         if (!front && !back && !edge)
         {
             // На поворотах продлеваем обе жерди внутрь двора до соседней доски.
@@ -273,7 +282,8 @@ internal sealed partial class VillagePlan
         bool netPost=plot.netPosts.Contains(p);
         if (front && plot.Jamb(s) || netPost)
         {
-            for (int y=1;y<=ChainLink.PostHeight;y++) c.ids[index+(y<<8)]=netPost ? steel : wood;
+            int top=netPost && extendedPosts.TryGetValue(p,out int extended) ? extended : ChainLink.PostHeight;
+            for (int y=1;y<=top;y++) c.ids[index+(y<<8)]=netPost ? steel : wood;
             return true;
         }
         if (plot.wire) return true;

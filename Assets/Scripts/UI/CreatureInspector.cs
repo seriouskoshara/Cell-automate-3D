@@ -16,7 +16,11 @@ internal sealed partial class VillagePopulation
         internal bool freeze;
         Page tab;
         readonly CreaturePreview preview=new();
-        public void Dispose()=>preview.Dispose();
+        public void Dispose()
+        {
+            preview.Dispose();
+            ReleaseNetwork();
+        }
         Vector2 scroll;
         Creature pinned,hover;
         internal Creature Focus => pinned ?? hover;
@@ -36,8 +40,11 @@ internal sealed partial class VillagePopulation
         static readonly string[] species={"Человек","Пёс","Кот","Курица","Петух","Цыплёнок","Утка","Гусь","Кролик",
             "Свинья","Поросёнок","Коза","Козёл","Козлёнок","Овца","Баран","Ягнёнок","Корова","Телёнок","Бык",
             "Лошадь","Волк","Кабан","Лиса","Ворона"};
-        static readonly string[] intents={"Покой","Обход","Домой","Проверка","Поиск","Погоня","Удар","За ружьём",
-            "Смещение","Заряжание","Манёвр","Укрытие","Зов","Защита","Фланг"};
+        internal static readonly string[] intents={"Покой","Обход","Домой","Проверка","Поиск","Погоня","Удар","За оружием",
+            "Смещение","Заряжание","Манёвр","Укрытие","Зов","Защита","Фланг",
+            "Перехват","Ожидание","Отход","Бегство","К своим","Отскок","Засада","Дистанция",
+            "Открывает дверь","Перелезает","Рубит проход","Ищет обход","Уход из поля зрения","Оценивает угрозу","Скрывается",
+            "Уходит из опасной зоны","Сбивает пламя"};
         static readonly string[] statNames={"Макс. здоровье","Диаметр, кл.","Высота, кл.","Масса","Скорость, м/с","Сила","Период атаки, с",
             "Лечение, ед/с","Физическая защита","Огонь","Взрыв","Ток","Химия","Удушье","Обзор, м","Память, с","Интервал окрика, с",
             "Замах, с","Урон","Импульс","Дистанция удара, м","Разброс, °","Заряжание, с","Дальность, м","Упреждение","Интервал выстрела, с",
@@ -46,6 +53,12 @@ internal sealed partial class VillagePopulation
         static readonly string[] sources={"Вид","Комплекция","Поколение","Мутация","Ограничение","Навык","Гнев","Ярость",
             "Патруль","Товарищи","Таран","Прикрытие","Куст","Сетка","Покрытие","Вода","Тело","Цель","Забег","Патрон","Общее",
             "Особенность","Опьянение","Заражение"};
+        static readonly string[] purposes={"Обычный обход","Проверить отметку","Вести бой","Защитить своих","Выжить"};
+        static readonly string[] causes={"Обычное поведение","Замечена цель","Контакт потерян","Роль в группе",
+            "Ближняя угроза","Перезарядка","Нет прохода или линии огня","Попал в поле зрения",
+            "Возврат к манёвру","Дистанция до цели","Выбор оружия","Проверка отметки",
+            "Преодоление преграды","Завершена оценка угрозы","Ранение"};
+        static string Side(int side)=>side<0?"Слева":"Справа";
         static readonly string[] skillNames={"Опытный охотник","Базовая подготовка","Новичок","В опьянении"};
         static readonly string[] builds={"Лёгкая","Средняя","Крупная"};
         static string Years(int age)
@@ -77,7 +90,8 @@ internal sealed partial class VillagePopulation
         internal void Record(Creature c,Intent prior,Vector3 start,float dt)
         {
             if(prior!=c.intent)
-                Log(c,intents[(int)c.intent]+" • "+(c.visible?"видит цель":c.memory>0?"помнит цель":"нет контакта"));
+                Log(c,intents[(int)c.intent]+" • "+causes[(int)c.decision.cause]+" • "+
+                    (c.visible?"видит цель":c.memory>0?"помнит цель":"нет контакта"));
             if(c!=Focus || dt<=0) return;
             if(measuredId!=c.id || interval>=.5f)
             {
@@ -123,7 +137,19 @@ internal sealed partial class VillagePopulation
                 StatSource.Species=>species[s.key],StatSource.Skill=>skillNames[s.key],
                 StatSource.Trait=>new Relic {kind=(Mutation)s.key}.Title,
                 StatSource.Coating when s.key>0=>pop.registry.surfaces.names[s.key],
+                StatSource.Body when s.condition==StatCondition.Coated=>"Состояние покровов",
                 StatSource.Equipment=>pop.village.data.Weapon((ToolKind)s.key).title,
+                StatSource.Body when s.stat==Stat.Speed && s.key==(int)Stat.WalkFactor=>"Опора на конечности",
+                StatSource.Body when s.stat==Stat.Mass && s.key==(int)Stat.Height=>"Масштаб тела в кубе",
+                StatSource.Body when s.stat==Stat.Mass=>"Объём и плотность тканей",
+                StatSource.Body when s.stat is Stat.Acceleration or Stat.Braking or Stat.Turn=>"Инерция тела",
+                StatSource.Body when s.stat==Stat.Push && s.key==(int)Stat.Mass=>"Масса до увеличения",
+                StatSource.Body when s.stat==Stat.Push && s.key==(int)Stat.Height=>"Рост гиганта",
+                StatSource.Target when s.stat==Stat.Push=>"Обратная масса цели",
+                StatSource.Body when s.key==(int)Stat.Mass=>"Нагрузка на тело",
+                StatSource.Body when s.stat==Stat.Speed=>"Мышцы, органы и опоры",
+                StatSource.Body when s.stat==Stat.Force=>"Сила конечностей и укуса",
+                StatSource.Body when s.key==(int)Stat.JumpFactor=>"Толчок и нагрузка",
                 StatSource.Build=>$"{builds[s.key]} комплекция",_=>sources[(int)s.source]
             };
             if(s.level>1) label+=" ×"+s.level;
@@ -168,6 +194,7 @@ internal sealed partial class VillagePopulation
                 bool started=false;
                 foreach(var stat in section.stats)
                 {
+                    if(c.life.UsesTissue && stat is Stat.Health or Stat.Recovery)continue;
                     if(!groups.Contains(stat))continue;
                     if(!started)Heading(section.title);
                     started=true;
@@ -201,6 +228,13 @@ internal sealed partial class VillagePopulation
             }
             Heading("Состояние");
             Detail("Способ атаки",Equipment(c));
+            if(c.ToolGrafted)Detail("Живая рукоять",c.GraftTitle);
+            if(c.effects?.CanAnchor==true)
+            {
+                string attack=c.effects.wallNode==0?"Гряда шипов":c.effects.groundNode==0?"Стеновой гарпун":"Шипы и гарпун";
+                Detail("Врастание",c.anchor.Active?(c.anchor.wall?"Стена":"Земля")+
+                    (c.anchor.fired?" · удар":$" · {c.anchor.Progress:P0}"):attack);
+            }
             if(live)
             {
                 Detail("Скорость сейчас",measuredId==c.id?$"{measured:0.00} м/с  ·  за {interval:0.00} с":
@@ -244,9 +278,41 @@ internal sealed partial class VillagePopulation
                     break;
                 case Page.Behaviour:
                     if(!live) { Row("Поведение доступно только для активных существ."); break; }
+                    Heading("Решение");
+                    var decision=c.decision;
+                    Detail("Намерение",purposes[(int)c.Objective]);
+                    if(c.taskHold>0) Detail("До пересмотра",$"{c.taskHold:0.00} с");
+                    if(c.ward!=null) Detail("Под защитой",$"№{c.ward.id}");
+                    if(decision.plan!=Intent.Idle)
+                        Detail("Манёвр",intents[(int)decision.plan]+(decision.wing==0?"":" • "+Side(decision.wing)));
+                    Detail("Действие",intents[(int)c.intent]);
+                    {
+                        Detail("Страх / порог",$"{c.morale.fear:0.0} / {PanicThreshold(c):0}");
+                        if(c.morale.zones!=null)
+                            foreach(var zone in c.morale.zones)
+                                if(zone.until>pop.dangerTime)
+                                    Detail($"Опасность • {zone.radius:0} м",$"{zone.center.x:0}, {zone.center.z:0} • {zone.until-pop.dangerTime:0} с");
+                        if(c.morale.fleeing)
+                        {
+                            Detail("Спасение",c.morale.hiding?(c.morale.exposed?"Ждёт на открытом месте":"За укрытием"):
+                                c.morale.blocked?"Путь перекрыт":c.morale.seekingCover?"К укрытию":"Бежит");
+                            Detail("Куда",c.tactics.point.ToString("F1"));
+                            if(c.morale.homeLeg) Detail("Дальний путь","К дому по участкам");
+                            if(c.morale.cried) Detail("Тревога","Крик о помощи");
+                            if(c.detour!=default && c.path.Count>0) Detail("Маршрут","Обход преграды");
+                        }
+                    }
+                    Detail("Причина",causes[(int)decision.cause]);
+                    if(decision.delay>0) Detail("До ответа",$"{decision.delay:0.00} с");
+                    if(decision.remaining>0) Detail("Удержание манёвра",$"{decision.remaining:0.00} с");
+                    if(decision.sideTime>0) Detail("Сторона шага",$"{Side(decision.side)} • {decision.sideTime:0.00} с");
+                    if(FailedSide(c,decision.failedSide)) Detail("Преграда",$"{Side(decision.failedSide)} • {decision.failedTime:0.00} с");
                     Heading("Наблюдение");
                     Detail("Цель",c.target==null?"Нет":c.target==pop.hero?"Герой":"Противник");
                     Detail("Видит цель",c.visible?"Да":"Нет");
+                    Detail("Герой видит существо",c.body.HiddenFromPlayer?"Нет":"Да");
+                    if(c.lightClue!=LightClue.None)
+                        Detail("Заметил свет",c.lightClue==LightClue.Lens?"Линза фонаря":"Свет на поверхности");
                     Detail("Память о цели",$"{c.memory:0.0} с");
                     if(c.memory>0)Detail("Последняя отметка",c.lastSeen.ToString("F1"));
                     Detail("Точек маршрута",c.path.Count.ToString());
@@ -271,7 +337,7 @@ internal sealed partial class VillagePopulation
                             if(c.resizing && live)Row("Изменение тела ожидает свободного места или завершения деления");
                         }
                         Heading("Семья");
-                        if(Button("Дерево семьи и знакомых"))OpenTree(c.resident);
+                        if(Button("Семья и знакомые в сети жителей"))OpenTree(c.resident);
                         foreach(var r in pop.Kin(c.resident))
                         {
                             if(r.present && r.id>0)Jump(r.id,this,$"   ·   Дом №{r.lot}");
@@ -298,6 +364,36 @@ internal sealed partial class VillagePopulation
                     foreach(var a in pop.all.Where(a=>Related(c,a))) Jump(a.id,this);
                     break;
                 case Page.Evolution:
+                    Heading("Рост тканей");
+                    Detail(c.Person?"Человечность":"Сохранность вида",c.humanity+" / 100");
+                    if(pop.config!=null)
+                    {
+                        Detail("Мутация за цикл",$"{pop.PulseChance(c)*100:0.##}%");
+                        Detail("Митоз при мутации",$"{Mathf.Clamp01(pop.Chance(c))*100:0.##}%");
+                    }
+                    if(c.humanity<=GrowthRecipe.UnrestrictedH)Row("Открыты межвидовые мутации");
+                    if(c.motor!=null)
+                    {
+                        var m=c.motor;
+                        Detail("Хват",$"#{m.hand} • {m.gripQuality:P0} • вторая #{m.supportHand}");
+                        Row(m.reason);
+                        Detail("Перезарядка",m.canReload?"Доступна":"Нет доступа");
+                        Detail("Опоры",$"{m.supports} • запас {m.margin:0.00} • наклон {m.angle:0}°");
+                    }
+                    if(Button("Испытать копию"))WorldController.TestGrowth(c,-1);
+                    for(int i=c.history.Count-1;i>=0;i--)
+                    {
+                        var e=c.history[i];
+                        if(Button($"Цикл {e.cycle}   •   {e.Rule.title}   •   {e.before} → {e.after}"))
+                            WorldController.TestGrowth(c,i);
+                        Row($"#{e.actor}   часть {e.part}   •   {GrowthCatalog.errors[(int)e.error]}   •   {e.tick} тактов");
+                        if(e.divided)Row(e.side==0?$"Митоз   #{e.childA} и #{e.childB}":
+                            e.side<0?"Унаследована левая половина":"Унаследована правая половина");
+                        if(e.donor!=0)Row($"Донор #{e.donor} • {e.result}");
+                        if(e.failed)Row(e.result);
+                    }
+                    if(c.changes.Count>0)Heading("Изменения между импульсами");
+                    for(int i=c.changes.Count-1;i>=0;i--)Row(c.changes[i]);
                     Heading("Происхождение");
                     Detail("Поколение",c.generation.ToString());
                     if(c.parent!=0)Detail("Родитель",$"#{c.parent}");
@@ -309,6 +405,16 @@ internal sealed partial class VillagePopulation
                     break;
                 case Page.Surface:
                     var surface=c.life.surface;
+                    if(c.life.tissue is TissueBody tissue)
+                    {
+                        var r=tissue.reaction;
+                        Heading("Участки покрова");
+                        Detail("Горят / обуглены",$"{r.burning} / {r.scorched}");
+                        Detail("Промокли / в кислоте",$"{r.soaked} / {r.corroding}");
+                        Detail("Боль / тяжесть воды",$"{r.pain:P0} / {r.load:P0}");
+                        Detail("Руки / ноги / голова",$"{r.hands:P0} / {r.legs:P0} / {r.face:P0}");
+                        if(c.rifle!=null)Detail("Добавка к разбросу",$"+{r.AimLoss:0.0}°");
+                    }
                     Heading("Влияние на действия");
                     Detail("Ходьба",$"× {surface.Walk:0.00}");
                     Detail("Прыжок",$"× {surface.Jump:0.00}");
@@ -338,8 +444,23 @@ internal sealed partial class VillagePopulation
             var ray=cam.ScreenPointToRay(new Vector2(point.x,Screen.height-point.y));
             hover=Pick(ray);
             if(!press) return false;
-            if(tab==Page.Yard && new Plane(Vector3.up,-VillagePlan.Ground*pop.vs).Raycast(ray,out var distance))
-                ChooseYard(Vector3Int.FloorToInt(ray.GetPoint(distance)/pop.vs));
+            if(tab==Page.Yard)
+            {
+                // Взгляд вдоль склона может пересечь старую плоскость
+                // далеко за выбранным двором. Ищем первый участок грунта.
+                var p=ray.origin/pop.vs;
+                var step=ray.direction;
+                float reach=cam.farClipPlane/pop.vs;
+                for(int i=0;i<reach;i++,p+=step)
+                {
+                    int x=Mathf.FloorToInt(p.x),z=Mathf.FloorToInt(p.z);
+                    if((uint)x>=VoxelWorld.MapSide || (uint)z>=VoxelWorld.MapSide) break;
+                    if(p.y>VoxelWorld.MapHeight && step.y>=0) break;
+                    if(p.y>pop.village.GroundAt(x,z)+1) continue;
+                    ChooseYard(new Vector3Int(x,Mathf.FloorToInt(p.y),z));
+                    break;
+                }
+            }
             else
             {
                 Select(hover);
@@ -358,6 +479,14 @@ internal sealed partial class VillagePopulation
             if(tab==Page.Yard) YardOverlay(cam);
             if(Focus!=null) Overlay(cam,Focus);
             if(hover!=null && hover!=Focus) Mark(cam,hover,Color.yellow);
+            if(pop.hero!=null && cam.WorldToScreenPoint(pop.hero.pos).z>0)
+            {
+                var center=ScreenPoint(cam,pop.hero.Bounds.center);
+                var top=ScreenPoint(cam,pop.hero.Bounds.max);
+                float radius=Mathf.Clamp(Mathf.Abs(top.y-center.y)+8,22,72);
+                TargetBrackets(new Rect(center.x-radius,center.y-radius,radius*2,radius*2),playerColor);
+                XenoMenu.Banner(new Rect(center.x-45,center.y-radius-29,90,25),"ИГРОК",playerColor);
+            }
             DrawPanel(panel);
         }
 
@@ -370,10 +499,7 @@ internal sealed partial class VillagePopulation
         {
             if(c.body==null || cam.WorldToScreenPoint(c.position).z<=0) return;
             var pt=ScreenPoint(cam,c.body.Bounds.center);
-            var saved=GUI.color;
-            GUI.color=color;
-            GUI.Box(new Rect(pt.x-30,pt.y-15,60,30),"#"+c.id);
-            GUI.color=saved;
+            XenoMenu.Banner(new Rect(pt.x-30,pt.y-15,60,30),"#"+c.id,color);
         }
 
         void Overlay(Camera cam,Creature c)

@@ -18,7 +18,7 @@ public partial class BodyManager
         if (!displacePowder) return;
         if (!powderDisplacement.Begin(w, ops, isPow, fp)) return;
         foreach (var b in bodies)
-            if (b.go != null) displacedCells += powderDisplacement.Displace(b.cellIdx);
+            if (b.go != null) displacedCells += powderDisplacement.Displace(new System.ReadOnlySpan<int>(b.cellIdx,0,b.pointCount));
     }
 }
 
@@ -58,8 +58,18 @@ internal sealed class PowderDisplacement
         return true;
     }
 
-    internal int Displace(int[] bodyCells)
+    internal int Displace(System.ReadOnlySpan<int> bodyCells)
     {
+        // Контакт найден для мира в целом. Контур нужен только тем
+        // предметам, под которыми сейчас действительно есть порошок.
+        int first=0;
+        while (first<bodyCells.Length)
+        {
+            int cell=bodyCells[first];
+            if (cell>=0 && isPow[w.g[cell]]) break;
+            first++;
+        }
+        if (first==bodyCells.Length) return 0;
         remaining.Clear();
         bodyColumns.Clear();
         foreach (int i in bodyCells)
@@ -71,7 +81,7 @@ internal sealed class PowderDisplacement
         }
 
         int moved = 0;
-        foreach (int i in bodyCells)
+        foreach (int i in bodyCells.Slice(first))
         {
             if (i < 0 || !isPow[w.g[i]] || !remaining.Contains(i)) continue;
             CollectLayer(i);

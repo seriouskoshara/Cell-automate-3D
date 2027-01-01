@@ -36,6 +36,13 @@ public struct MorphBinding
 public readonly struct ResidentMorph
 {
     public readonly int extra, torso, lungs, legs;
+    internal ResidentMorph(ResidentLook look,int extra,int torso,int lungs,int legs)
+    {
+        this.extra=Mathf.Clamp(extra,0,Mathf.RoundToInt(look.BaseHeight*(40f/192)));
+        this.torso=Mathf.Clamp(torso,0,300);
+        this.lungs=Mathf.Clamp(lungs,0,850);
+        this.legs=Mathf.Clamp(legs,0,400);
+    }
     public ResidentMorph(ResidentLook look,BodyShape shape)
     {
         int Get(string k,int limit)=>Mathf.Clamp(shape?.Permille(k)??0,0,limit);
@@ -68,7 +75,7 @@ internal sealed partial class VillagePopulation
         internal BlockModel dressed;
         internal ToolKind dressedTool;
         internal bool resizing;
-        internal float DesiredHeight => resident?.hasLook==true ? resident.look.HeightCells(morph.extra) : profile.height;
+        internal float DesiredHeight => (resident?.hasLook==true ? resident.look.HeightCells(morph.extra) : profile.height)*sizeFactor;
     }
 
     void UpdateShape(Creature c)

@@ -129,6 +129,8 @@ public sealed class WindowRoute
             return $"n={values.Count}, p50={values[values.Count/2]:F2}, p95={values[(int)(values.Count*.95)]:F2}, max={values[values.Count-1]:F2}";
         }
         double Ms(long t) => PerfStats.ToMs(t)/frames.Count;
+        Debug.Log($"WINDOW PHYSICS fixed={PerfStats.physicsSteps} curtains={PerfStats.curtainSteps} wakes={PerfStats.curtainWakes} ticks={PerfStats.simSteps} dropped={PerfStats.droppedSeconds:F2}s wait={Ms(PerfStats.joinTicks):F3}ms");
+        Debug.Log($"WINDOW GRAPHICS light={PerfStats.lightBytes/1048576d:F2}MiB regions={PerfStats.lightPatches} full={PerfStats.lightFull} gpuCandidates={PerfStats.gpuInstances/frames.Count} geometry={PerfStats.gpuUploadBytes/1048576d:F2}MiB");
         Debug.Log($"WINDOW CPU sim={Ms(PerfStats.simTicks):F2}, render={Ms(PerfStats.renderTicks):F2}, rebuild={Ms(PerfStats.rebuildTicks):F2}, "+
             $"flush={Ms(PerfStats.flushTicks):F2}, cubes={PerfStats.cubes/frames.Count}, rebuilt={PerfStats.chunksRebuilt/frames.Count}");
         Debug.Log($"WINDOW PASS {SystemInfo.graphicsDeviceName} {grid.sx}x{grid.sy}x{grid.sz}, shifts={window.Shifts}, snapshots={window.Allocated}, "+

@@ -4,7 +4,8 @@ using UnityEngine;
 public class MaterialRegistry
 {
     internal SurfaceCatalog surfaces;
-    internal byte glass;
+    internal byte glass, transparentGlass, blood;
+    internal readonly StainStyle[] stainStyles = new StainStyle[256];
     public int n;
     public float StepsPerSecond { get; private set; }
     public MatKind[] kind;
@@ -118,12 +119,15 @@ public class MaterialRegistry
 
         // [прочность] значения из MatDef перекрывают таблицу по умолчанию
         glass=ids.TryGetValue("Glass",out int pane) && mt[pane].kind==MatKind.Solid ? (byte)pane : (byte)0;
+        transparentGlass=glass!=0 && mt[glass].transmission>0 ? glass : (byte)0;
+        blood=ids.TryGetValue("Blood",out int fluid) && mt[fluid].kind==MatKind.Liquid ? (byte)fluid : (byte)0;
         MaterialStrength.ClearCustom();
 
         for (int i = 0; i < n; i++)
         {
             var d = mt[i];
             kind[i] = d.kind;
+            stainStyles[i] = new StainStyle(d);
             blockingPlant[i] = d.kind == MatKind.Plant && !d.passThrough;
             anchors[i] = d.kind == MatKind.Plant ? d.anchor : PlantAnchor.None;
             woody[i] = d.kind == MatKind.Solid && (d.name == "Wood" || d.name == "Branch" || d.name == "BurningWood");

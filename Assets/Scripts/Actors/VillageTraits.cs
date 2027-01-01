@@ -39,6 +39,11 @@ internal sealed partial class VillagePopulation
             r.settings=data;
             rng.Seed(1610,c.root);
             var role=data.roles[rng.Ri(data.roles.Length)];
+            if(c.lot>=0&&c.lot<village.houses.Length&&village.houses[c.lot].estate is EstatePlan estate &&
+                village.farms[c.lot].homeCells.Count>0 && UnityEngine.Vector3Int.FloorToInt(r.home/vs)==village.farms[c.lot].homeCells[0]){
+                int match=Array.FindIndex(data.roles,v=>v.id==estate.vocation);
+                if(match>=0)role=data.roles[match];
+            }
             r.role=role.id;
             r.temper=temper[rng.Ri(temper.Length)];
             rng.Seed(1611,c.root);

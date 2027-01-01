@@ -75,7 +75,7 @@ public partial class BodyManager
 
             if (sandCol == null || sandCol.Length < nx * nz) sandCol = new bool[nx * nz];
             System.Array.Clear(sandCol, 0, nx * nz);
-            for (int k = 0; k < b.pts.Length; k++)
+            for (int k = 0; k < b.pointCount; k++)
             {
                 int i = b.cellIdx[k];
                 if (i < 0) continue;
@@ -146,7 +146,7 @@ public partial class BodyManager
             Vector3 fsum = Vector3.zero;
             Vector3 tsum = Vector3.zero;
             float sub = 0f;
-            for (int k = 0; k < b.pts.Length; k++)
+            for (int k = 0; k < b.pointCount; k++)
             {
                 Vector3 p = m.MultiplyPoint3x4(b.pts[k]);
                 float s = Mathf.Clamp01((st.surf - (p.y - vs * 0.5f)) / vs);

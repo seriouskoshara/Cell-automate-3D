@@ -5,14 +5,15 @@ using UnityEngine.Rendering.Universal;
 // Restore the scene and pipeline when the sandbox stops.
 internal sealed class SceneQuality
 {
-    Light sun;
-    Quaternion rotation;
-    Color color, ambient, background;
-    float intensity, distance, scale;
-    LightShadows shadows;
+    // Сцену может использовать и редактор. На выходе возвращаем ровно те
+    // направленные источники, которые работали до запуска игрового вида.
+    readonly System.Collections.Generic.List<Light> directional = new();
+    Color ambient, background;
+    float distance, scale;
     UniversalRenderPipelineAsset pipeline;
     Camera camera;
     bool cycling;
+    internal float Night { get; private set; }
     static readonly int NightFill=Shader.PropertyToID("_CellNightFill");
     Vector4 oldFill;
     readonly FrameTiming[] timing = new FrameTiming[1];
@@ -21,12 +22,33 @@ internal sealed class SceneQuality
     float last;
     string label;
 
+    internal static float NightExposure(float moonlight) => .10f+.43f*moonlight;
+
+    // Направление от наблюдателя к луне. Вместе с часами меняются и диск,
+    // и освещённые грани. Никакого дополнительного источника теней.
+    internal static Vector3 MoonDirection(RenderOptions options)
+    {
+        float hour = options.cycle ? options.hour : 12;
+        float altitude = 22 * Mathf.Cos(hour * 15 * Mathf.Deg2Rad);
+        return Quaternion.Euler(-altitude, options.azimuth + hour * 15, 0) * Vector3.forward;
+    }
+
+    // Уровень применяется к освещению до тоновой коррекции камеры.
+    internal static float AmbientScale(RenderOptions o, float night) =>
+        Mathf.Lerp(1, Mathf.Clamp01(o.nightAmbient * .01f), night);
+
     public float Apply(Camera target, WorldController world)
     {
         var o = world.graphics;
         if (!camera)
         {
             camera = target;
+            foreach (var light in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
+                if (light.type == LightType.Directional && light.enabled)
+                {
+                    directional.Add(light);
+                    light.enabled = false;
+                }
             background = target.backgroundColor;
             ambient = RenderSettings.ambientLight;
             oldFill=Shader.GetGlobalVector(NightFill);
@@ -44,19 +66,6 @@ internal sealed class SceneQuality
             float range = world.shadows ? o.shadowDistance : 0;
             if (pipeline.shadowDistance != range) pipeline.shadowDistance = range;
         }
-        if (!sun)
-        {
-            sun = RenderSettings.sun;
-            if (!sun)
-                foreach (var light in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
-                    if (light.type == LightType.Directional && light.enabled) { sun = light; break; }
-            if (!sun) return 1;
-            rotation = sun.transform.rotation;
-            color = sun.color;
-            intensity = sun.intensity;
-            shadows = sun.shadows;
-        }
-        sun.shadows = !world.shadows ? LightShadows.None : o.softShadows ? LightShadows.Soft : LightShadows.Hard;
         if (!o.cycle)
         {
             if (cycling) RestoreDay();
@@ -68,23 +77,24 @@ internal sealed class SceneQuality
         float angle = (o.hour - 6)*15;
         float altitude = Mathf.Sin(angle*Mathf.Deg2Rad);
         float day = Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.15f,.22f,altitude));
-        float high = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.02f,.65f,altitude));
-        sun.transform.rotation = Quaternion.Euler(altitude < 0 ? angle+180 : angle,o.azimuth,0);
-        sun.color = Color.Lerp(o.moonColor,Color.Lerp(new Color(1,.55f,.29f),color,high),day);
-        sun.intensity = intensity * Mathf.Lerp(o.moonlight,o.daylight,day) * Mathf.Sqrt(Mathf.Abs(altitude));
-        float exposure = Mathf.Lerp(.18f+.5f*o.moonlight,1,day);
+        Night = 1-day;
+        // В WorldLight ноль означает, что параметры ещё не заданы (яркость 1).
+        float exposure = Mathf.Lerp(NightExposure(o.moonlight),Mathf.Max(.0001f,o.daylight),day);
         RenderSettings.ambientLight = Color.Lerp(o.moonColor*.12f,ambient,day);
         // Мягкий рассеянный свет в тени крыши, пропорциональный свету луны.
-        Shader.SetGlobalVector(NightFill,(Vector4)o.moonColor*((1-day)*o.moonlight*.27f));
-        target.backgroundColor = Color.Lerp(new Color(.016f,.025f,.08f),background,day);
+        float ambientScale = AmbientScale(o, Night);
+        Vector4 fill = (Vector4)o.moonColor * (Night * o.moonlight * .20f);
+        fill.w = 1 - ambientScale;
+        Shader.SetGlobalVector(NightFill, fill);
+        target.backgroundColor = Color.Lerp(new Color(.016f,.025f,.08f) * ambientScale,background,day);
         return exposure;
     }
 
     void RestoreDay()
     {
         cycling = false;
+        Night = 0;
         Shader.SetGlobalVector(NightFill,oldFill);
-        if (sun) { sun.transform.rotation = rotation; sun.intensity = intensity; sun.color = color; }
         if (camera) camera.backgroundColor = background;
         RenderSettings.ambientLight = ambient;
     }
@@ -109,16 +119,16 @@ internal sealed class SceneQuality
 
     public void Draw()
     {
-        if (label != null) GUI.Box(new Rect(8,Screen.height-60,Mathf.Min(780,Screen.width-16),26),label);
+        if (label != null) XenoMenu.Banner(new Rect(8,Screen.height-60,Mathf.Min(780,Screen.width-16),26),label,GunPaint.Ice,12);
     }
 
     public void Dispose()
     {
         if (cycling) RestoreDay();
-        if (sun) sun.shadows = shadows;
+        foreach (var source in directional) if (source) source.enabled = true;
+        directional.Clear();
         if (pipeline) { pipeline.renderScale = scale; pipeline.shadowDistance = distance; }
         camera = null;
         pipeline = null;
-        sun = null;
     }
 }

@@ -7,10 +7,24 @@ public sealed class WeaponWorkshop
         "Скорость +30%", "Гравитация ×2", "Малая", "Свечение", "Сила +50%",
         "Контакт", "Таймер 0,3 с", "Через 1 с", "Взрыв", "Капсула", "Без оболочки", "Превращатель",
         "Распылитель", "Генератор", "Вытеснитель", "Поглотитель", "Сжиматель",
-        "Репликатор", "Отражатель", "По выстрелу", "Сразу у дула" };
+        "Репликатор", "Отражатель", "По выстрелу", "Сразу у дула", "Дробь" };
     readonly MaterialLibrary library;
     readonly MaterialRegistry reg;
-    bool help;
+    enum Section { Rounds, Fittings, Barrel, Result, Guide }
+    static readonly string[] pages={"Патроны","Оснащение","Блоки дула","Расчёт выстрела","Справка"};
+    Section section;
+    WeaponPreview preview;
+    WeaponPreview.Pin active=WeaponPreview.Pin.Special;
+    public bool open {get; private set;}
+    internal void SetOpen(bool value,BlockModel weapon)
+    {
+        if(value==open)return;
+        open=value;
+        preview?.Dispose();
+        preview=value?new WeaponPreview(weapon,library,reg):null;
+        picker=-1;
+        scroll=default;
+    }
     int picker = -1; // 0 — тело, 1..3 — блоки, 4 — эффект
     byte savedEffect;
     Vector2 materialScroll;
@@ -25,7 +39,9 @@ public sealed class WeaponWorkshop
         ? "Нет материала" : library.materials[id].name;
     string CardName(GunCard card) => GunMaterial.IsBody(card)
         ? MaterialName(GunMaterial.Resolve(card, library, reg))
-        : Cards[card == GunCard.Empty ? 0 : (int)card - (int)GunCard.Speed + 1];
+        : Cards[CardIndex(card)];
+    static int CardIndex(GunCard card)=> card==GunCard.Buckshot ? Cards.Length-1 :
+        card==GunCard.Empty ? 0 : (int)card-(int)GunCard.Speed+1;
     string BlockName(BarrelBlock block) => block switch
     {
         BarrelBlock.Empty => "Пусто",
@@ -56,7 +72,7 @@ public sealed class WeaponWorkshop
     static void Guide()
     {
         Heading("Как собрать патрон");
-        GUILayout.Label("Выберите номер патрона, затем слот и карту. ▶ отмечает следующий выстрел. Патроны расходуются по порядку, после последнего идёт перезарядка. Уменьшение числа слотов или патронов удаляет крайние справа.");
+        GUILayout.Label("Выберите номер патрона, затем слот и карту. Для двустволки ЛКМ и ПКМ выбирают ствол, каждое нажатие R заряжает по одному патрону. В очереди ▶ отмечает следующий выстрел, после последнего идёт перезарядка. Уменьшение числа слотов или патронов удаляет крайние справа.");
         GUILayout.Label("Тело задаёт материал пули. Эффект контактирует с телом при вылете и каждый тик полёта, а при попадании — с целью. Карты свойств читаются слева направо.");
         GUILayout.Label("Огнемёт • Тело Oil, эффект Fire, два блока «Деление ×4». Из одного дула выходят 16 порций масла. Каждая превращается в огонь на своей дистанции по правилу Oil + Fire. Для горящего камня выберите Stone и Fire.");
         GUILayout.Label("Добавьте свойства и пару «условие → действие». Таймер 0,3 с при раннем контакте оставляет заряд у преграды. Без оболочки вещество сразу выходит из дула.");
@@ -68,8 +84,9 @@ public sealed class WeaponWorkshop
         GUILayout.Label("Пример • Stone → Контакт → Взрыв. В стволе выберите Деление ×4 → Синусоида → След Oil. Из одного дула вылетят четыре камня. Каждый летит по синусоиде, оставляет масло и взрывается при своём попадании.");
         GUILayout.Label("Каждый след выпускается через 3 клетки. Деление уменьшает дозы уже добавленных следов. Предел на выстрел — " + Shotgun.Limit + ".");
     }
-    public bool open;
     int index, slot;
+    internal int Selected=>index;
+    internal bool RangeRequested;
     Vector2 scroll;
     GunCard[] saved;
     BarrelBlock[] barrel;
@@ -84,42 +101,59 @@ public sealed class WeaponWorkshop
 
     static void Heading(string text)
     {
-        var old = GUI.contentColor;
-        GUI.contentColor = new Color(1,.79f,.44f);
-        GUILayout.Label(text, new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, fontSize = 17 });
-        GUI.contentColor = old;
+        var row=GUILayoutUtility.GetRect(140,32,GUILayout.ExpandWidth(true));
+        XenoMenu.Section(row,text,GunPaint.Gold);
     }
 
     public void Draw(Shotgun gun,Rect area)
     {
         if (!open) return;
-        const int width=766;
-        float scale=Mathf.Min(area.width/(width+20),Mathf.Clamp(area.height/890,1,1.75f));
-        float height=Mathf.Min(872,area.height/scale-16);
-        GunPaint.Box(area.x,area.y,area.width,area.height,new Color(0,0,0,.54f));
+        const int width=900;
+        float scale=Mathf.Min(area.width/(width+20),area.height/762);
+        float height=Mathf.Min(925,area.height/scale-12);
+        XenoMenu.Backdrop(area);
         var matrix=GUI.matrix;
-        var label=GUI.skin.label;
         GUI.matrix=Matrix4x4.TRS(new Vector3(area.center.x-width*scale/2,area.center.y-height*scale/2,0),Quaternion.identity,Vector3.one*scale);
         try
         {
-            GunPaint.Box(0,0,width,height,GunPaint.Ink);
-            GunPaint.Box(0,0,width,62,GunPaint.Panel);
-            GunPaint.Label(20,0,580,62,"ТОЗ-БМ   ·   Ручная зарядка",GunPaint.Text,22,true);
-            if(MenuControls.Key(new Rect(width-154,14,138,34),"Справка",help))help=!help;
-            GUI.skin.label=bodyStyle??=new GUIStyle(label){fontSize=15,wordWrap=true,normal={textColor=GunPaint.Text}};
-            GUILayout.BeginArea(new Rect(14,74,width-28,height-86));
+            XenoMenu.Frame(new Rect(0,0,width,height),GunPaint.Copper,62);
+            XenoMenu.Title(20,7,385,"ТОЗ-БМ   ·   Песочница",XenoMenu.Words.workshop,GunPaint.Copper);
+            GunPaint.Label(385,9,326,42,"ЛКМ — поворот   ·   Двойной щелчок — сброс",GunPaint.Soft,14);
+            if(MenuControls.Key(new Rect(726,10,153,42),"Полигон  ›",false,15))RangeRequested=true;
+            if(Event.current.rawType==EventType.MouseUp)preview.Invalidate();
+            var pin=preview.Draw(new Rect(16,73,width-32,268),gun,index%gun.Muzzles,active,true);
+            void Show(Section page,WeaponPreview.Pin mark)
+            {
+                section=page;
+                active=mark;
+                scroll=default;
+                picker=-1;
+            }
+            if(pin!=WeaponPreview.Pin.None)Show(pin switch
+            {
+                WeaponPreview.Pin.Special or WeaponPreview.Pin.Receiver=>Section.Rounds,
+                WeaponPreview.Pin.Barrel=>Section.Barrel,
+                _=>Section.Fittings
+            },pin);
+            float step=(width-26f)/pages.Length;
+            for(int i=0;i<pages.Length;i++)
+                if(MenuControls.Key(new Rect(16+i*step,351,step-6,37),pages[i],i==(int)section))
+                    Show((Section)i,WeaponPreview.Pin.None);
+            GUILayout.BeginArea(new Rect(16,400,width-32,height-414));
             scroll=GUILayout.BeginScrollView(scroll);
             Content(gun);
             GUILayout.EndScrollView();
             GUILayout.EndArea();
         }
-        finally { GUI.skin.label=label; GUI.matrix=matrix; }
+        finally { GUI.matrix=matrix; }
     }
 
-    GUIStyle bodyStyle;
     void Content(Shotgun gun)
     {
-        if (help) Guide();
+        if(section==Section.Guide){Guide();return;}
+        if(section==Section.Fittings){Fittings(gun);return;}
+        if(section==Section.Barrel){Barrel(gun);return;}
+        if(section==Section.Result){Result(gun);return;}
         GUILayout.BeginHorizontal();
         int cap = Adjust("Патронов", gun.programs.Length, 8);
         int slots = 1 + Adjust("Слотов свойств", gun.programs[0].Length-1, 6);
@@ -132,7 +166,7 @@ public sealed class WeaponWorkshop
         Heading("Патроны и карты");
         GUILayout.BeginHorizontal();
         for (int i = 0; i < cap; i++)
-            if (MenuControls.Choice(index == i, (gun.Next == i ? "▶ " : "") + (i+1))) index = i;
+            if (MenuControls.Choice(index == i, gun.Manual ? (i==0?"ЛКМ":"ПКМ") : (gun.Next == i ? "▶ " : "") + (i+1))) index = i;
         if (MenuControls.Button("Копировать"))
         {
             saved = (GunCard[])gun.programs[index].Clone();
@@ -172,17 +206,20 @@ public sealed class WeaponWorkshop
             if (MenuControls.Choice(slot == i, i + "  " + CardName(cards[i]), GUILayout.Width(650f/(slots-1)-5))) slot = i;
         GUILayout.EndHorizontal();
         var card = cards[slot];
-        int current = GunMaterial.IsBody(card) ? -1 : card == GunCard.Empty ? 0 : (int)card - (int)GunCard.Speed + 1;
+        int current = GunMaterial.IsBody(card) ? -1 : CardIndex(card);
         int choice = MenuControls.Grid(current,Cards,4);
         if (choice >= 0 && choice != current)
         {
-            cards[slot] = choice == 0 ? GunCard.Empty : GunCard.Speed + (choice - 1);
+            cards[slot] = choice == 0 ? GunCard.Empty : choice==Cards.Length-1 ? GunCard.Buckshot : GunCard.Speed + (choice - 1);
             picker = -1;
         }
         GUILayout.Label("Слот " + slot + " • " + CardName(cards[slot]) + "     |     Свойства → условие → действие");
 
-        GUILayout.Space(8);
-        Heading("Модули и умения");
+    }
+
+    void Fittings(Shotgun gun)
+    {
+        Heading("Стволы и наведение");
         gun.triple = MenuControls.Grid(gun.triple ? 1 : 0, new[]{"Двустволка", "Три дула • встроенный щит"}) == 1;
         gun.volley = MenuControls.Grid(gun.volley ? 1 : 0, new[]{"Одно дуло • № " + (index % gun.Muzzles + 1), "Залп из всех дул"}) == 1;
         gun.scope = MenuControls.Grid(gun.scope ? 1 : 0, new[]{"Охотничий • сдвиг ×1", "Дальний • сдвиг ×2"}) == 1;
@@ -193,8 +230,12 @@ public sealed class WeaponWorkshop
         else GUILayout.Label("Щит от обломков встроен");
         GUILayout.EndHorizontal();
 
+    }
+
+    void Barrel(Shotgun gun)
+    {
+        Heading("Блоки ствола   ·   порядок сверху вниз");
         GUILayout.BeginHorizontal();
-        Heading("Блоки ствола");
         if (MenuControls.Button("Копировать блоки")) barrel = (BarrelBlock[])gun.blocks.Clone();
         if (barrel != null && MenuControls.Button("Вставить блоки")) barrel.CopyTo(gun.blocks,0);
         GUILayout.EndHorizontal();
@@ -213,6 +254,11 @@ public sealed class WeaponWorkshop
             Materials(i+1, trail ? GunMaterial.Resolve(b, library, reg) : (byte)0, id => gun.blocks[i] = GunMaterial.Trail(id));
         }
 
+    }
+
+    void Result(Shotgun gun)
+    {
+        var cards=gun.programs[index];
         Heading("Прохождение пули   ·   максимум " + Shotgun.Limit);
         var preview = gun.Build(index,(i,r,n) => {
             string stage = i < 0 ? "Патрон " + (index + 1) : (i+1) + ". " + BlockName(gun.blocks[i]);

@@ -228,11 +228,25 @@ public static class SurfaceCheck
         light.intensity = options.moonlight;
         light.color = options.moonColor;
         cam.backgroundColor = new Color(.016f,.025f,.08f);
-        renderer.Configure(options,particles,.18f+.5f*options.moonlight);
+        renderer.Configure(options,particles,SceneQuality.NightExposure(options.moonlight));
         cam.Render();
         RenderTexture.active = cam.targetTexture;
         image.ReadPixels(new Rect(0,0,1200,675),0,0);
         System.IO.File.WriteAllBytes("Logs/SurfaceNight.png",image.EncodeToPNG());
+        // Без самосветящихся частиц и ореолов меняется только освещение самих поверхностей.
+        var dark=image.GetPixels32();
+        renderer.BeginLights(cam,1);
+        renderer.WeaponLight(new Vector3(32,5,12),Color.blue,12);
+        renderer.EndLights();
+        cam.Render();
+        RenderTexture.active=cam.targetTexture;
+        image.ReadPixels(new Rect(0,0,image.width,image.height),0,0);
+        var lit=image.GetPixels32();
+        int blue=0;
+        for(int i=0;i<lit.Length;i++)
+            if(lit[i].b-dark[i].b>24 && lit[i].r-dark[i].r<10)blue++;
+        if(blue<100)throw new System.Exception("Нет синего света на поверхностях ночью");
+        Debug.Log($"PASS Ночной свет выстрела на {blue} пикселях");
         RenderTexture.active = null;
         options.cellLight = false;
         options.rounded = false;
@@ -242,15 +256,25 @@ public static class SurfaceCheck
         renderer.EndLights();
         if (!GameObject.Find("Material light")) throw new System.Exception("Missing fallback emitter");
         renderer.BeginLights(cam, 0);
+        renderer.WeaponLight(Vector3.one,Color.red,20);
         renderer.EndLights();
+        if(Shader.GetGlobalInt("_ShotLightCount")!=0)throw new System.Exception("Вспышка осталась при нулевом лимите");
         if (GameObject.Find("Material light").GetComponent<Light>().enabled)
             throw new System.Exception("Stale emitter");
-        foreach (string name in new[] { "VoxelLiquid", "DepthOutline", "BlockSurface" })
+        foreach (string name in new[] { "VoxelLiquid", "DepthOutline", "BlockSurface", "ChestLamp", "ChestShaft" })
         {
             var shader=Resources.Load<Shader>(name);
             if (!shader || !shader.isSupported || ShaderUtil.ShaderHasError(shader)) throw new System.Exception(name);
         }
+        TerrainSurfaceTests.CheckChestLight();
         TerrainSurfaceTests.CheckShot(lib,registry,cam);
+        TerrainSurfaceTests.CheckIndirect(lib,registry,cam);
+        TerrainSurfaceTests.CheckGrass(lib,registry,cam);
+        TerrainSurfaceTests.CheckFlatLight(lib,registry,cam);
+        TerrainSurfaceTests.CheckGlassLight(lib,registry,cam);
+        TerrainSurfaceTests.CheckFireLight(lib,registry,cam);
+        if (ShaderUtil.ShaderHasError(Resources.Load<Shader>("ShotVoxel")))
+            throw new System.Exception("ShotVoxel");
         cam.targetTexture.Release();
         Object.Destroy(cam.gameObject);
         Object.Destroy(light.gameObject);

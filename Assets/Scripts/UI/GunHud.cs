@@ -1,11 +1,13 @@
 using UnityEngine;
-using static GunPaint;
 
 internal static class GunPaint
 {
-    internal static readonly Color Ink=new Color32(20,30,33,255), Panel=new Color32(29,43,46,255),
-        Edge=new Color32(60,82,83,255), Text=new Color32(243,241,231,255), Soft=new Color32(178,199,196,255),
-        Gold=new Color32(255,195,108,255), Mint=new Color32(113,225,192,255), Red=new Color32(255,144,107,255);
+    // IMGUI и Canvas принимают экранные цвета. В проекции те же акценты заданы в linear.
+    internal static readonly Color Ink=new Color32(6,16,24,255), Panel=new Color32(12,30,41,255),
+        Tile=new Color32(19,43,56,255), Edge=new Color32(49,83,98,255),
+        Text=new Color32(235,245,242,255), Soft=new Color32(162,192,202,255),
+        Gold=XenoHud.Amber.gamma, Mint=XenoHud.Mint.gamma, Ice=XenoHud.Ice.gamma,
+        Copper=XenoHud.Copper.gamma, Red=new Color32(255,127,99,255);
     static GUIStyle style;
 
     internal static void Box(float x,float y,float width,float height,Color color)
@@ -44,83 +46,51 @@ internal static class GunPaint
 
 internal sealed class GunHud
 {
-    Vector2 point;
-    bool precise,hull;
-    float distance,radius,blockedTime,missing;
+    bool aiming,hull;
+    float leftEnergy,rightEnergy,blockedTime,missing;
+    internal bool Risk { get; private set; }
 
     internal void Clear() { HideAim(); blockedTime=0; }
     internal void Tick(float dt) => blockedTime=Mathf.Max(0,blockedTime-dt);
     internal void Blocked(float amount) { missing=amount;blockedTime=1.1f; }
-    internal void HideAim() { precise=hull=false;point=default; }
-    internal void Aim(Vector2 screen,bool exact,bool wall,float range,float size)
+    internal void HideAim() { aiming=hull=Risk=false; }
+    internal void Aim(Shotgun gun,bool wall,float range)
     {
-        point=new Vector2(screen.x,Screen.height-screen.y);
-        precise=exact;hull=wall;distance=range;radius=size;
+        aiming=true;
+        hull=wall;
+        var left=gun.ContactPreview(0);
+        var right=gun.ContactPreview(1);
+        leftEnergy=left.energy;
+        rightEnergy=right.energy;
+        float danger=Mathf.Max(gun.HasRound(0) ? left.danger : 0,gun.HasRound(1) ? right.danger : 0);
+        Risk=danger>0 && range<=danger;
     }
 
-    internal void Draw(Shotgun gun,float rate,MaterialLibrary library,FreeParticles fp)
+    internal string HullStatus(Shotgun gun,FreeParticles fp,out bool blocked)
     {
-        if(Event.current.type!=EventType.Repaint) return;
+        blocked=false;
+        if(!aiming || (!hull && blockedTime<=0)) return null;
+        blocked=blockedTime>0 || !(gun.HasRound(0) && fp.HullDamage(leftEnergy)>0 ||
+            gun.HasRound(1) && fp.HullDamage(rightEnergy)>0);
+        if(blockedTime>0) return $"Не хватает {missing:0} ед.";
+        string left=gun.HasRound(0) ? leftEnergy.ToString("0") : "—";
+        string right=gun.HasRound(1) ? rightEnergy.ToString("0") : "—";
+        return $"Л {left}   П {right}   •   Порог {fp.HullThreshold:0}";
+    }
+
+    internal string Status(Shotgun gun,MaterialLibrary library)
+    {
         var next=gun.Preview(gun.Next);
-        var contact=gun.ContactPreview(gun.Next);
-        bool risk=precise && contact.danger>0 && distance<=contact.danger;
-        float ring=radius*contact.danger/4;
-        if(risk)
-        {
-            for(int i=0;i<64;i++)
-            {
-                float a=i*Mathf.PI/32;
-                Box(point.x+ring*Mathf.Cos(a)-2,point.y+ring*Mathf.Sin(a)-2,4,4,Red);
-            }
-            for(float i=-ring;i<ring;i+=7)
-            {
-                float span=Mathf.Sqrt(Mathf.Max(0,ring*ring-i*i));
-                Box(point.x-span,point.y+i,2*span,2,new Color(1,.27f,.1f,.42f));
-            }
-        }
-        if(point!=default && (hull || risk || blockedTime>0))
-        {
-            float x=Mathf.Clamp(point.x-132,0,Mathf.Max(0,Screen.width-264)), y=Mathf.Clamp(point.y+19,0,Screen.height-36);
-            bool pass=fp.HullDamage(contact.energy)>0;
-            string message=risk ? "ОПАСНО  •  Рядом взрыв" : blockedTime>0 ? $"Не хватает {missing:0} ед." :
-                $"{contact.energy:0} / {fp.HullThreshold:0}   •   {(pass?"Есть урон":"Нет урона")}";
-            Box(x,y,264,31,Ink);
-            Label(x,y,264,31,message,risk || !pass || blockedTime>0 ? Red : Mint,15,true,TextAnchor.MiddleCenter);
-        }
-        float scale=Mathf.Clamp(Screen.height/850f,.84f,1.8f);
-        var original=GUI.matrix;
-        GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
-        try { PanelHud(gun,rate,library,next,risk,Screen.width/scale-284,Screen.height/scale-106); }
-        finally { GUI.matrix=original; }
-    }
-
-    static void PanelHud(Shotgun gun,float rate,MaterialLibrary library,(GunRound round,int Count) next,bool risk,
-        float left,float top)
-    {
         var r=next.round;
-        Box(left,top,268,90,new Color(.05f,.09f,.10f,.94f));
-        bool reload=gun.Remaining>0;
-        for(int i=0;i<2;i++)
-        {
-            var a=gun.Preview(i);
-            float x=left+22+i*40;
-            Shell(x,top+15,gun.Appearance(a.round),reload ? 1-gun.Remaining/gun.ReloadDuration : i<gun.Next ? 0 : 1);
-            if(!reload && i>=gun.Next && a.round.payload!=GunCard.Empty)
-                Label(x-2,top+19,22,22,a.round.payload==GunCard.Blast ? "!" : "+",Text,17,true,TextAnchor.MiddleCenter);
-            Label(x-10,top+55,38,22,(i+1)+(a.Count>1?" ×"+a.Count:""),Text,13,true,TextAnchor.MiddleCenter);
-            if(i!=gun.Next || reload) continue;
-            Box(x-7,top+8,32,2,Text);
-            Box(x-7,top+8,2,12,Text);
-            Box(x+23,top+8,2,12,Text);
-        }
-        string title=reload ? rate<=.001f ? "Зарядка остановлена" : $"Зарядка {gun.Remaining/rate:0.0} с" :
-            risk ? "!   Взрыв рядом" : GunNames.Shell(r.payload);
-        Label(left+105,top+9,159,35,title,risk ? Red : Gold,15,true);
-        string sub=gun.relic==GunRelic.Exchange ? gun.LastSwapStatus :
+        if(Risk) return "Взрыв рядом";
+        return gun.Remaining>0 && gun.Manual ? gun.PendingLoad==Shotgun.Both ? "Заряжаю оба" :
+            gun.PendingLoad==0 ? "Закрываю" : gun.Loaded==0 ? "R ещё раз · второй" :
+            gun.PendingLoad==Shotgun.Left ? "Заряжаю левый" : "Заряжаю правый" :
+            gun.relic==GunRelic.Exchange ? gun.LastSwapStatus :
             gun.sample!=0 ? "Слепок · "+library.materials[gun.sample].name :
-            gun.mark.HasValue ? "ПКМ · к зарубке" : gun.BoostPending ? "Запасной ход" :
-            r.trigger==GunCard.Immediate ? "Сразу у дула" : r.trigger==GunCard.Remote ? "По выстрелу" : r.trigger==GunCard.Timer ? $"Через {r.TimerSeconds:0.##} с" :
-            next.Count>1 ? $"Пуль ×{next.Count}" : gun.precision && !gun.moving ? "Стабилизация" : "L  Перезарядить";
-        Label(left+105,top+43,155,33,sub,Soft,14);
+            gun.mark.HasValue ? "Q · к зарубке" : gun.BoostPending ? "Запасной ход" :
+            gun.Loaded==0 ? "R один · R R оба" :
+            gun.precision && !gun.moving ? "Стабилизация" :
+            r.trigger==GunCard.Contact || r.trigger==GunCard.Empty ? GunNames.Shell(r.payload) : GunNames.Trigger(r);
     }
 }

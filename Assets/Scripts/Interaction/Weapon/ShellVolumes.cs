@@ -62,7 +62,6 @@ public partial class Projectiles
                 var outward=((Vector3)transverse/(radius+.5f)-direction+Vector3.up*.15f).normalized;
                 if(!fp.Eject(i,mouth,outward*(30*r.impulse))) break;
                 fp.IlluminateLast(p.look.Impact,false);
-                fx.Cell(Center(q),p.look.Impact);
                 affected.Add(q);
                 if(power<=0) break;
             }
@@ -83,10 +82,15 @@ public partial class Projectiles
                 w.TouchAwake(item.cell);
                 remaining--;
             }
-            if(remaining<Mathf.FloorToInt(16*r.volume))fx.Flash(Center(center),p.look.Impact,1.1f,8);
+            if(remaining<Mathf.FloorToInt(16*r.volume))
+            {
+                fx.Flash(Center(center),p.look.Impact,1.1f,8);
+                Pulse(p,Center(center),GunCard.Absorber,-p.vel);
+            }
         }
         else
         {
+            if(affected.Count>0)Pulse(p,Center(center),GunCard.Displacer,-p.vel);
             affected.Sort((a,b)=>(a-center).sqrMagnitude.CompareTo((b-center).sqrMagnitude));
             Fill(p,r.volume,affected);
         }

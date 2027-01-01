@@ -4,7 +4,7 @@ using UnityEngine;
 
 internal sealed partial class VillagePlan
 {
-    enum YardPath : byte { None, Drive, Porch, Well, Pens, Shore, Bath, Cellar }
+    enum YardPath : byte { None, Drive, Porch, Well, Pens, Shore, Bath, Cellar, Neighbor }
     enum Footing : byte { Grass, Brushed, Pressed, Trodden, Board, Slab }
 
     struct PathCell
@@ -70,6 +70,7 @@ internal sealed partial class VillagePlan
             int s=start+u;
             int across=Math.Abs(u-EntranceOffset);
             bool shore=waterPath && (v<0 ? Math.Abs(u-10)<=6 : PathAt(u,v)==YardPath.Shore);
+            if(v>=0&&PathAt(u,v)==YardPath.Neighbor)return Footing.Pressed;
             if (!shore && (!house.HasRoof || blocked && v<=5)) return Footing.Grass;
             float wear;
             if (v<0)
@@ -157,7 +158,7 @@ internal sealed partial class VillagePlan
         void Footsteps(Vector2 p,YardPath path)
         {
             int reach=path==YardPath.Porch ? 8 : 6;
-            float pressure=path==YardPath.Porch ? 104 : path==YardPath.Shore ? 91 : 83;
+            float pressure=path==YardPath.Porch ? 104 : path==YardPath.Shore || house.estate!=null ? 91 : 83;
             int x=Mathf.RoundToInt(p.x),z=Mathf.RoundToInt(p.y);
             for (int u=x-reach;u<=x+reach;u++)
             for (int d=z-reach;d<=z+reach;d++)
@@ -201,6 +202,7 @@ internal sealed partial class VillagePlan
         {
             int width=end-start;
             paths=new PathCell[width*(depth+Math.Max(0,skew)+1)];
+            if(house.estate!=null){EstatePaths();return;}
             // До сарая обычно ходят пешком. Две узкие колеи нужны у мастерской.
             for (int d=-10;d<shed.yMin;d++)
             {
@@ -253,8 +255,8 @@ internal sealed partial class VillagePlan
                 Landing(well.x,well.y-8,YardPath.Well);
             }
 
-            bool cellar=(house.seed&2)!=0;
-            if (farm.pens.Count==0 && bath.width==0 && !cellar) return;
+            if(buildings.Count>0)EstatePaths();
+            if (farm.pens.Count==0 && bath.width==0) return;
             int front=Math.Max(196,houseRear+59);
             int split=Math.Min(houseRear-18,shed.yMin-28);
             var join=new Vector2(54,front-14);
@@ -270,15 +272,8 @@ internal sealed partial class VillagePlan
                 Curve(YardPath.Bath,bend,bend+Vector2.up*6,entry-Vector2.up*6,entry);
                 Landing(bathDoor,bath.yMin,YardPath.Bath,2);
             }
-            if (farm.pens.Count==0 && !cellar) return;
+            if (farm.pens.Count==0) return;
             Curve(YardPath.Pens,corner,corner+Vector2.up*8,join-Vector2.up*8,join);
-            if (cellar)
-            {
-                int center=Local(house.center.x,house.center.z).x;
-                var steps=new Vector2(center,houseRear+51);
-                Curve(YardPath.Cellar,join,join+new Vector2(12,5),steps+new Vector2(-14,6),steps);
-                Landing(center,houseRear+48,YardPath.Cellar,-2,1);
-            }
             foreach (var pen in farm.pens)
             {
                 var goal=new Vector2(pen.bounds.xMin+pen.Half,front-1);

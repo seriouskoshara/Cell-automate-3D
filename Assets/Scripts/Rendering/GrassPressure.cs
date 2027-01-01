@@ -5,7 +5,7 @@ using UnityEngine;
 // переиспользуются, поэтому ключом служит основание растения.
 internal sealed class GrassPressure
 {
-    internal readonly struct Contact
+    internal readonly struct Contact : System.IEquatable<Contact>
     {
         internal readonly Vector3 center, half;
         internal readonly Quaternion inverse;
@@ -23,6 +23,19 @@ internal sealed class GrassPressure
                 Mathf.Abs(up.x)*half.x+Mathf.Abs(up.y)*half.y+Mathf.Abs(up.z)*half.z;
             radius=half.magnitude+1.5f*unit;
         }
+
+        public bool Equals(Contact other) => center.Equals(other.center) && half.Equals(other.half) &&
+            inverse.Equals(other.inverse) && round == other.round && radius.Equals(other.radius);
+        public override bool Equals(object obj) => obj is Contact other && Equals(other);
+        public override int GetHashCode() => System.HashCode.Combine(center, half, inverse, round, radius);
+
+        internal GpuContact Pack(float age) => new()
+        {
+            centerAge = new Vector4(center.x, center.y, center.z, age),
+            halfRadius = new Vector4(half.x, half.y, half.z, round ? -radius : radius),
+            inverse = new Vector4(inverse.x, inverse.y, inverse.z, inverse.w),
+            upExtent = new Vector4(up.x, up.y, up.z, verticalExtent)
+        };
 
         internal float Sample(Vector3 root,float height,float unit,out Vector3 direction)
         {
@@ -60,6 +73,110 @@ internal sealed class GrassPressure
             }
             float t=Mathf.Clamp01(1-distance/(1.45f*unit));
             return t*t*(3-2*t);
+        }
+    }
+
+    // Вместо копирования матриц каждого стебля передаём отпечатки тел.
+    // Давление на корень равно максимуму Sample(t) минус прошедшее
+    // восстановление. У одинаковых поз важен только последний отпечаток.
+    internal struct GpuContact
+    {
+        internal Vector4 centerAge, halfRadius, inverse, upExtent;
+    }
+
+    internal sealed class GpuHistory
+    {
+        // Ищем по контакту только при поступлении и удалении. Возраст всех
+        // оставшихся следов читаем подряд без повторного хеширования поз.
+        readonly Dictionary<Contact,int> indices = new();
+        readonly List<(Contact contact,double stamp)> active = new();
+        // Индекс по колонкам живёт один кадр. Движение окна не переносит
+        // следы на новую местность, а выборка пропускает дальние контакты.
+        readonly List<(int next, int sample)> links = new();
+        readonly List<GpuContact> samples = new();
+        int[] heads = System.Array.Empty<int>();
+        double now;
+        internal readonly List<GpuContact> selected = new();
+
+        internal void Clear()
+        {
+            now = 0;
+            active.Clear();
+            indices.Clear();
+            selected.Clear();
+            links.Clear();
+            samples.Clear();
+            System.Array.Clear(heads,0,heads.Length);
+        }
+
+        internal void Begin(List<Contact> contacts, float dt, float recovery, VoxelWorld world, float unit)
+        {
+            selected.Clear();
+            if (recovery <= 0) Clear();
+            else now += dt / recovery;
+            for (int i = active.Count - 1; i >= 0; i--)
+            {
+                var entry = active[i];
+                if (now - entry.stamp < 1) continue;
+                indices.Remove(entry.contact);
+                int last=active.Count-1;
+                if(i!=last)
+                {
+                    var moved=active[last];
+                    active[i]=moved;
+                    indices[moved.contact]=i;
+                }
+                active.RemoveAt(last);
+            }
+            foreach (var contact in contacts)
+            {
+                if(indices.TryGetValue(contact,out int index))active[index]=(contact,now);
+                else
+                {
+                    indices.Add(contact,active.Count);
+                    active.Add((contact,now));
+                }
+            }
+            samples.Clear();
+            links.Clear();
+            int columns = world.ncx * world.ncz;
+            if (heads.Length != columns) heads = new int[columns];
+            else System.Array.Clear(heads,0,columns);
+
+            float size = VoxelWorld.ChunkSize * unit;
+            for (int i=active.Count-1; i>=0; i--)
+            {
+                var (c,stamp)=active[i];
+                float r=c.radius+unit; // BuildBounds добавляет воксель с каждой стороны.
+                int minX=Mathf.Max(world.MinX>>VoxelWorld.ChunkBits,Mathf.FloorToInt((c.center.x-r)/size));
+                int minZ=Mathf.Max(world.MinZ>>VoxelWorld.ChunkBits,Mathf.FloorToInt((c.center.z-r)/size));
+                int maxX=Mathf.Min((world.MaxX-1)>>VoxelWorld.ChunkBits,Mathf.FloorToInt((c.center.x+r)/size));
+                int maxZ=Mathf.Min((world.MaxZ-1)>>VoxelWorld.ChunkBits,Mathf.FloorToInt((c.center.z+r)/size));
+                if (minX>maxX || minZ>maxZ) continue;
+                samples.Add(c.Pack((float)(now-stamp)));
+                for(int z=minZ; z<=maxZ; z++)
+                for(int x=minX; x<=maxX; x++)
+                {
+                    int slot=world.Slot(x,0,z);
+                    links.Add((heads[slot],samples.Count-1));
+                    heads[slot]=links.Count;
+                }
+            }
+        }
+
+        internal void Select(int chunk, Bounds bounds, float unit)
+        {
+            if (links.Count==0) return;
+            bounds.Expand(Vector3.up * (2 * VillagePlan.MaxGrassHeight * unit));
+            int next=heads[chunk%heads.Length];
+            while (next!=0)
+            {
+                var node=links[next-1];
+                var contact=samples[node.sample];
+                float r=contact.halfRadius.w;
+                if (bounds.SqrDistance(contact.centerAge)<=r*r) selected.Add(contact);
+                next=node.next;
+            }
         }
     }
 

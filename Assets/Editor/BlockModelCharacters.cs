@@ -234,6 +234,8 @@ public partial class BlockModelWindow
         var next=ResidentLook.Generate(rosterSeed,characterId,appearance.build,characterAge,
             rosterIndex>0?roster[rosterIndex-1].role:null,++variant);
         next.heightOffset=appearance.heightOffset;
+        next.shoulders=appearance.shoulders;next.hips=appearance.hips;
+        next.muscle=appearance.muscle;next.fat=appearance.fat;
         bool Locked(int i)=>(pinned&(1<<i))!=0;
         if(Locked(0))next.eyes=appearance.eyes;
         if(Locked(1))next.nose=appearance.nose;
@@ -333,6 +335,10 @@ public partial class BlockModelWindow
             }
         }
         appearance.heightOffset=EditorGUILayout.IntSlider("Рост, шаг 1/16",appearance.heightOffset,-5,5);
+        appearance.shoulders=EditorGUILayout.IntSlider("Ширина плеч, %",appearance.shoulders,-12,12);
+        appearance.hips=EditorGUILayout.IntSlider("Ширина таза, %",appearance.hips,-12,12);
+        appearance.muscle=EditorGUILayout.IntSlider("Мускулатура, %",appearance.muscle,-15,15);
+        appearance.fat=EditorGUILayout.IntSlider("Жировой слой, %",appearance.fat,-30,60);
         var saved=(ResidentPreset)EditorGUILayout.ObjectField("Загрузить облик",selectedPreset,typeof(ResidentPreset),false);
         if(saved!=selectedPreset)
         {
@@ -393,14 +399,14 @@ public partial class BlockModelWindow
         if(bodyView==ResidentModel.View.Срез && portrait?.source)
         {
             GUILayout.Label("Остаток по объёму",EditorStyles.boldLabel);
-            for(int i=55;i<=65;i++)
+            for(int i=55;i<portrait.source.library.materials.Count;i++)
             {
                 if(section.total[i]==0)continue;
                 var entry=portrait.source.library.materials[i];
                 var rect=EditorGUILayout.GetControlRect();
                 EditorGUI.DrawRect(new Rect(rect.x,rect.y+4,10,10),entry.color);
                 rect.xMin+=16;
-                EditorGUI.LabelField(rect,entry.name.Substring(0,entry.name.LastIndexOf(' ')),
+                EditorGUI.LabelField(rect,i<=66?entry.name.Substring(0,entry.name.LastIndexOf(' ')):entry.name,
                     (100f*section.retained[i]/section.total[i]).ToString("0.#")+" %");
             }
         }
@@ -475,7 +481,7 @@ public partial class BlockModelWindow
     {
         if(id<=0)return null;
         var name=portrait.source.library.materials[id].name;
-        name=name.Substring(0,name.LastIndexOf(' '));
+        if(id<=66 && name.LastIndexOf(' ')>0)name=name.Substring(0,name.LastIndexOf(' '));
         string part=id switch
         {
             <12=>$"{name} · {appearance.nose} нос · {appearance.eyes.ToString().ToLower()} посадка глаз",

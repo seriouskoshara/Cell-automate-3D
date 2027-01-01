@@ -57,7 +57,7 @@ public partial class Projectiles
         public Vector3 pos, vel;
         public GunRound round;
         public Vector3 target, side;
-        public float age, distance, wave, nextTrail;
+        public float age, distance, wave, nextTrail, farRange;
         public byte trail, body, effect, state;
         public float nextReaction,nextSeek, spiral;
         public Vector3 barrel;
@@ -65,11 +65,17 @@ public partial class Projectiles
         public bool tracking,launched;
         public int samples;
         public int source;
+        public ImpactWaves.Group lightGroup;
+        public bool Neon => NeonShot(source,round);
         public bool passed,waiting;
         public uint seed;
         public ShotAppearance look;
         public float nextLight;
+        public Vector3 trailStart;
     }
+
+    static bool NeonShot(int source,GunRound r) =>
+        source==0 || r.glow || r.effect!=0 || r.Carrier && r.payload!=GunCard.Buckshot;
 
     readonly CellOperations ops;
     readonly MaterialLibrary library;
@@ -92,11 +98,26 @@ public partial class Projectiles
     internal Shotgun owner;
     internal System.Action<float> blocked;
     internal System.Action hitActor;
+    internal float FarRangeCells => fromEyes ? fp?.combat?.FarRangeCells ?? 0 : 0;
+    internal bool HasFarShots
+    {
+        get
+        {
+            foreach(var b in flying)if(b.farRange>0)return true;
+            for(int i=0;i<count;i++)if(a[i].farRange>0)return true;
+            return false;
+        }
+    }
+    // Учитываем номинальный ход. Дуга с поправкой на тяжесть чуть длиннее
+    // прямой от ствола до цели, в том числе у самой границы обзора.
+    static float FlightTime(float range,float speed)=>Mathf.Min(6,range/Mathf.Max(1,speed));
     public int Count { get { return count; } }
 
     public Projectiles(VoxelWorld world, MaterialRegistry registry, FreeParticles particles, CellOperations operations, MaterialLibrary lib)
     {
         ops = operations; library = lib; w = world; reg = registry; fp = particles;
+        fx.waves=new ImpactWaves(w,reg);
+        if(fp!=null) fp.waves=fx.waves;
     }
 
     void InitGraphics()
@@ -110,33 +131,73 @@ public partial class Projectiles
         mat.enableInstancing = true;
     }
 
-    const float FlashDuration = .115f;
+    const float FlashDuration = .139f;
+    internal bool fromEyes;
+    float FlashTime => fromEyes ? .064f : FlashDuration;
     struct Flash
     {
         public Vector3 tip;
         public Quaternion rotation;
-        public float age;
+        public float age,phase,pressure;
         public int muzzle;
+        public bool resident;
         public ShotAppearance look;
     }
     readonly System.Collections.Generic.List<Flash> flashes = new();
+    readonly Flash[] mountedFlashes=new Flash[3];
+    int mountedCount;
     internal int FlashCount => flashes.Count;
 
-    internal void MuzzleFlash(Vector3 tip, Vector3 direction,GunRound round=default,int muzzle=-1)
+    // В F2 нет стрелка со скелетом. Отдача двигает только изображение
+    // ружья и начало пламени, точки выстрела остаются в сетке полигона.
+    internal Vector3 RangeKick(ref Quaternion aim)
     {
-        flashes.Add(new Flash { tip = tip, rotation = Quaternion.LookRotation(direction),
-            muzzle=muzzle,look=ShotAppearance.Resolve(round,library,reg) });
+        float force=0;
+        foreach(var f in flashes)
+        {
+            if(f.resident)continue;
+            float t=f.age/FlashDuration;
+            force+=f.pressure*9.48f*t*(1-t)*(1-t)*(1-t);
+        }
+        force=Mathf.Min(force,1.55f)*(owner?.damper==true?.54f:1);
+        var rest=aim;
+        aim*=Quaternion.Euler(-6.5f*force,0,0);
+        return (aim*Vector3.forward-rest*Vector3.forward)*6-rest*Vector3.forward*(.86f*force);
     }
 
-    internal void RenderEffects(VoxelRenderer renderer, float dt)
+    internal void MuzzleFlash(Vector3 tip, Vector3 direction,GunRound round=default,int muzzle=-1,bool resident=false,int copies=1)
+    {
+        if(direction.sqrMagnitude<.0001f)return;
+        flashes.Add(new Flash { tip = tip, rotation = Quaternion.LookRotation(direction),
+            muzzle=muzzle,resident=resident,phase=Noise01()*Mathf.PI*2,
+            pressure=resident?1:ShotAppearance.Pressure(round,copies),
+            look=resident ? new ShotAppearance(new Color(1,.51f,.12f),GunCard.Blast,false,0,null)
+                : ShotAppearance.Resolve(round,library,reg) });
+        Powder(tip,direction.normalized,flashes[^1].look.edge);
+        if(!resident)MuzzleSpray(flashes[^1]);
+    }
+
+    // У полигона своя камера и слой. Свет, дым и следы не попадают в активный мир.
+    internal Camera rangeCamera;
+    int EffectLayer=>rangeCamera?31:0;
+    float EffectScale(VoxelRenderer renderer)=>renderer?.voxelSize??WeaponRange.Unit;
+
+    internal void RenderEffects(VoxelRenderer renderer, float dt,WeaponMount mount=null,Vector3 rangeKick=default)
     {
         haloCount=0;
+        strokeCount=0;
+        mountedCount=0;
+        strokeUnit=EffectScale(renderer);
         for (int i = 0; i < count; i++)
-            if(a[i].launched)
+            if(a[i].launched && a[i].Neon)
             {
                 ref var p=ref a[i];
-                renderer.WeaponLight(p.pos,p.look.core,p.look.intensity*1.6f);
-                Halo(p.pos,renderer.voxelSize,p.look.core,5+p.round.size,.64f*p.look.intensity);
+                bool pellet=p.round.payload==GunCard.Buckshot;
+                if(!p.waiting)
+                    Streak(p.trailStart,p.pos,pellet?.54f:Mathf.Clamp(p.round.size,.29f,.54f)*3.6f,p.look.core,-1.34f);
+                if(!pellet || (p.seed&3)==0) renderer?.WeaponLight(p.pos,p.look.core,p.look.intensity*(pellet?.7f:2.1f));
+                Halo(p.pos,EffectScale(renderer),p.look.core,pellet?3.1f:5.7f+p.round.size,
+                    (pellet?.43f:.93f)*p.look.intensity,true);
             }
 
         // Рисуем после выстрелов обеих сторон, даже если снаряд уже попал в цель.
@@ -144,40 +205,50 @@ public partial class Projectiles
         for (int i = flashes.Count-1; i >= 0; i--)
         {
             var f = flashes[i];
-            float t = 1 - f.age / FlashDuration;
-            float scale = (.4f + .6f*t) * renderer.voxelSize;
-            Vector3 axis = f.rotation * Vector3.forward;
-            Vector3 tip = f.tip * renderer.voxelSize;
-            renderer.WeaponLight(f.tip + axis,f.look.core,12*t*t);
-            Halo(f.tip+axis,renderer.voxelSize,f.look.core,6,1.3f*t*t);
-            if (n + 4 > buf.Length) { Draw(n,true); n = 0; }
-            void Flame(float offset,Vector3 size,Color tint)
-            {
-                colors[n] = tint;
-                buf[n++] = Matrix4x4.TRS(tip + axis * (offset*scale),f.rotation,size*scale);
-            }
-            var core=Color.Lerp(f.look.core,Color.white,.33f);
-            core.a=5*t;
-            Flame(.85f,new Vector3(1.3f,1.3f,2.5f),core);
-            var pulse=f.look.edge;
-            pulse.a=3*t;
-            Flame(2.8f,new Vector3(.65f,.65f,1.5f),pulse);
-            Flame(1.2f,new Vector3(2.6f,.5f,.7f),pulse);
-            Flame(1.2f,new Vector3(.5f,2.6f,.7f),pulse);
+            float duration=f.resident?.073f:FlashTime;
+            float t=f.age/duration;
+            var origin=f.tip+f.rotation*Vector3.forward;
+            float pressure=1-Mathf.SmoothStep(0,1,t);
+            renderer?.WeaponLight(origin,f.look.core,(f.resident?4:(fromEyes?6:15)*f.pressure)*pressure);
+            Halo(origin,EffectScale(renderer),f.look.core,f.resident?4:fromEyes?3:10,
+                (f.resident?.7f:fromEyes?.65f:1.75f)*pressure);
+            // У игрока окончательное положение стволов станет известно в событии Posed.
+            if(!f.resident && f.muzzle>=0 && mount?.Ready==true && mountedCount<mountedFlashes.Length)
+                mountedFlashes[mountedCount++]=f;
+            else DrawMuzzle(f,t,f.tip+(f.resident?Vector3.zero:rangeKick));
             f.age += dt;
-            if (f.age >= FlashDuration) flashes.RemoveAt(i);
+            if (f.age >= duration) flashes.RemoveAt(i);
             else flashes[i] = f;
         }
+        DrawDebris(EffectScale(renderer),ref n);
         DrawEffects(renderer,ref n);
+        DrawMotes(strokeUnit,ref n);
         if (n > 0) Draw(n,true);
         DrawHalos();
+        DrawSmoke(strokeUnit);
+        DrawStreaks();
     }
 
-    public void Clear() { count = 0; flashes.Clear(); emitters.Clear(); fx.Clear(); ops.weaponResidue=null; }
+    public void Clear() { count = mountedCount = 0; flashes.Clear(); emitters.Clear(); fx.Clear(); ClearDebris(); ClearGraphs(); ops.weaponResidue=null; }
 
-    public void Dispose() { if (mat != null) Object.Destroy(mat); if(haloMaterial) Object.Destroy(haloMaterial); if(w.rangeBodies) w.rangeBodies.CloseRange(); }
+    public void Dispose()
+    {
+        ClearGuidance();
+        ClearDebris();
+        if(fp?.waves==fx.waves)fp.waves=null;
+        fx.waves.Clear();
+        if(mat) Object.Destroy(mat);
+        if(haloMaterial) Object.Destroy(haloMaterial);
+        if(streakMaterial) Object.Destroy(streakMaterial);
+        if(limbMaterial) Object.Destroy(limbMaterial);
+        if(w.rangeBodies) w.rangeBodies.CloseRange();
+    }
 
     public void Spawn(Vector3 start, Vector3 velocity, Vector3 target, GunRound round, Vector3 barrel = default,int source=0)
+        => SpawnVolley(start,velocity,target,round,barrel,source,null);
+
+    internal void SpawnVolley(Vector3 start,Vector3 velocity,Vector3 target,GunRound round,Vector3 barrel,
+        int source,ImpactWaves.Group group)
     {
         // Старые программы песочницы и персонажей передают только тип заряда.
         if(round.volume<=0) round.volume=1;
@@ -185,10 +256,11 @@ public partial class Projectiles
         if (count == a.Length) System.Array.Resize(ref a, count * 2);
         byte body = round.material != null ? round.materialId : GunMaterial.Resolve(round.body, library, reg);
         var p = new P {
-            pos = start, vel = velocity, target = target, round = round, body = body, source=source,
+            pos = start, vel = velocity, target = target, round = round, body = body, source=source, lightGroup=group,
+            farRange=source==0 ? FarRangeCells : 0,
             effect = round.effect, seed = RuleBook.Mix(++sequence),
             side = Vector3.Cross(Vector3.up, velocity).normalized,
-            look = ShotAppearance.Resolve(round,library,reg),
+            look = NeonShot(source,round) ? ShotAppearance.Resolve(round,library,reg) : default,
             nextLight = .65f,
             trail = GunMaterial.Resolve(round.trail, library, reg),
             nextTrail = 3/round.Rate
@@ -227,6 +299,7 @@ public partial class Projectiles
         }
         if(open) {Release(p,false);return;}
         if(instant) {Finish(p,GunCard.Immediate);return;}
+        p.trailStart=p.pos;
         if (!ReactInFlight(ref p)) a[count++] = p;
     }
 
@@ -357,25 +430,58 @@ public partial class Projectiles
     {
         dt = Mathf.Min(dt, 0.05f);
         fx.Step(dt);
+        StepDebris(dt);
         ops.DrainShots(fx,dt);
         if(w.rangeBodies) w.rangeBodies.StepRange(dt);
         TickEmitters(dt);
         // Заряд на таймере, добавленный в Finish, должен получить следующий шаг ровно один раз.
-        for(int k=count-1;k>=0;k--) if(Advance(k,dt)) Remove(k);
+        var combat=fp?.combat;
+        combat?.BeginShots();
+        try { StepGraphs(dt);for(int k=count-1;k>=0;k--) if(Advance(k,dt)) Remove(k); }
+        finally { combat?.FinishShots(); }
     }
 
     bool HitActor(P p,Vector3 before)
     {
+        (PlayerController body,float mass) contact=default;
+        TissueShot shape=default;
+        if(fp?.combat!=null && p.round.size>0 && p.vel!=default && p.pos!=before)
+        {
+            // Снаряд прежней мастерской рисуется одним кубом с ребром round.size.
+            var rotation=Quaternion.LookRotation(p.vel);
+            var step=p.pos-before;
+            var hit=fp.combat.FirstActor(before,step,Vector3.one*p.round.size,rotation,false,
+                source:p.source,surfacesOnly:true);
+            if(hit.body!=null)
+            {
+                p.pos=hit.point;
+                contact=(hit.body,hit.mass);
+                if(hit.body.life.tissue!=null)
+                    shape=TissueShot.Cube(before+step*hit.time,rotation,step.normalized,fp.combat.GraphUnit,
+                        p.round.size,p.round.power,p.round.tissueMultiplier>0?p.round.tissueMultiplier:1);
+            }
+        }
+        else if(fp?.combat!=null)p.pos=fp.combat.FirstTissue(before,p.pos,p.source,out contact);
         if(p.round.onImpact!=null && fp?.combat!=null && fp.combat.HasTarget(p.pos,p.source))
-            return ContactStage(p,before);
+            return ContactStage(p,before,actor:true);
         if((p.round.payload is GunCard.Exchange or GunCard.Compressor) && fp?.combat!=null && fp.combat.HasTarget(p.pos,p.source))
         {
             Finish(p,GunCard.Contact,true);
             return true;
         }
-        if (fp?.combat == null || !fp.combat.Projectile(p.pos,p.vel,p.round,p.body,p.effect,p.source)) return false;
+        if (fp?.combat == null || !fp.combat.Projectile(p.pos,p.vel,p.round,p.body,p.effect,p.source,
+            contact:contact,shape:shape)) return false;
         Finish(p,GunCard.Contact,true);
         return true;
+    }
+
+    ImpactWaves.Scope ContactWave(P p,Vector3Int cell)
+    {
+        if(!p.Neon)return default;
+        var normal=p.lastFree.HasValue ? Vector3Int.FloorToInt(p.lastFree.Value)-cell : Vector3Int.zero;
+        if(normal.sqrMagnitude!=1)normal=Axis(-p.vel);
+        return fx.waves.Begin(cell,normal,p.lightGroup,p.round.payload==GunCard.Buckshot,
+            p.round.payload is GunCard.Convert or GunCard.Blast);
     }
 
     void Finish(P p, GunCard cause, bool actor = false)
@@ -385,9 +491,37 @@ public partial class Projectiles
         var c = Vector3Int.FloorToInt(p.pos);
         if (!w.In(c.x,c.y,c.z)) return;
         bool blast = r.Explodes(cause);
-        var face=p.lastFree??p.pos;
-        if(cause==GunCard.Contact && !blast) fx.Flash(face,p.look.core,.68f,3);
-        if(blast) fx.Flash(face,p.look.Impact,Mathf.Clamp(r.radius*.55f,1,3),17);
+        // Персонаж может стоять вплотную к стене или частично внутри её клетки.
+        // Не ищем в этой клетке поверхность, если первым остановил снаряд персонаж.
+        using var contact=actor?default:ContactWave(p,c);
+        var face=actor?p.pos:p.lastFree??p.pos;
+        if(!actor && p.Neon && cause==GunCard.Contact && !p.waiting && r.ContactEnergy>0)
+        {
+            int index=w.Idx(c.x,c.y,c.z);
+            byte material=w.PaneAt(index)?reg.glass:w.g[index];
+            if(material==0 && BodyManager.ContactMaterial(w,index,out byte id,out _))material=id;
+            var normal=Vector3Int.FloorToInt(face)-c;
+            SurfaceSpray(face,normal.sqrMagnitude==1?(Vector3)normal:-p.vel.normalized,
+                material,p.look.edge,r.payload==GunCard.Buckshot);
+        }
+        if(!actor && cause==GunCard.Contact && p.lastFree.HasValue && ops.IsLiquid(p.body))
+        {
+            var before=Vector3Int.FloorToInt(face);
+            int axis=c.x!=before.x?0:c.y!=before.y?1:2;
+            w.stains?.Splash(w.Idx(c.x,c.y,c.z),p.body,axis,p.vel[axis],p.pos);
+        }
+        if(p.Neon && !p.waiting && p.distance>0)EndTrail(p,face);
+        if(actor && p.Neon && cause==GunCard.Contact && !p.waiting && r.ImpactDamage>0 &&
+            r.payload!=GunCard.Compressor)
+            fx.Burst(p.pos,-p.vel,p.look.Impact,GunCard.Contact,r.payload==GunCard.Buckshot?.76f:1,
+                (p.seed&1023)*.006135923f);
+        if(blast)
+        {
+            if(!actor)fx.Flash(face,p.look.Impact,Mathf.Clamp(r.radius*.55f,1,3),17);
+            Pulse(p,face,GunCard.Blast,-p.vel);
+        }
+        else if(r.payload==GunCard.Buckshot && cause==GunCard.Contact)
+            Pulse(p,face,GunCard.Buckshot,-p.vel);
         if (p.source == 0 && cause == GunCard.Contact && owner != null)
         {
             if (actor && r.payload!=GunCard.Compressor) hitActor?.Invoke();
@@ -417,8 +551,11 @@ public partial class Projectiles
         }
         if(payload && Special(p,c)) return;
         if(payload && r.payload is GunCard.Deposit or GunCard.Reflector)
+        {
             fx.Flash(face,p.look.Impact,1.17f);
-        if(!actor && cause==GunCard.Contact && fp!=null && fp.Breach(c,p.vel,r.ContactEnergy))
+            Pulse(p,face,r.payload,-p.vel);
+        }
+        if(!actor && cause==GunCard.Contact && fp!=null && fp.Breach(c,p.vel,r.ContactEnergy,default))
         {
             if(blast) Release(p,true);
             else if(payload && r.payload==GunCard.Deposit && reg.kind[p.body]!=MatKind.Solid)
@@ -435,7 +572,7 @@ public partial class Projectiles
             {
                 int first=fp.count,detail=fp.DetailCount;
                 reacted = BodyManager.ReactToShot(w, i, source, p.seed, fp, p.vel);
-                fp.IlluminateDebris(first,detail,p.look.Impact);
+                if(p.Neon) fp.IlluminateDebris(first,detail,default);
             }
             else if (!w.IsMixed(i) && ShotContact.React(reg, ref target, ref source, w.mass[i], ref state, p.seed, true)
                 && (target != w.g[i] || state != w.state[i]))
@@ -447,9 +584,17 @@ public partial class Projectiles
             }
         }
         if ((cause == GunCard.Contact && !reacted) || blast)
-            fp.Explode(c.x,c.y,c.z,r.radius, r.Energy(cause), .6f, p.vel,fx,p.look.Impact);
+            fp.Explode(c.x,c.y,c.z,r.radius,r.Energy(cause),.6f,p.vel,p.Neon && !actor?fx:null,
+                default,blast?DebrisKind.Blast:DebrisKind.Pellet);
         if(blast) Release(p,true);
         if(payload && r.payload is GunCard.Deposit or GunCard.Reflector) Fill(p,r.volume);
+    }
+
+    void EndTrail(P p,Vector3 end)
+    {
+        var segment=end-p.trailStart;
+        if(segment.sqrMagnitude>.001f)
+            fx.Trail(end,p.look.core,p.round.size,segment,p.round.payload==GunCard.Buckshot);
     }
 
     bool Advance(int k, float dt)
@@ -461,7 +606,7 @@ public partial class Projectiles
             p.round.delay=Mathf.Max(0,r.delay-dt);
             if(p.round.delay==0 && !p.launched)
             {
-                Spawn(p.pos,p.vel,p.target,p.round,p.barrel,p.source);
+                SpawnVolley(p.pos,p.vel,p.target,p.round,p.barrel,p.source,p.lightGroup);
                 return true;
             }
             a[k]=p;
@@ -490,6 +635,9 @@ public partial class Projectiles
         // дуги, иначе при низком FPS пуля систематически проходит ниже прицела.
         bool timer = r.trigger == GunCard.Timer && p.age + dt >= r.TimerSeconds - .000001f;
         if (timer) dt = Mathf.Max(0,r.TimerSeconds-p.age);
+        float life=p.farRange>0 ? FlightTime(p.farRange,r.speed) : float.PositiveInfinity;
+        if(p.age>=life)return true;
+        dt=Mathf.Min(dt,life-p.age);
         int n = Mathf.Max(1, Mathf.CeilToInt((p.vel.magnitude + r.gravity*dt + 24) * dt * 2));
         for (int s = 0; s < n; s++)
         {
@@ -507,18 +655,20 @@ public partial class Projectiles
             p.vel.y -= r.gravity * h;
             p.wave = wave;
             p.distance += step.magnitude;
-            BodyManager.ShootCloth(w, p.pos, step, p.vel.magnitude);
             var before=p.pos;
             p.pos += step;
             if(r.returning && p.age>=.22f*r.Duration && (p.pos-ownerPosition).sqrMagnitude<2) return true;
             var c = Vector3Int.FloorToInt(p.pos);
-            if (!w.ContainsXZ(c.x,c.z) || c.y < 0) return true;
-            if (p.distance>=p.nextLight)
+            bool inside=c.y>=w.sy ? w.ContainsXZ(c.x,c.z) : Loaded(c,out _);
+            if (c.y<0 || !inside && p.farRange<=0) return true;
+            if (inside) BodyManager.ShootCloth(w,before,step,p.vel.magnitude);
+            if (p.Neon && p.distance>=p.nextLight)
             {
-                fx.Trail(before,p.look.core,r.size);
-                p.nextLight=p.distance+Mathf.Max(.72f,p.vel.magnitude*.012f);
+                EndTrail(p,before);
+                p.trailStart=before;
+                p.nextLight=p.distance+Mathf.Max(.72f,p.vel.magnitude*(r.payload==GunCard.Buckshot?.021f:.012f));
             }
-            if (c.y < w.sy && Blocked(c,p))
+            if (inside && c.y < w.sy && Blocked(c,p))
             {
                 p.lastFree=before;
                 if(ContactStage(p,before)) return true;
@@ -526,7 +676,15 @@ public partial class Projectiles
                 Finish(p,GunCard.Contact);
                 return true;
             }
-            if(HitActor(p,before) || ReactInFlight(ref p)) return true;
+            if(inside && HitActor(p,before)) return true;
+            if(p.farRange>0 && fp.combat.FarHit(before,p.pos,p.vel,r))return true;
+            if(!inside)
+            {
+                // За окном нет ячеек для следов. Не воспроизводим их при возврате.
+                p.nextTrail=Mathf.Max(p.nextTrail,p.distance+3/r.Rate);
+                continue;
+            }
+            if(ReactInFlight(ref p))return true;
             while (p.trail != 0 && p.distance >= p.nextTrail)
             {
                 Vector3 pos = p.pos - p.vel.normalized * 2;
@@ -538,6 +696,7 @@ public partial class Projectiles
             }
             if(p.source!=0 && p.distance>=r.range) return true;
         }
+        if(p.age>=life-.000001f)return true;
         if(p.source!=0 && !p.passed) w.sound?.Pass(p.pos*w.sound.Scale,ref p.passed);
         if (timer && p.age >= r.TimerSeconds - .000001f) Finish(p,GunCard.Timer);
         else if (r.trigger==GunCard.Expiry && p.age>=1) Finish(p,GunCard.Expiry);
@@ -545,17 +704,17 @@ public partial class Projectiles
         return true;
     }
 
-    void Draw(int n, bool projectile = false)
+    void Draw(int n, bool projectile = false,Mesh shape=null)
     {
         if (props == null) InitGraphics();
         // У деталей оружия альфа — непрозрачность, у снарядов — свечение.
         if (!projectile) for (int i = 0; i < n; i++) colors[i].w = 0;
-        props.SetFloat("_KeepInView",projectile ? 0 : 1);
+        props.SetFloat("_KeepInView",projectile && !rangeCamera ? 0 : 1);
         props.SetVectorArray("_Tint", colors);
         props.SetVectorArray("_ShotCore",cores);
         props.SetVectorArray("_ShotEdge",edges);
         props.SetVectorArray("_ShotCoat",coats);
-        Graphics.DrawMeshInstanced(mesh, 0, mat, buf, n, props, ShadowCastingMode.Off, false);
+        Graphics.DrawMeshInstanced(shape?shape:mesh, 0, mat, buf, n, props, ShadowCastingMode.Off, false,EffectLayer,rangeCamera);
         System.Array.Clear(cores,0,n);
         System.Array.Clear(edges,0,n);
         System.Array.Clear(coats,0,n);
@@ -563,59 +722,60 @@ public partial class Projectiles
 
     public void DrawAttachments(WeaponMount mount, Shotgun gun)
     {
-        int n = 0;
-        var axis = mount.Left.rotation;
-        var tip = (mount.Left.position + mount.Right.position) * .5f;
-        float unit = mount.Scale;
-        if ((gun.precision || gun.damper) && mount.Handle)
+        if(mountedCount>0)
         {
-            var grip = mount.Handle;
-            colors[n] = new Color(.22f,.43f,.48f);
-            buf[n++] = Matrix4x4.TRS(grip.position + grip.rotation * new Vector3(-.25f,.5f,-1.8f) * unit, grip.rotation,
-                new Vector3(1.15f,1.65f,.5f) * unit);
+            strokeCount=0;
+            for(int i=0;i<mountedCount;i++)
+            {
+                var f=mountedFlashes[i];
+                var live=mount.Muzzle(f.muzzle)/strokeUnit;
+                DrawMuzzle(f,Mathf.Clamp01(f.age/FlashTime),(live-f.tip).sqrMagnitude<16 ? live : f.tip);
+            }
+            mountedCount=0;
+            DrawStreaks();
         }
+        var axis=mount.Left.rotation;
+        var tip=(mount.Left.position+mount.Right.position)*.5f;
+        float unit=mount.Scale;
+        int n=GunGeometry.Attachments(gun,library,reg,tip,axis,unit,mount.Handle.position,
+            mount.Handle.rotation,gun.triple?mount.Muzzle(2):default,buf,colors);
         void Box(Vector3 center, Vector3 size, Color tint)
         {
             colors[n] = tint;
             buf[n++] = Matrix4x4.TRS(center, axis, size * unit);
         }
-        if (gun.triple)
-            Box(mount.Muzzle(2) - axis * Vector3.forward * unit, new Vector3(.5f,.5f,2),new Color(.1f,.14f,.19f));
-        if (gun.scope || gun.guidance)
-            Box(tip + axis * new Vector3(0,.5f,-3.3f) * unit, new Vector3(.5f,.5f,1.3f),
-                gun.guidance ? Color.green : Color.gray);
-        for (int i = 0; i < gun.blocks.Length; i++)
-        {
-            var b = gun.blocks[i];
-            if (b == BarrelBlock.Empty) continue;
-            Box(tip + axis * new Vector3(0,.25f,i-2.7f) * unit, new Vector3(1.2f,.4f,.5f), BlockTint(b));
-        }
-        if(gun.rack!=null)
-        {
-            for(int side=0;side<2;side++)
-            for(int slot=0;slot<ArtifactRack.Slots;slot++)
-            for(int node=0;node<2;node++)
-            {
-                int id=gun.rack.At((GunNode)node,side,slot);
-                if(id<0) continue;
-                var tint=node==0 ? new Color(.93f,.57f,.17f) : new Color(.24f,.83f,.77f);
-                if(gun.rack.Reversed(id)) tint=Color.Lerp(tint,Color.white,.45f);
-                var local=new Vector3((side-.5f)*.65f,.34f,(node==0 ? -4.7f : -2.35f)+slot*.56f);
-                Box(tip+axis*local*unit,new Vector3(.44f,.24f,.38f),tint);
-            }
-        }
-        if (gun.fastReload) Box(tip + axis * new Vector3(0,-.55f,-4f)*unit, new Vector3(.65f,.4f,.9f), Color.yellow);
-        if (gun.relic != GunRelic.None)
-            Box(tip + axis * new Vector3(.5f,.5f,-4f)*unit, new Vector3(.4f,.6f,.8f),
-                gun.relic == GunRelic.Fork ? Color.cyan : gun.relic == GunRelic.Mark ? Color.red : Color.green);
-        if (gun.Shield) Box(tip - axis * Vector3.forward * (.4f * unit),new Vector3(1.5f,1,.25f),Color.cyan);
         for(int side=0;side<gun.Muzzles;side++)
         {
             var origin=mount.Muzzle(side);
+            if(gun.Manual && gun.OpenAmount>.05f)
+            {
+                bool feeding=!gun.HasRound(side) && gun.InsertSide==side && gun.InsertWeight>0;
+                float travel=feeding ? 1-gun.InsertWeight : 0;
+                if(gun.HasRound(side) || feeding || (gun.Spent&(1<<side))!=0)
+                {
+                    var breech=mount.Breech(side);
+                    Vector3 rim=breech+axis*new Vector3(-travel*.7f,travel*.9f,-.08f-travel*1.7f)*unit;
+                    Box(rim+axis*Vector3.forward*.43f*unit,new Vector3(.38f,.38f,.84f),
+                        new Color(.78f,.11f,.045f));
+                    Box(rim,new Vector3(.47f,.47f,.19f),new Color(.98f,.7f,.28f));
+                }
+            }
             int slot=gun.Next;
-            if(!gun.volley) while(slot<gun.programs.Length && slot%gun.Muzzles!=side)slot++;
-            bool loaded=slot<gun.programs.Length && (gun.Remaining<=0 || gun.ReloadProgress>=Shotgun.InsertAt);
-            if(loaded)
+            if(gun.Manual) slot=side;
+            else if(!gun.volley) while(slot<gun.programs.Length && slot%gun.Muzzles!=side)slot++;
+            bool loaded=gun.Manual ? gun.HasRound(side) :
+                slot<gun.programs.Length && (gun.Remaining<=0 || gun.ReloadProgress>=Shotgun.InsertAt);
+            if(fromEyes && gun.nodes!=null)
+            {
+                // Латунные метки на казённой части поднимаются только
+                // над заряженными стволами и следуют за шарниром.
+                if(side<gun.nodes.barrels.Count && gun.nodes.barrels[side].Ready)
+                {
+                    var latch=mount.Breech(side)+axis*new Vector3(0,.29f,.62f)*unit;
+                    Box(latch,new Vector3(.16f,.08f,.36f),new Color(.84f,.62f,.27f));
+                }
+            }
+            else if(loaded)
             {
                 var look=ShotAppearance.Resolve(gun.Preview(slot).round,library,reg);
                 cores[n]=Radiance(look.core,1.9f);
@@ -623,7 +783,7 @@ public partial class Projectiles
             }
             foreach(var flash in flashes) if(flash.muzzle==side)
             {
-                float t=flash.age/FlashDuration;
+                float t=flash.age/FlashTime;
                 cores[n]=Radiance(flash.look.core,4*(1-t));
                 Box(origin+axis*new Vector3(0,.3f,-4f*(1-t))*unit,new Vector3(.44f,.14f,.8f),flash.look.core);
             }
@@ -631,63 +791,27 @@ public partial class Projectiles
         if (n > 0) Draw(n);
     }
 
-    Color BlockTint(BarrelBlock b)
-    {
-        if (b == BarrelBlock.Split) return Color.yellow;
-        if (b == BarrelBlock.Sine) return Color.magenta;
-        byte id = GunMaterial.Resolve(b, library, reg);
-        return id == 0 ? Color.white : library.materials[id].color;
-    }
-
     public void DrawGun(Vector3 origin, Quaternion aim, float vs, Shotgun gun)
     {
-        int n = 0;
-        var wood = new Color(.42f,.16f,.05f);
-        var steel = new Color(.1f,.14f,.19f);
-        Quaternion hinge = Quaternion.Euler(32 * gun.OpenAmount,0,0);
-        void Box(Vector3 center, Vector3 size, Color tint, bool front = false)
-        {
-            Quaternion rotation = front ? aim * hinge : aim;
-            colors[n] = tint;
-            buf[n++] = Matrix4x4.TRS((origin + rotation * center) * vs, rotation, size * vs);
-        }
-        Box(new Vector3(0,-.3f,-1.7f),new Vector3(.9f,1,2.6f),gun.precision ? steel : wood);
-        Box(Vector3.zero,new Vector3(1.4f,1,1.3f),Color.gray);
-        Box(new Vector3(0,.65f,0),gun.scope ? new Vector3(.5f,.5f,1.6f) : Vector3.one * .25f,
-            gun.guidance ? Color.green : steel);
-        Box(new Vector3(0,-.4f,1.75f),new Vector3(1.2f,.4f,2),wood,true);
-        for (int i = 0; i < gun.Muzzles; i++)
-        {
-            float x = (i - (gun.Muzzles-1)*.5f)*.65f;
-            Box(new Vector3(x,0,2.5f),new Vector3(.6f,.6f,5),steel,true);
-            Box(new Vector3(x,0,5),new Vector3(.5f,.5f,.04f),Color.black,true);
-        }
-        for (int i = 0; i < gun.blocks.Length; i++)
-        {
-            BarrelBlock b = gun.blocks[i];
-            if (b == BarrelBlock.Empty) continue;
-            Color tint = BlockTint(b);
-            Box(new Vector3(0,.3f,1.4f+i),new Vector3(.7f*gun.Muzzles,.35f,.5f),tint,true);
-        }
-        if (gun.Shield) Box(new Vector3(0,0,4.2f),new Vector3(2.2f,1,.25f),Color.cyan,true);
-        Draw(n);
+        Draw(GunGeometry.Fallback(origin,aim,vs,gun,library,reg,buf,colors,gun.OpenAmount));
     }
 
     public void Render(float vs)
     {
+        if(flying.Count!=0)RenderGraphs(vs);
         if (count == 0) return;
         int n = 0;
         for (int k = 0; k < count; k++)
         {
-            if(!a[k].launched) continue;
+            if(!a[k].launched || !a[k].Neon) continue;
             Vector3 v = a[k].vel;
             Quaternion rot = v.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(v) : Quaternion.identity;
             float sz = a[k].round.size * vs;
             var look = a[k].look;
             Color tint = look.surface;
             tint.a = 0;
-            cores[n]=Radiance(look.core,look.intensity);
-            edges[n]=Radiance(look.edge,3.8f);
+            cores[n]=Radiance(look.core,look.intensity*1.35f);
+            edges[n]=Radiance(look.edge,5.2f);
             if(look.Coated) coats[n]=look.coat;
             colors[n] = tint;
             buf[n++] = Matrix4x4.TRS(a[k].pos * vs, rot, Vector3.one*sz);

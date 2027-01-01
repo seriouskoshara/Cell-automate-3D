@@ -10,7 +10,7 @@ public static class ResidentTests
 {
     static int[] Volumes(BlockModel model)
     {
-        var result=new int[67];
+        var result=new int[256];
         foreach(var b in model.blocks)
         {
             int side=16/b.divisions;
@@ -61,6 +61,41 @@ public static class ResidentTests
                         actor.Play(m.walkClip);
                         var surfaces=obj.GetComponentsInChildren<MeshFilter>();
                         Check(surfaces.Length>=14 && surfaces.All(s=>s.sharedMesh.vertexCount>0),"Меши");
+                        var saved=actor.TakeSurfaces();
+                        Check(saved.Count==14,"Все части жителя сохранены");
+                        actor.Rebuild(saved,null,false);
+                        foreach(var entry in saved)
+                        {
+                            Check(actor.Surfaces[entry.Key].sharedMesh==entry.Value,"Потеря меша при возврате");
+                            var reference=BlockModelMesh.Build(m,entry.Key,out _);
+                            try
+                            {
+                                Check(reference.vertices.SequenceEqual(entry.Value.vertices) &&
+                                    reference.triangles.SequenceEqual(entry.Value.triangles) &&
+                                    reference.colors32.SequenceEqual(entry.Value.colors32),"Геометрия после группировки");
+                            }
+                            finally {Object.DestroyImmediate(reference);}
+                        }
+                        if(i==0)
+                        {
+                            var shared=new System.Collections.Generic.Dictionary<(BlockModel,int),Mesh>();
+                            try
+                            {
+                                actor.Rebuild(null,shared,true);
+                                int part=saved.Keys.First();
+                                var sharedPart=shared[(m,part)];
+                                actor.RefreshMaterial(part);
+                                Check(sharedPart && actor.Surfaces[part].sharedMesh!=sharedPart,"Отделение личного материала");
+                                actor.Rebuild(null,shared,true);
+                                Check(sharedPart && actor.Surfaces[part].sharedMesh==sharedPart,"Общая сетка после пересборки");
+                            }
+                            finally
+                            {
+                                actor.Rebuild();
+                                foreach(var mesh in shared.Values) ResidentModel.Free(mesh);
+                            }
+                        }
+                        surfaces=obj.GetComponentsInChildren<MeshFilter>();
                         Debug.Log($"Resident {look.build} cubes {m.blocks.Count} triangles {surfaces.Sum(s=>s.sharedMesh.GetIndexCount(0)/3)}");
                     }
                     finally{Object.DestroyImmediate(obj);}
@@ -88,7 +123,7 @@ public static class ResidentTests
             var section=new ResidentSection();
             section.Cut(cut,0,1);
             var half=Volumes(cut);
-            Check(section.total.Take(67).SequenceEqual(full) && section.retained.Take(67).SequenceEqual(half),
+            Check(section.total.SequenceEqual(full) && section.retained.SequenceEqual(half),
                 "Объём среза");
             Check(cut.blocks.All(b=>b.Box.max.x<=1/16f) && section.removed.All(b=>b.min.x>=1/16f),
                 "Плоскость на 1/16");
@@ -162,10 +197,10 @@ public static class ResidentTests
         }
         using var replay=new VillagePopulation(plan,.25f);
         Check(original.SequenceEqual(replay.all.Where(c=>c.Person).Select(c=>c.resident.look)),"Повторяемость");
-        p.Configure(new EvolutionSettings {pool=new[]{Mutation.Haste},division=0,perLevel=0});
+        p.Configure(new EvolutionSettings {pool=new[]{Mutation.Haste},mutationChance=1,division=0,perLevel=0});
         p.Mutate(1);
         Check(people.All(c=>c.morph.extra>0 && c.body==null),"Изменения дальних");
-        p.Configure(new EvolutionSettings {pool=new[]{Mutation.Vitality},division=1,perLevel=0});
+        p.Configure(new EvolutionSettings {pool=new[]{Mutation.Vitality},mutationChance=1,division=1,perLevel=0});
         p.Mutate(2);
         foreach(var c in people)
         {

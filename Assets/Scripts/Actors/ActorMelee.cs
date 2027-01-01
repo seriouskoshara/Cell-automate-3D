@@ -5,6 +5,9 @@ using UnityEngine;
 public partial class PlayerController
 {
     PlayerController strikeTarget;
+    Vector3? strikePoint;
+    internal Vector3? StrikePoint=>Striking || ContactFrame?strikePoint:null;
+    int strikePart;
     Vector3 strikeHeading;
     float strikeTime, contactTime;
     const float FollowThrough = .21f;
@@ -17,7 +20,7 @@ public partial class PlayerController
     internal bool Threatens(PlayerController hero) => WindingUp && inReach && strikeTarget==hero && !life.Dead;
 
     internal bool Strike(float dt, PlayerController target, bool close, ref float cooldown, float period,
-        float windup=0,float dot=CreatureProfile.StrikeDot,Vector3? obstacle=null)
+        float windup=0,float dot=CreatureProfile.StrikeDot,Vector3? obstacle=null,int attacker=0,Vector3? aim=null)
     {
         ContactFrame=false;
         if (life.Dead || dt<=0) return false;
@@ -29,12 +32,21 @@ public partial class PlayerController
             contactTime = windup>0?windup:CreatureProfile.ContactTime(species,period);
             strikeTime = 0;
             strikeTarget = obstacle.HasValue?null:target;
+            strikePart=attacker;
+            strikePoint=aim;
             strikeHeading = Vector3.ProjectOnPlane((obstacle??target.pos)-pos,Vector3.up).normalized;
             if (strikeHeading == Vector3.zero) strikeHeading = Visual.forward;
             w.sound?.Play("Whoosh",SoundBus.Effect,pos,.36f,8,species==Species.Human?.78f:1.15f);
             return false;
         }
 
+        // A reassessment may select a replacement arm. It cannot inherit
+        // a windup that the lost or reassigned branch already started.
+        if(strikeTarget!=null && strikePart!=attacker)
+        {
+            BreakStrike();
+            return false;
+        }
         bool pending = WindingUp;
         strikeTime += dt;
         if (strikeTime>=contactTime+FollowThrough) contactTime=0;
@@ -47,9 +59,17 @@ public partial class PlayerController
         return offset.sqrMagnitude < .0001f || Vector3.Dot(offset.normalized,strikeHeading)>=dot;
     }
 
+    internal bool StrikePath(Vector3 point,float cell)
+    {
+        var low=pos+Vector3.up*Mathf.Max(cell,point.y-pos.y);
+        return SightLine.Clear(w,reg,cell,low,point,out _);
+    }
+
     internal void BreakStrike()
     {
         strikeTarget = null;
+        strikePart=0;
+        strikePoint=null;
         ContactFrame=false;
         contactTime = strikeTime = 0;
     }

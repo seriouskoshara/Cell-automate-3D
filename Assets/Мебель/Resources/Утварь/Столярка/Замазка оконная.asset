@@ -1,0 +1,83 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe27aa5889db5b644801bc8ad9444e53, type: 3}
+  m_Name: Замазка оконная
+  m_EditorClassIdentifier: Assembly-CSharp::BlockModel
+  library: {fileID: 11400000, guid: 80d77cf0af7a97943b8f7ef82e410c2d, type: 2}
+  blocks:
+  - min: {x: 0, y: 0, z: 0}
+    divisions: 1
+    materialId: 2
+    houseFinish: 15
+  - min: {x: 1, y: 0, z: 0}
+    divisions: 1
+    materialId: 2
+    houseFinish: 15
+  - min: {x: 0, y: 0, z: 1}
+    divisions: 1
+    materialId: 2
+    houseFinish: 15
+  - min: {x: 1, y: 0, z: 1}
+    divisions: 1
+    materialId: 2
+    houseFinish: 15
+  - min: {x: 0, y: 1, z: 0}
+    divisions: 1
+    materialId: 2
+    houseFinish: 15
+  - min: {x: 1, y: 1, z: 0}
+    divisions: 1
+    materialId: 2
+    houseFinish: 15
+  - min: {x: 0, y: 1, z: 1}
+    divisions: 1
+    materialId: 2
+    houseFinish: 9
+  - min: {x: 1, y: 1, z: 1}
+    divisions: 1
+    materialId: 2
+    houseFinish: 9
+  - min: {x: 0, y: 2, z: 0}
+    divisions: 1
+    materialId: 2
+    houseFinish: 15
+  - min: {x: 1, y: 2, z: 0}
+    divisions: 1
+    materialId: 2
+    houseFinish: 15
+  - min: {x: 0, y: 2, z: 1}
+    divisions: 1
+    materialId: 2
+    houseFinish: 15
+  - min: {x: 1, y: 2, z: 1}
+    divisions: 1
+    materialId: 2
+    houseFinish: 9
+  - min: {x: 0, y: 3, z: 1}
+    divisions: 1
+    materialId: 2
+    houseFinish: 15
+  - min: {x: 1, y: 3, z: 1}
+    divisions: 1
+    materialId: 2
+    houseFinish: 15
+  furnishing:
+    worldGrid: 1
+    mass: 0.39
+    support: 2
+    since: 0
+    clearance: 0
+    purpose: Рама на зиму
+    capacity: 0
+  houseRole: 72
+  houseVariant: 23
+  furnitureKind: 0

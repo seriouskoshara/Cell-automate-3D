@@ -203,6 +203,10 @@ public static class RingTests
         ok &= Build() && shadow.Quads == 16;
         for (int y = 0; y < 5; y++) w.g[w.Idx(n,y,0)] = fix.idStone;
         ok &= Build() && shadow.Quads == 15;
+        // Тот же набор граней при входе чанка в луч без пересборки поверхности.
+        ok &= !shadow.BuildChunk(w,solid,0,w.sy);
+        w.g[w.Idx(n-3,2,0)] = fix.idStone;
+        ok &= shadow.BuildChunk(w,solid,0,w.sy) && shadow.Quads==5 && !Build();
         Array.Clear(w.g,0,w.g.Length);
         ok &= Build() && shadow.Quads == 0;
         sb.AppendLine("R10 Теневая стенка, отверстие, стык чанков, очистка и кэш => " + (ok ? "PASS" : "FAIL"));

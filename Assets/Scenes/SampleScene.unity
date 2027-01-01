@@ -523,9 +523,9 @@ MonoBehaviour:
   evolution:
     minutes:
     - 1
+    - 1
+    - 1
     - 2
-    - 4
-    - 8
     warningSeconds: 12
     substances:
     - Water
@@ -536,10 +536,510 @@ MonoBehaviour:
     rate: 3
     refill: 2
     pool: 000000000100000002000000030000000400000005000000060000000700000008000000090000000a0000000b0000000c0000000d0000000e000000i
-    division: 0.05
-    perLevel: 0.05
+    appearance:
+    - source: 1
+      target: 0
+      perLevel: 70
+    - source: 1
+      target: 1
+      perLevel: 220
+    - source: 2
+      target: 2
+      perLevel: 90
+    - source: 2
+      target: 3
+      perLevel: 80
+    mutationChance: 0.12
+    division: 0.01
+    perLevel: 0.005
     adaptation: 0.3
+  villageCatalog:
+    loot:
+      plates:
+      - title: "\u0411\u0443\u043C\u0435\u0440\u0430\u043D\u0433"
+        id: 1
+        chance: 100
+        prefer: 31
+        node: 1
+        properties:
+        - action: 42
+          value: 1
+        - action: 40
+          value: 1
+      householdChance: 55
+      hunterWeight: 80
+      workshopWeight: 80
+      items:
+      - part: 12
+        chance: 100
+        prefer: 6
+        weight: 30
+        name: "\u0414\u0430\u043B\u044C\u043D\u0438\u0439 \u043F\u0440\u0438\u0446\u0435\u043B"
+      - part: 29
+        chance: 100
+        prefer: 2
+        weight: 30
+        name: "\u041E\u043F\u0442\u0438\u043A\u0430 \xD73"
+      - part: 13
+        chance: 100
+        prefer: 51
+        weight: 30
+        name: "\u0421\u0442\u0430\u0431\u0438\u043B\u0438\u0437\u0430\u0442\u043E\u0440"
+      - part: 30
+        chance: 100
+        prefer: 17
+        weight: 30
+        name: "\u0410\u043C\u043E\u0440\u0442\u0438\u0437\u0430\u0442\u043E\u0440"
+      - part: 3
+        chance: 100
+        prefer: 0
+        weight: 30
+        name: "\u041E\u0431\u043E\u043B\u043E\u0447\u043A\u0430 \xB7 \u0432\u0437\u0440\u044B\u0432"
+      - part: 19
+        chance: 100
+        prefer: 16
+        weight: 30
+        name: "\u041F\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u0442\u0435\u043B\u044C"
+      - part: 22
+        chance: 100
+        prefer: 20
+        weight: 30
+        name: "\u0420\u0430\u0441\u043F\u044B\u043B\u0438\u0442\u0435\u043B\u044C"
+      - part: 23
+        chance: 100
+        prefer: 4
+        weight: 30
+        name: "\u0413\u0435\u043D\u0435\u0440\u0430\u0442\u043E\u0440"
+      - part: 24
+        chance: 100
+        prefer: 3
+        weight: 30
+        name: "\u0412\u044B\u0442\u0435\u0441\u043D\u0438\u0442\u0435\u043B\u044C"
+      - part: 25
+        chance: 100
+        prefer: 12
+        weight: 30
+        name: "\u041F\u043E\u0433\u043B\u043E\u0442\u0438\u0442\u0435\u043B\u044C"
+      - part: 26
+        chance: 100
+        prefer: 51
+        weight: 30
+        name: "\u0421\u0436\u0438\u043C\u0430\u0442\u0435\u043B\u044C"
+      - part: 27
+        chance: 100
+        prefer: 28
+        weight: 30
+        name: "\u0420\u0435\u043F\u043B\u0438\u043A\u0430\u0442\u043E\u0440"
+      - part: 28
+        chance: 100
+        prefer: 8
+        weight: 30
+        name: "\u041E\u0442\u0440\u0430\u0436\u0430\u0442\u0435\u043B\u044C"
+      - part: 17
+        chance: 100
+        prefer: 33
+        weight: 30
+        name: "\u041F\u0440\u043E\u0441\u0442\u0440\u0430\u043D\u0441\u0442\u0432\u0435\u043D\u043D\u044B\u0439 \u043E\u0431\u043C\u0435\u043D\u043D\u0438\u043A"
+      - part: 14
+        chance: 100
+        prefer: 31
+        weight: 30
+        name: "\u0421\u043B\u0435\u043F\u043E\u043A"
+      - part: 15
+        chance: 100
+        prefer: 0
+        weight: 30
+        name: "\u0417\u0430\u0440\u0443\u0431\u043A\u0430"
+      - part: 16
+        chance: 100
+        prefer: 0
+        weight: 30
+        name: "\u0420\u0430\u0437\u0432\u0438\u043B\u043A\u0430"
+    controlStreet: 0
+    appearances: []
+    hour: 19
+    dominoSet: 1
+    drinks: 1
+    usableTables: 1
+    observerSpace: 1
+    preferSeclusion: 0
+    tackle: 1
+    bankAccess: 1
+    closedGates: 
+    pace: {x: 4.16, y: 3.76, z: 3.36}
+    acceleration: {x: 26, y: 21, z: 17}
+    braking: {x: 32, y: 28, z: 24}
+    turnDegrees: {x: 740, y: 620, z: 510}
+    tableChance: 0.12
+    rifleShare: 0.15
+    parentHouseholdChance: 0.35
+    species:
+    - id: species.Human
+      label: Human
+      requires: 
+      weight: 1
+    - id: species.Dog
+      label: Dog
+      requires: 
+      weight: 1
+    - id: species.Cat
+      label: Cat
+      requires: 
+      weight: 1
+    - id: species.Hen
+      label: Hen
+      requires: 
+      weight: 1
+    - id: species.Cock
+      label: Cock
+      requires: 
+      weight: 1
+    - id: species.Chick
+      label: Chick
+      requires: 
+      weight: 1
+    - id: species.Duck
+      label: Duck
+      requires: 
+      weight: 1
+    - id: species.Goose
+      label: Goose
+      requires: 
+      weight: 1
+    - id: species.Rabbit
+      label: Rabbit
+      requires: 
+      weight: 1
+    - id: species.Pig
+      label: Pig
+      requires: 
+      weight: 1
+    - id: species.Piglet
+      label: Piglet
+      requires: 
+      weight: 1
+    - id: species.Goat
+      label: Goat
+      requires: 
+      weight: 1
+    - id: species.Buck
+      label: Buck
+      requires: 
+      weight: 1
+    - id: species.Kid
+      label: Kid
+      requires: 
+      weight: 1
+    - id: species.Sheep
+      label: Sheep
+      requires: 
+      weight: 1
+    - id: species.Ram
+      label: Ram
+      requires: 
+      weight: 1
+    - id: species.Lamb
+      label: Lamb
+      requires: 
+      weight: 1
+    - id: species.Cow
+      label: Cow
+      requires: 
+      weight: 1
+    - id: species.Calf
+      label: Calf
+      requires: 
+      weight: 1
+    - id: species.Bull
+      label: Bull
+      requires: 
+      weight: 1
+    - id: species.Horse
+      label: Horse
+      requires: 
+      weight: 1
+    - id: species.Wolf
+      label: Wolf
+      requires: 
+      weight: 1
+    - id: species.Boar
+      label: Boar
+      requires: 
+      weight: 1
+    - id: species.Fox
+      label: Fox
+      requires: 
+      weight: 1
+    - id: species.Crow
+      label: Crow
+      requires: 
+      weight: 1
+    mutations:
+    - id: mutation.Strength
+      label: Strength
+      requires: 
+      weight: 1
+    - id: mutation.Vitality
+      label: Vitality
+      requires: 
+      weight: 1
+    - id: mutation.Haste
+      label: Haste
+      requires: 
+      weight: 1
+    - id: mutation.Reflex
+      label: Reflex
+      requires: 
+      weight: 1
+    - id: mutation.Weight
+      label: Weight
+      requires: 
+      weight: 1
+    - id: mutation.Armor
+      label: Armor
+      requires: 
+      weight: 1
+    - id: mutation.Heat
+      label: Heat
+      requires: 
+      weight: 1
+    - id: mutation.Insulation
+      label: Insulation
+      requires: 
+      weight: 1
+    - id: mutation.Breath
+      label: Breath
+      requires: 
+      weight: 1
+    - id: mutation.Recovery
+      label: Recovery
+      requires: 
+      weight: 1
+    - id: mutation.Proliferation
+      label: Proliferation
+      requires: 
+      weight: 1
+    - id: mutation.Emitter
+      label: Emitter
+      requires: 
+      weight: 1
+    - id: mutation.Detonation
+      label: Detonation
+      requires: 
+      weight: 1
+    - id: mutation.BlastGuard
+      label: BlastGuard
+      requires: 
+      weight: 1
+    - id: mutation.ChemicalGuard
+      label: ChemicalGuard
+      requires: 
+      weight: 1
+    traits:
+    - id: trait.keen
+      label: "\u0417\u043E\u0440\u043A\u043E\u0441\u0442\u044C"
+      requires: 
+      weight: 1
+    - id: trait.limp
+      label: "\u0425\u0440\u043E\u043C\u043E\u0442\u0430"
+      requires: 
+      weight: 1
+    - id: trait.bold
+      label: "\u0421\u043C\u0435\u043B\u043E\u0441\u0442\u044C"
+      requires: 
+      weight: 1
+    - id: trait.social
+      label: "\u041E\u0431\u0449\u0438\u0442\u0435\u043B\u044C\u043D\u043E\u0441\u0442\u044C"
+      requires: 
+      weight: 1
+    - id: trait.quiet
+      label: "\u0417\u0430\u043C\u043A\u043D\u0443\u0442\u043E\u0441\u0442\u044C"
+      requires: 
+      weight: 1
+    roles:
+    - id: role.hunter
+      label: "\u041E\u0445\u043E\u0442\u043D\u0438\u043A"
+      requires: activity.hunt
+      weight: 1
+    - id: role.farmer
+      label: "\u0425\u043E\u0437\u044F\u0438\u043D \u043E\u0433\u043E\u0440\u043E\u0434\u0430"
+      requires: activity.garden
+      weight: 1
+    - id: role.mechanic
+      label: "\u041C\u0435\u0445\u0430\u043D\u0438\u043A"
+      requires: activity.repair
+      weight: 1
+    - id: role.pensioner
+      label: "\u041F\u0435\u043D\u0441\u0438\u043E\u043D\u0435\u0440"
+      requires: 
+      weight: 1
+    - id: role.driver
+      label: "\u0412\u043E\u0434\u0438\u0442\u0435\u043B\u044C"
+      requires: 
+      weight: 1
+    - id: role.nurse
+      label: "\u0424\u0435\u043B\u044C\u0434\u0448\u0435\u0440"
+      requires: 
+      weight: 1
+    - id: role.fisher
+      label: "\u0420\u044B\u0431\u0430\u043A"
+      requires: activity.fish
+      weight: 1
+    activities:
+    - id: activity.domino
+      label: "\u0414\u043E\u043C\u0438\u043D\u043E"
+      requires: place.table
+      weight: 1
+    - id: activity.drink
+      label: "\u0412\u044B\u043F\u0438\u0432\u043A\u0430"
+      requires: place.table
+      weight: 1
+    - id: activity.tea
+      label: "\u0427\u0430\u0439"
+      requires: place.table
+      weight: 1
+    - id: activity.repair
+      label: "\u0420\u0435\u043C\u043E\u043D\u0442"
+      requires: place.shed
+      weight: 1
+    - id: activity.garden
+      label: "\u041E\u0433\u043E\u0440\u043E\u0434"
+      requires: place.garden
+      weight: 1
+    - id: activity.hunt
+      label: "\u041E\u0445\u043E\u0442\u0430"
+      requires: place.edge
+      weight: 1
+    - id: activity.fish
+      label: "\u0420\u044B\u0431\u0430\u043B\u043A\u0430"
+      requires: place.bank
+      weight: 1
+    - id: activity.chat
+      label: "\u0420\u0430\u0437\u0433\u043E\u0432\u043E\u0440"
+      requires: place.street
+      weight: 1
+    places:
+    - id: place.table
+      label: "\u041E\u0431\u0449\u0438\u0439 \u0441\u0442\u043E\u043B"
+      requires: place.street
+      weight: 1
+    - id: place.shed
+      label: "\u0421\u0430\u0440\u0430\u0439"
+      requires: 
+      weight: 1
+    - id: place.garden
+      label: "\u0413\u0440\u044F\u0434\u043A\u0438"
+      requires: 
+      weight: 1
+    - id: place.edge
+      label: "\u041E\u043F\u0443\u0448\u043A\u0430"
+      requires: 
+      weight: 1
+    - id: place.bank
+      label: "\u0411\u0435\u0440\u0435\u0433"
+      requires: 
+      weight: 1
+    - id: place.street
+      label: "\u041E\u0431\u043E\u0447\u0438\u043D\u0430"
+      requires: 
+      weight: 1
+    tableAccess: "\u0421 \u0443\u043B\u0438\u0446\u044B"
+    tableSigns: "\u0412\u044B\u0442\u043E\u043F\u0442\u0430\u043D\u043E, \u043E\u0441\u0442\u0430\u043B\u0438\u0441\u044C \u043A\u0440\u0443\u0436\u043A\u0438"
+    tableRepair: "\u0414\u043E\u0441\u043A\u0438 \u043D\u0430 \u043A\u043E\u0437\u043B\u0430\u0445 \u0443 \u0441\u0442\u0430\u0440\u043E\u0433\u043E \u0437\u0430\u0431\u043E\u0440\u0430"
+    weapons:
+    - id: 0
+      title: "\u041A\u0443\u043B\u0430\u043A\u0438"
+      speed: 1
+      damage: 10
+      windup: 0.32
+      period: 1.2
+      reach: 0.25
+      inner: 0
+      arc: 98
+      push: 3
+    - id: 1
+      title: "\u0414\u0435\u0434\u043E\u0432\u043E \u0440\u0443\u0436\u044C\u0451"
+      speed: 0.95
+      damage: 10
+      windup: 0.32
+      period: 1.2
+      reach: 0.25
+      inner: 0
+      arc: 98
+      push: 3
+    - id: 2
+      title: "\u041D\u043E\u0436"
+      speed: 1.05
+      damage: 40
+      windup: 0.3
+      period: 0.85
+      reach: 0.48
+      inner: 0
+      arc: 60
+      push: 2
+    - id: 3
+      title: "\u0412\u0438\u043B\u044B"
+      speed: 0.97
+      damage: 100
+      windup: 0.52
+      period: 1.55
+      reach: 1.42
+      inner: 0.34
+      arc: 32
+      push: 5
+    - id: 4
+      title: "\u0422\u043E\u043F\u043E\u0440"
+      speed: 0.98
+      damage: 100
+      windup: 0.74
+      period: 2
+      reach: 0.81
+      inner: 0
+      arc: 58
+      push: 4
+    - id: 5
+      title: "\u0413\u0440\u0430\u0431\u043B\u0438"
+      speed: 0.96
+      damage: 35
+      windup: 0.62
+      period: 1.8
+      reach: 1.25
+      inner: 0.25
+      arc: 64
+      push: -4
+    - id: 6
+      title: "\u041B\u043E\u043F\u0430\u0442\u0430"
+      speed: 0.95
+      damage: 50
+      windup: 0.56
+      period: 1.55
+      reach: 0.99
+      inner: 0
+      arc: 110
+      push: 7
+    - id: 7
+      title: "\u041A\u043E\u0441\u0430"
+      speed: 0.93
+      damage: 100
+      windup: 0.82
+      period: 2.2
+      reach: 1.45
+      inner: 0.48
+      arc: 152
+      push: 4
+  estates:
+    enabled: 1
+    architecture: 0
+    construction: 0
+    family: 0
+    finish: 0
+    yard: 0
+    furniture: 0
+    decay: 0
+    garden: 0
+    era: 4
   sounds:
+    music: 0.38
     master: 0.8
     weapons: 0.85
     steps: 0.78
@@ -549,7 +1049,7 @@ MonoBehaviour:
     ambience: 0.55
     effects: 0.7
     occlusion: 1
-  occupiedPercent: 55
+  occupiedPercent: 85
   houseTurns: 0
   houseModels: []
   powerLines:
@@ -598,16 +1098,18 @@ MonoBehaviour:
   simSleep: 1
   sleepAfter: 20
   simRadiusAuto: 1
-  autoRadiusScale: 0.55
+  autoRadiusScale: 1.125
   minFullRadius: 4
-  maxFullRadius: 6
+  maxFullRadius: 32
   cameraHeightMode: 0
   cameraPitch: 90
   mouseSensitivity: 0.18
+  playerScreenY: 0.18
+  aimPan: 0.08
   cameraSmoothTime: 0.4
   cameraBaseLevel: 60
   maxCameraDist: 120
-  lockCameraDist: 90
+  lockCameraDist: 0
   streamColumns: 1
   streamLoadRadius: 1
   unloadMargin: 2
@@ -642,6 +1144,7 @@ MonoBehaviour:
   playerEnabled: 1
   playerVitals:
     maxHP: 100
+    walkSpeed: 4
     physical: 0
     blast: 0
     fire: 0
@@ -650,6 +1153,7 @@ MonoBehaviour:
     suffocation: 0
   enemyVitals:
     maxHP: 60
+    walkSpeed: 1.76
     physical: 0
     blast: 0
     fire: 0
@@ -660,9 +1164,24 @@ MonoBehaviour:
   playerModel: {fileID: 11400000, guid: 2c43bc87ef3c638479c6da031a9521a0, type: 2}
   weaponModel: {fileID: 11400000, guid: d939dfadd8db4d66869f322ea21db596, type: 2}
   playerDiameterCells: 5
+  dodgeDistance: 3.5
   shooterEnabled: 1
   maxParticles: 6000
   animateFragments: 1
+  blood:
+    enabled: 1
+    impact: 2
+    fatal: 4
+    sever: 4
+    severVolume: 1.5
+    woundRate: 20
+    limbRate: 10
+    woundSeconds: 10
+    corpseRate: 30
+    corpseSeconds: 15
+    splashVolume: 0.3
+    dripVolume: 0.5
+    poolVolume: 8
   detailBudget: 2048
   particleRemovalPercent: 70
   returnDebrisToWorld: 1
@@ -672,7 +1191,7 @@ MonoBehaviour:
   hazeColor: {r: 0.67, g: 0.78, b: 0.89, a: 1}
   visualFilters: 1
   smoothEdges: 1
-  bloomIntensity: 0.32
+  bloomIntensity: 0
   contrast: 3
   saturation: -8
   edgeShade: 0.13
@@ -687,6 +1206,7 @@ MonoBehaviour:
     radius: 0.075
     roundDistance: 24
     frustumCulling: 1
+    gpuInstances: 1
     prebuildChunks: 8
     cracks: 0.9
     scorch: 0.65
@@ -696,13 +1216,31 @@ MonoBehaviour:
     dustDensity: 0.48
     dustColor: {r: 0.56, g: 0.48, b: 0.39, a: 1}
     cycle: 1
-    hour: 19.75
+    hour: 22.25
     daySeconds: 600
     freezeTime: 1
     daylight: 1
-    moonlight: 0.74
+    moonlight: 0.32
     azimuth: 145
-    moonColor: {r: 0.75, g: 0.84, b: 1, a: 1}
+    moonColor: {r: 0.53, g: 0.69, b: 1, a: 1}
+    panelReach: 3.8
+    panelDistance: 2.86
+    panelTransparency: 20
+    tabTransparency: 10
+    xenoEstonian: 0
+    nightAmbient: 30
+    chestLight: 1
+    beamBrightness: 55
+    beamAngle: 68
+    sightMargin: 7
+    sightRadius: 2.5
+    showSightRadius: 1
+    lampNoticeRange: 65
+    beamRange: 14
+    beamTilt: 23
+    beamScatter: 45
+    groundShadowColor: 100
+    nightPalette: 100
     renderScale: 1
     softShadows: 1
     simpleRoundedShadows: 1
@@ -712,7 +1250,6 @@ MonoBehaviour:
     depthOutline: 0.78
     grassRecovery: 1.2
     refraction: 1
-    volumeSamples: 6
     counters: 1
 --- !u!4 &982770630
 Transform:
@@ -787,7 +1324,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 982770628}
-  m_Enabled: 0
+  m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 36476e566a5684c4ea3e81cd315bfb40, type: 3}
   m_Name: 
@@ -844,7 +1381,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ParallelSwitch
   parallel: 1
-  threads: 16
+  threads: 8
 --- !u!1 &1077167840
 GameObject:
   m_ObjectHideFlags: 0
@@ -978,7 +1515,6 @@ MonoBehaviour:
   haloMargin: 0.75
   maxHaloBoxes: 2000
   sandCollides: 0
-  maxBodies: 64
   killBelowY: -20
   massScale: 100
   sandEnabled: 1
@@ -999,6 +1535,7 @@ MonoBehaviour:
   supportFromEvents: 1
   supportEventsPerFrame: 3000
   supportBodiesPerFrame: 3
+  burningPieceCells: 32
   buoyancyScale: 1
   waterDrag: 4
   waterAngDrag: 4

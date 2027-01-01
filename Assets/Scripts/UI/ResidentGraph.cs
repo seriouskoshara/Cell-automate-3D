@@ -14,16 +14,15 @@ internal sealed partial class VillagePopulation
         {
             internal readonly Resident person;
             internal readonly List<Edge> edges=new();
-            internal readonly string address,initials,firstName,shortName;
+            internal readonly string address,shortName;
             internal Vector2 at;
+            internal bool Player=>person.id==0;
             internal int generation;
             internal Node(Resident r)
             {
                 person=r;
-                address=r.id==0?"Герой":r.present?$"Дом №{r.lot}":r.origin;
+                address=Player?"Игрок":r.present?$"Дом №{r.lot}":r.origin;
                 var words=r.fullName.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
-                initials=string.Concat(words.Take(2).Select(s=>s[0]));
-                firstName=words[0];
                 shortName=words.Length<2?r.fullName:words[0]+" "+words[1][0]+".";
             }
         }
@@ -60,6 +59,10 @@ internal sealed partial class VillagePopulation
         internal readonly Dictionary<int,Node> nodes=new();
         internal readonly List<Edge> edges=new();
         internal readonly List<Node> visible=new();
+        internal readonly List<Rect> families=new();
+        internal readonly Node player;
+        internal readonly Node[] nearby;
+        internal bool NearHome=>focus==player && focus.edges.Count==0;
         internal Node focus;
         internal Rect bounds;
         internal const float CardWidth=200, CardHeight=74;
@@ -122,13 +125,23 @@ internal sealed partial class VillagePopulation
                     int order=b.Family.CompareTo(a.Family);
                     return order!=0?order:a.Other(n).person.id.CompareTo(b.Other(n).person.id);
                 });
-            focus=nodes.Values.OrderByDescending(n=>n.edges.Count(e=>e.Family))
-                .ThenByDescending(n=>n.edges.Count).First();
+            focus=player=nodes[0];
+            // Жители ближайших дворов не становятся знакомыми в таблице доверия.
+            nearby=nodes.Values.Where(n=>n.person.present && n.person.lot>0)
+                .GroupBy(n=>n.person.lot).Select(g=>g.First())
+                .OrderBy(DistanceFromHome).Take(6).ToArray();
+        }
+
+        internal float DistanceFromHome(Node n)
+        {
+            var delta=n.person.home-player.person.home;
+            return new Vector2(delta.x,delta.z).magnitude;
         }
 
         internal void Layout(bool all,float aspect,Predicate<Edge> filter=null)
         {
             visible.Clear();
+            families.Clear();
             if(all)Village(aspect);else Circle(filter);
             var half=new Vector2(CardWidth,CardHeight)*.5f;
             Vector2 min=focus.at,max=focus.at;
@@ -150,6 +163,15 @@ internal sealed partial class VillagePopulation
         void Circle(Predicate<Edge> filter)
         {
             Place(focus,0,0);
+            if(NearHome)
+            {
+                for(int i=0;i<nearby.Length;i++)
+                {
+                    float angle=i*Mathf.PI/3;
+                    Place(nearby[i],Mathf.Cos(angle)*StepX*1.22f,Mathf.Sin(angle)*StepY*1.27f);
+                }
+                return;
+            }
             var parents=new List<Node>();
             var children=new List<Node>();
             var sides=new List<Node>();
@@ -185,7 +207,7 @@ internal sealed partial class VillagePopulation
         // горизонталь на поколение. Социальные рёбра не сдвигают поколения.
         void Village(float aspect)
         {
-            var families=new List<List<Node>>();
+            var groups=new List<List<Node>>();
             var seen=new HashSet<Node>();
             foreach(var seed in nodes.Values.OrderBy(n=>n.person.lot))
             {
@@ -198,11 +220,11 @@ internal sealed partial class VillagePopulation
                     foreach(var e in n.edges)
                         if(e.Family && seen.Add(e.Other(n)))family.Add(e.Other(n));
                 }
-                families.Add(family);
+                groups.Add(family);
             }
             var boxes=new List<(List<Node> family,float width,float height)>();
             float area=0;
-            foreach(var family in families)
+            foreach(var family in groups)
             {
                 for(int pass=0;pass<family.Count;pass++)
                 {
@@ -240,6 +262,7 @@ internal sealed partial class VillagePopulation
             foreach(var box in boxes.OrderByDescending(b=>b.height).ThenByDescending(b=>b.width))
             {
                 if(left>0 && left+box.width>limit){top+=lineHeight;left=lineHeight=0;}
+                families.Add(new Rect(left+4,top-StepY*.5f+6,box.width-50,box.height-12));
                 foreach(var n in box.family)Place(n,left+n.at.x,top+n.at.y);
                 lineHeight=Mathf.Max(lineHeight,box.height);
                 left+=box.width;

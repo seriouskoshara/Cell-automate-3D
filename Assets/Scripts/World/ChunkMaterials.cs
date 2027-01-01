@@ -156,6 +156,40 @@ public sealed class ChunkMaterials
         return mask;
     }
 
+    // До запуска воркеров или после барьера. Индекс может содержать лишние
+    // биты, поэтому разрешаем сон только при доказанном отсутствии контактов.
+    internal bool Passive(VoxelWorld w, int ch, int n)
+    {
+        const ChunkFlags fixedKinds = ChunkFlags.Solid | ChunkFlags.Plant;
+        var f = Flags(ch);
+        if (!ready || (f & ~(fixedKinds | ChunkFlags.Reactive | ChunkFlags.ContactRule)) != 0)
+            return false;
+        if ((f & ChunkFlags.ContactRule) == 0) return true;
+        if (!filterContacts) return false;
+
+        int words = (n+31)/32;
+        for (int k=0; k<words; k++)
+        {
+            int wanted = 0;
+            for (int j=0; j<words; j++)
+            {
+                uint bits = (uint)ids[ch*Words+j];
+                while (bits!=0)
+                    wanted |= partners[(j*32+CellOperations.PopFirst(ref bits))*Words+k];
+            }
+            if (wanted==0) continue;
+            // Воздух не входит в индекс. Реакции через грань учитывают
+            // примеси соседей, включая другой физический край кольца.
+            if ((k==0 && (wanted&1)!=0) || (ids[ch*Words+k]&wanted)!=0) return false;
+            for (int face=0; face<6; face++)
+            {
+                int neighbor=w.Neighbor(ch,face);
+                if (neighbor>=0 && (ids[neighbor*Words+k]&wanted)!=0) return false;
+            }
+        }
+        return true;
+    }
+
     internal bool CanContact(VoxelWorld w, int cell, byte m, int n)
     {
         if (!filterContacts || !ready) return true;

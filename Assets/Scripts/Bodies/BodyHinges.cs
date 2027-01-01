@@ -20,9 +20,10 @@ public partial class BodyManager
     {
         public HingeJoint joint;
         public List<(Vector3Int cell, int voxel)> mounts = new(2);
-        public Vector3 pivot, axis, localReference, across;
+        public Vector3 pivot, axis, localReference, localAnchor, localAxis, across;
         public Quaternion closedRotation, lastRotation;
-        public Vector3 lastPosition;
+        public Quaternion? blockedRotation;
+        public float pushSpeed, pushUntil;
         public float minAngle, maxAngle, referenceAngle, damping = 1.1f, closer, buttonSpeed;
         public BlockModel.DoorLock lockType;
         public string keyId;
@@ -33,6 +34,8 @@ public partial class BodyManager
 
         public float Angle(Quaternion rotation) =>
             Vector3.SignedAngle(closedRotation * localReference, rotation * localReference, axis);
+
+        public Vector3 Position(Quaternion rotation) => pivot - rotation * localAnchor;
 
         public WorldHinge CopyForPiece()
         {
@@ -47,7 +50,7 @@ public partial class BodyManager
         Vector3 local = b.go.transform.InverseTransformPoint(world);
         int nearest = 0;
         float distance = float.PositiveInfinity;
-        for (int k = 0; k < b.pts.Length; k++)
+        for (int k = 0; k < b.pointCount; k++)
         {
             float d = (b.pts[k] - local).sqrMagnitude;
             if (d < distance) { distance = d; nearest = k; }
@@ -65,7 +68,7 @@ public partial class BodyManager
         wc.JoinSimulation();
         if (!AnchorPresent(anchorCell)) return false;
         var body = bodies.Find(b => b.go == bodyObject);
-        if (body == null || body.hinge != null || body.pts.Length == 0) return false;
+        if (body == null || body.hinge != null || body.pointCount == 0) return false;
         var hinge = new WorldHinge
         {
             pivot = pivot, axis = axis.normalized, minAngle = minAngle, maxAngle = maxAngle
@@ -129,14 +132,17 @@ public partial class BodyManager
         var joint = body.go.AddComponent<HingeJoint>();
         joint.autoConfigureConnectedAnchor = false;
         joint.connectedAnchor = hinge.pivot;
-        joint.anchor = body.go.transform.InverseTransformPoint(hinge.pivot);
-        joint.axis = Quaternion.Inverse(body.rb.rotation) * hinge.axis;
         if (!hinge.joint)
         {
             hinge.closedRotation = body.rb.rotation;
-            hinge.localReference = Vector3.Cross(joint.axis,
-                Mathf.Abs(joint.axis.y) < .9f ? Vector3.up : Vector3.right).normalized;
+            var inverse = Quaternion.Inverse(hinge.closedRotation);
+            hinge.localAnchor = inverse * (hinge.pivot - body.rb.position);
+            hinge.localAxis = inverse * hinge.axis;
+            hinge.localReference = Vector3.Cross(hinge.localAxis,
+                Mathf.Abs(hinge.localAxis.y) < .9f ? Vector3.up : Vector3.right).normalized;
         }
+        joint.anchor = hinge.localAnchor;
+        joint.axis = hinge.localAxis;
         if (hinge.across != Vector3.zero)
         {
             // Зазор у пола и косяков. Подрезаем только ближний край коллайдера,
@@ -152,7 +158,6 @@ public partial class BodyManager
                 box.size -= Vector3.one * (.16f * body.vs) + sizeAxis * trim;
             }
         }
-        hinge.lastPosition = body.rb.position;
         hinge.lastRotation = body.rb.rotation;
         hinge.joint = joint;
         body.hinge = hinge;
@@ -164,6 +169,8 @@ public partial class BodyManager
     {
         var h = body.hinge;
         var joint = h.joint;
+        h.blockedRotation = null;
+        h.pushSpeed = 0;
         h.referenceAngle = referenceAngle;
         // При повторной загрузке от текущей позы до дальнего упора может быть больше 180°.
         joint.extendedLimits = true;
@@ -196,40 +203,83 @@ public partial class BodyManager
             + rb.mass * Vector3.Cross(rb.centerOfMass - joint.anchor, joint.axis).sqrMagnitude;
     }
 
-    // Игрок ходит по сетке без коллайдера PhysX. Если створка повернулась на него,
-    // остановить её до записи штампа, иначе Unstuck поднимет игрока на крышу.
-    void StopDoorAtPlayer(Body b)
+    // У неподвижной петли скорость равна нулю. Центр масс движется по касательной.
+    // Задаём обе скорости сразу, в том числе при нескольких толчках до шага PhysX.
+    static void SetDoorSpeed(Body b, float speed)
     {
         var h = b.hinge;
-        var player = wc.Player;
-        var t = b.go.transform;
+        Vector3 spin = h.axis * speed;
+        b.rb.angularVelocity = spin;
+        b.rb.linearVelocity = Vector3.Cross(spin, b.rb.worldCenterOfMass - h.pivot);
+    }
+
+    static void SetDoorPose(Body b, Quaternion rotation, float speed)
+    {
+        Vector3 position = b.hinge.Position(rotation);
+        b.rb.position = position;
+        b.rb.rotation = rotation;
+        b.go.transform.SetPositionAndRotation(position, rotation);
+        SetDoorSpeed(b, speed);
+    }
+
+    // После сильного удара решатель может оставить ошибку связи. Не переносим
+    // её в следующий шаг или в позу, к которой откатимся при контакте с игроком.
+    static void AlignDoor(Body b)
+    {
+        var h = b.hinge;
+        var rotation = b.rb.rotation;
+        float tolerance = .01f * b.vs;
+        if ((b.rb.position - h.Position(rotation)).sqrMagnitude <= tolerance * tolerance &&
+            (rotation * h.localAxis - h.axis).sqrMagnitude < 1e-6f) return;
+        float angle = h.locked ? 0f : Mathf.Clamp(h.Angle(rotation), h.minAngle, h.maxAngle);
+        SetDoorPose(b, Quaternion.AngleAxis(angle, h.axis) * h.closedRotation,
+            h.locked ? 0f : Vector3.Dot(b.rb.angularVelocity, h.axis));
+    }
+
+    // Игрок ходит по сетке без коллайдера PhysX. Останавливаем створку
+    // до записи штампа, по тем же границам клеток, что при ходьбе.
+    static void StopDoorAtPlayer(Body b, PlayerController player)
+    {
+        var h = b.hinge;
         if (player == null || h.across == Vector3.zero) return;
-        Vector3 center = player.pos + Vector3.up * (.5f * player.height);
-        Vector3 extent = new Vector3(player.radius, .5f * player.height, player.radius);
-        if ((center - t.position).magnitude < b.radius + extent.magnitude + b.vs)
+        var t = b.go.transform;
+        float reach = b.radius + b.vs;
+        if (h.blockedRotation.HasValue || player.Bounds.SqrDistance(t.position) < reach * reach)
         {
-            var lo = Vector3Int.FloorToInt((center - extent) / b.vs + Vector3.up * .001f);
-            var hi = Vector3Int.FloorToInt((center + extent - Vector3.one * .0001f) / b.vs);
+            var cells = PlayerController.CellBox(player.pos, b.vs, player.radius, player.height);
             bool Overlaps(Vector3 position, Quaternion rotation)
             {
-                foreach (var point in b.pts)
+                foreach (var point in new System.ReadOnlySpan<Vector3>(b.pts,0,b.pointCount))
                 {
                     var p = Vector3Int.FloorToInt((position + rotation * point) / b.vs);
-                    if (p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z)
-                        return true;
+                    if (cells.Contains(p)) return true;
                 }
                 return false;
             }
-            if (Overlaps(t.position, t.rotation) && !Overlaps(h.lastPosition, h.lastRotation))
+            if (Overlaps(t.position, t.rotation) && !Overlaps(h.Position(h.lastRotation), h.lastRotation))
             {
-                b.rb.position = h.lastPosition;
-                b.rb.rotation = h.lastRotation;
-                b.rb.linearVelocity = b.rb.angularVelocity = Vector3.zero;
-                t.SetPositionAndRotation(h.lastPosition, h.lastRotation);
+                float speed = Vector3.Dot(b.rb.angularVelocity, h.axis);
+                if (Time.time < h.pushUntil && speed * h.pushSpeed > 0)
+                {
+                    h.blockedRotation = t.rotation;
+                    h.pushSpeed = speed;
+                }
+                SetDoorPose(b, h.lastRotation, 0);
                 return;
             }
+            // Если игрок сразу отступил, продолжаем прерванное открытие
+            // с остаточной скоростью. Обычный толчок при ходьбе не запоминаем.
+            if (h.blockedRotation is Quaternion blocked)
+            {
+                if (Time.time >= h.pushUntil || h.locked || t.rotation != h.lastRotation)
+                    h.blockedRotation = null;
+                else if (!Overlaps(h.Position(blocked), blocked))
+                {
+                    h.blockedRotation = null;
+                    SetDoorSpeed(b, h.pushSpeed);
+                }
+            }
         }
-        h.lastPosition = t.position;
         h.lastRotation = t.rotation;
     }
 
@@ -261,6 +311,17 @@ public partial class BodyManager
             var h = b.hinge;
             if (h == null || b.go == null) continue;
             if (h.joint == null) { b.hinge = null; continue; }
+            for (int i = h.mounts.Count - 1; i >= 0; i--)
+                if (SupportLost(h.mounts[i].cell)) h.mounts.RemoveAt(i);
+            if (h.mounts.Count == 0)
+            {
+                w.sound?.Play("Gate",SoundBus.Impact,h.pivot,.59f,21);
+                Destroy(h.joint);
+                b.hinge = null;
+                b.rb.WakeUp();
+                continue;
+            }
+            if (h.across != Vector3.zero) AlignDoor(b);
             if(w.sound!=null && h.across!=Vector3.zero && !h.locked)
             {
                 float angle=Mathf.Abs(h.Angle(b.rb.rotation));
@@ -275,16 +336,7 @@ public partial class BodyManager
                     w.sound.Play("Shut",SoundBus.Impact,h.pivot,.51f,18);
                 }
             }
-            for (int i = h.mounts.Count - 1; i >= 0; i--)
-                if (SupportLost(h.mounts[i].cell)) h.mounts.RemoveAt(i);
-            if (h.mounts.Count == 0)
-            {
-                w.sound?.Play("Gate",SoundBus.Impact,h.pivot,.59f,21);
-                Destroy(h.joint);
-                b.hinge = null;
-                b.rb.WakeUp();
-            }
-            else if (h.strike is Vector3Int strike && SupportLost(strike))
+            if (h.strike is Vector3Int strike && SupportLost(strike))
             {
                 h.strike = null;
                 h.lockType = BlockModel.DoorLock.None;
@@ -295,7 +347,7 @@ public partial class BodyManager
     }
 
     // У каждого фрагмента остаются только его собственные петли и замок.
-    void TransferHinge(Body oldBody, Body piece, Vector3Int offset)
+    void TransferHinge(Body oldBody, Body piece, Vector3Int offset, Vector3 localCenter)
     {
         int Remap(int index)
         {
@@ -313,6 +365,9 @@ public partial class BodyManager
             if (voxel >= 0) h.mounts.Add((mount.cell, voxel));
         }
         if (h.mounts.Count == 0) return;
+        // Начало координат осколка сдвинулось в системе исходного полотна.
+        // Повторная привязка по текущей мировой позе закрепила бы ошибку удара.
+        h.localAnchor -= localCenter;
         h.lockVoxel = Remap(h.lockVoxel);
         if (h.lockVoxel < 0)
         {
@@ -326,7 +381,7 @@ public partial class BodyManager
     // Стендовая дверь. Клетка под курсором служит косяком или нижней опорой.
     bool SpawnDoor(Vector3Int anchor, Vector3Int direction)
     {
-        if (BudgetedBodies >= maxBodies || !AnchorPresent(anchor) ||
+        if (!AnchorPresent(anchor) ||
             direction.y != 0 || Mathf.Abs(direction.x) + Mathf.Abs(direction.z) != 1) return false;
         int width = Mathf.Clamp(doorWidth, 2, 32);
         int height = Mathf.Clamp(doorHeight, 2, 48);
@@ -345,12 +400,18 @@ public partial class BodyManager
         if (!isSol[mat]) return false;
         int nx = direction.x != 0 ? width : 1, nz = direction.z != 0 ? width : 1;
         var vox = new byte[nx * height * nz];
-        for (int i = 0; i < vox.Length; i++) vox[i] = mat;
+        var paint=spawnMaterial=="Wood"?new byte[vox.Length]:null;
+        for (int i = 0; i < vox.Length; i++)
+        {
+            vox[i] = mat;
+            if(paint!=null)paint[i]=(byte)(i/width==height/4 || i/width==3*height/4?Finish.Umber:
+                i%width%3==0?Finish.Oak:Finish.Boards);
+        }
         float vs = wc.voxelSize;
         Vector3 center = ((Vector3)start + Vector3.one * .5f +
             (Vector3)direction * ((width - 1) * .5f) + Vector3.up * ((height - 1) * .5f)) * vs;
         var body = CreateBody(vox, new float[vox.Length], nx, height, nz, center,
-            Quaternion.identity, Vector3.zero, Vector3.zero);
+            Quaternion.identity, Vector3.zero, Vector3.zero,paint:paint);
         if (body == null) return false;
         var bounds = new Bounds(Vector3.zero, new Vector3(nx, height, nz));
         var door = new BlockModel.DoorDefinition
@@ -368,22 +429,24 @@ public partial class BodyManager
             : new Vector3Int(0, 0, v.z >= 0f ? 1 : -1);
     }
 
-    internal static bool ResidentPassage(VoxelWorld world,int index)
+    internal static GameObject ResidentDoor(VoxelWorld world,int index)
     {
-        var manager=Instance;
-        if(!manager || manager.w!=world || !manager.cellMap.TryGetValue(index,out var hit)) return false;
+        var manager=InWorld(world);
+        if(!manager || !manager.cellMap.TryGetValue(index,out var hit)) return null;
         var h=hit.b.hinge;
-        return h!=null && h.joint && !h.locked && h.across!=Vector3.zero && Mathf.Abs(h.Angle(hit.b.rb.rotation))<40;
+        if(h==null || !h.joint || h.locked || h.across==Vector3.zero) return null;
+        // Открытое полотно у косяка теперь само ограничивает ширину прохода.
+        return Mathf.Abs(h.Angle(hit.b.rb.rotation))<80 ? hit.b.go : null;
     }
 
-    internal void OpenForResident(PlayerController resident,Vector3 direction)
+    internal void OpenForResident(PlayerController resident,Vector3 direction,GameObject leaf)
     {
-        if(!wc) return;
-        var door=NearestDoor(false,resident,direction);
-        if(door!=null && !door.hinge.locked) PushDoorOpen(door,resident.CameraTarget());
+        if(!wc || !leaf) return;
+        var door=NearestDoor(false,resident,direction,leaf);
+        if(door!=null && door.hinge.buttonSpeed>0) PushDoorOpen(door,resident.CameraTarget());
     }
 
-    Body NearestDoor(bool lockOnly,PlayerController resident=null,Vector3 direction=default)
+    Body NearestDoor(bool lockOnly,PlayerController resident=null,Vector3 direction=default,GameObject leaf=null)
     {
         var player = resident ?? wc.Player;
         if (player == null) return null;
@@ -392,12 +455,13 @@ public partial class BodyManager
         Body target = null;
         foreach (var b in bodies)
         {
+            if(leaf && b.go!=leaf) continue;
             var h = b.hinge;
             if (h == null || !h.joint || !b.go || h.across == Vector3.zero ||
                 (b.rb.position - hand).magnitude > b.radius + reach) continue;
             if (lockOnly && h.lockType == BlockModel.DoorLock.None) continue;
             int voxel = lockOnly ? h.lockVoxel : NearestVoxel(b, hand);
-            int k = System.Array.IndexOf(b.ptsVox, voxel);
+            int k = System.Array.IndexOf(b.ptsVox, voxel,0,b.pointCount);
             if (k < 0) continue;
             Vector3 delta = b.go.transform.TransformPoint(b.pts[k]) - hand;
             float distance = delta.magnitude;
@@ -421,6 +485,35 @@ public partial class BodyManager
         var target = NearestDoor(false);
         if (target == null) { mechanicsStatus = "Подойдите к двери"; return false; }
         return PushDoorOpen(target, wc.Player.CameraTarget());
+    }
+
+    // Удар по фактической створке из шага коллизии. Усилие вдоль полотна
+    // не поворачивает его, упор и запертый замок держат дверь.
+    internal static bool ShoulderDoor(VoxelWorld world,Vector3Int cell,Vector3 velocity,float walkSpeed)
+    {
+        var manager = InWorld(world);
+        if (!manager || !world.In(cell.x,cell.y,cell.z) ||
+            !manager.cellMap.TryGetValue(world.Idx(cell.x,cell.y,cell.z),out var hit)) return false;
+        var body = hit.b;
+        var h = body.hinge;
+        if (h==null || !h.joint || h.across==default || !body.rb || walkSpeed<=0) return false;
+
+        float angle = h.Angle(body.rb.rotation);
+        var tangent = Vector3.Cross(h.axis,Quaternion.AngleAxis(angle,h.axis)*h.across).normalized;
+        float speed = Vector3.Dot(velocity,tangent);
+        float sign = Mathf.Sign(speed);
+        float limit = sign>0 ? h.maxAngle : h.minAngle;
+        if (Mathf.Abs(angle)>55 || angle*sign < -5 || (limit-angle)*sign<5 ||
+            velocity.magnitude<1.12f*walkSpeed || Mathf.Abs(speed)<.7f*velocity.magnitude) return false;
+
+        if (h.locked) return false;
+        float strength = Mathf.InverseLerp(.8f,1.6f,Mathf.Abs(speed)/walkSpeed);
+        float target = Mathf.Lerp(4.3f,6.8f,strength);
+        if (sign * Vector3.Dot(body.rb.angularVelocity,h.axis) >= target) return false;
+        SetDoorSpeed(body, sign * target);
+        world.sound?.Play("Strike",SoundBus.Impact,body.rb.position,.88f,22,.78f,local:true);
+        manager.mechanicsStatus = "Удар плечом";
+        return true;
     }
 
     bool PushDoorOpen(Body body, Vector3 hand)
@@ -447,9 +540,11 @@ public partial class BodyManager
         if ((limit - angle) * sign <= .25f) { mechanicsStatus = "Дверь уже открыта"; return false; }
         // Разовый импульс. Повторные нажатия не разгоняют полотно сверх заданной скорости.
         float speed = sign * Vector3.Dot(body.rb.angularVelocity, h.axis);
-        float delta = h.buttonSpeed * Mathf.Deg2Rad - speed;
-        if (delta <= 0) return false;
-        body.rb.AddTorque(h.axis * (sign * delta * HingeInertia(body)), ForceMode.Impulse);
+        if (speed >= h.buttonSpeed * Mathf.Deg2Rad) return false;
+        h.blockedRotation = null;
+        h.pushSpeed = sign * h.buttonSpeed * Mathf.Deg2Rad;
+        h.pushUntil = Time.time + 1f;
+        SetDoorSpeed(body, h.pushSpeed);
         mechanicsStatus = "Толчок двери";
         return true;
     }

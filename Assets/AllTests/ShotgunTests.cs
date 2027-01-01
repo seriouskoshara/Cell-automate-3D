@@ -34,9 +34,149 @@ public static class ShotgunTests
         Check(g.Trigger(false,.5f) && g.Fire(out _),"выстрел после закрытия");
     }
 
+    static void Hands()
+    {
+        const int l=Shotgun.Left, r=Shotgun.Right, both=Shotgun.Both;
+        var g=new Shotgun { handControl=true, relic=GunRelic.Mark };
+        g.programs[1][0]=GunCard.Ice;
+        Check(!g.LoadChamber(),"полное оружие");
+        Check(g.FireBarrels(r,out var left,out var right) &&
+            left==null && right.Muzzle(0)==1 && right.round.body==GunCard.Ice && g.Loaded==l,"правый первым");
+        g.Contact(right.round,UnityEngine.Vector3.one,1);
+        Check(g.mark.HasValue && g.Next==0,"метка для левого");
+        g.Tick(.25f);
+        Check(g.Triggers(r,1)==0 && !g.FireBarrels(r,out _,out _) && g.Loaded==l,"холостой правый");
+        Check(g.FireBarrels(l,out left,out _) && left.Muzzle(0)==0 && !g.mark.HasValue &&
+            g.Loaded==0 && g.Remaining==0,"левый вторым, без автозарядки");
+        g.Contact(right.round,UnityEngine.Vector3.one,1);
+        Check(!g.mark.HasValue && g.LoadChamber(),"поздняя метка");
+        g.Tick(.8f);
+        Check(g.Loaded==l && g.Spent==0 && g.Remaining>0 && g.Triggers(r,1)==0,"тап R, обе гильзы выброшены, заряжен левый");
+        g.Tick(.5f);
+        Check(g.Loaded==l && g.Triggers(0,1)==0 && g.LoadChamber() && g.Spent==0,"дозарядка без лишней гильзы");
+        g.Tick(.8f);
+        Check(g.Loaded==both && g.Remaining>0,"вставлен только недостающий");
+        g.Tick(.5f);
+        g.relic=GunRelic.Exchange;
+        Check(g.FireBarrels(both,out left,out right) && left.round.exchange!=null &&
+            left.round.exchange==right.round.exchange && left.round.side==0 && right.round.side==1 &&
+            g.Loaded==0,"дуплет, общая пара обмена");
+        g.LoadChamber();
+        g.LoadChamber();
+        Check(g.PendingLoad==both,"повторное нажатие до начала подачи");
+        g.Tick(.8f);
+        Check(g.Loaded==l && g.Triggers(l,1)==0 && g.TriggerQueued,"спуск после первого патрона");
+        Check(g.PendingLoad==0 && !g.LoadChamber() && g.PendingLoad==0,"спуск отменяет второй патрон");
+        g.Tick(.5f);
+        Check(g.Loaded==l && g.Triggers(0,1)==l && g.FireBarrels(l,out _,out _),"выстрел после закрытия");
+        g.LoadChamber();
+        g.Tick(.8f);
+        Check(g.Loaded==l && g.PendingLoad==0 && g.Remaining>0,"один сигнал заряжает только один патрон");
+        float open=g.OpenAmount;
+        g.LoadChamber();
+        Check(g.Loaded==l && g.PendingLoad==r && Math.Abs(g.OpenAmount-open)<.001f,"второй тап после установки первого");
+        g.Tick(1);
+        Check(g.Loaded==both && g.FireBarrels(r,out _,out right) && right.round.side==0,"поздняя дозарядка");
+        g.Tick(.04f);
+        Check(g.Triggers(l,1,true)==l && g.FireBarrels(l,out left,out _) && left.round.side==1 &&
+            left.round.exchange==right.round.exchange,"дуплет в соседних кадрах");
+        g.LoadChamber();
+        g.LoadChamber();
+        g.LoadChamber();
+        Check(g.PendingLoad==both,"третье нажатие не переносится на следующий выстрел");
+        g.Tick(1.7f);
+        Check(g.Loaded==both && g.PendingLoad==0 && g.FireBarrels(l,out _,out _),"два нажатия R");
+        g.Tick(.16f);
+        Check(g.Triggers(r,1)==0 && g.TriggerQueued,"буфер именно правого ствола");
+        g.CancelTrigger();
+        g.Tick(.1f);
+        Check(g.Triggers(0,1)==0 && g.Loaded==r,"сброс буфера при потере управления");
+        Check(g.LoadChamber() && !g.LoadChamber() && g.PendingLoad==l,"при одном пустом стволе нужен один патрон");
+        g.Tick(2);
+        Check(g.Loaded==both && g.FireBarrels(both,out _,out _),"оба готовы");
+        g.fastReload=true;
+        g.LoadChamber();
+        g.Tick(.45f);
+        open=g.OpenAmount;
+        Check(open>0 && open<1 && g.Loaded==l,"ускоренное закрытие");
+        g.LoadChamber();
+        Check(Math.Abs(open-g.OpenAmount)<.001f && g.PendingLoad==r,"плавная дозарядка при закрытии");
+        g.Tick(1);
+        Check(g.Loaded==both && g.Remaining==0,"закрытие после второго нажатия");
+    }
+
+    static void Buckshot()
+    {
+        var parts=new RunParts();
+        var build=new RunLoadout();
+        var gun=new Shotgun();
+        build.Install(parts,gun);
+        for(int side=0;side<2;side++)
+        {
+            var shot=gun.Build(side);
+            Check(shot.Count==9 && shot.round.payload==GunCard.Buckshot && shot.round.size==1 &&
+                gun.Preview(side).Count==shot.Count,
+                "стартовый патрон и прогноз дроби");
+            float dx=0,dy=0,hp=0,power=0,volume=0;
+            for(int i=0;i<shot.Count;i++)
+            {
+                var (x,y)=shot.SplitOffset(i);
+                var r=shot.Branch(i);
+                Check(x*x+y*y<.013f && (i==0 || x*x+y*y>.001f) && shot.Muzzle(i)==side,"конус своего дула");
+                dx+=x;dy+=y;hp+=r.ImpactDamage;power+=r.power;volume+=r.volume;
+            }
+            Check(Math.Abs(dx)+Math.Abs(dy)<.00001f && Math.Abs(hp-162)<.001f &&
+                Math.Abs(power-32)<.001f && Math.Abs(volume-1)<.001f,"центр осыпи, урон и сохранение материала");
+        }
+        Check(build.SetShell(parts,0,GunCard.Deposit),"возврат одиночной пули");
+        build.Install(parts,gun);
+        Check(gun.Build(0).Count==1 && gun.Build(0).round.ImpactDamage==100 && gun.Build(0).round.size==.5f,"обычный камень");
+        gun.blocks=new[]{BarrelBlock.Split,BarrelBlock.Split,BarrelBlock.Split};
+        Check(gun.Build(1).Count==Shotgun.Limit,"ограничение числа дробин с делителями");
+    }
+
+    static void AimCone()
+    {
+        var gun=new Shotgun { handControl=true, shells=new[]{GunCard.Buckshot,GunCard.Deposit} };
+        float Expected(float slope,float degrees) => MathF.Tan(MathF.Atan(slope)+degrees*MathF.PI/180);
+        float normal=gun.AimSlope(0,false);
+        Check(Math.Abs(normal-Expected(Shotgun.ConeSlope,1.2f))<.00001f &&
+            Math.Abs(gun.AimSlope(0,true)-Expected(Shotgun.ConeSlope,.2f))<.00001f,
+            "граница осыпи с угловой погрешностью и фокусировкой");
+        float single=gun.AimSlope(1,false);
+        Check(Math.Abs(single-Expected(0,1.2f))<.00001f,"одиночный снаряд без осыпи");
+        gun.rack=new ArtifactRack();
+        int fan=gun.rack.Add(new GunArtifact(GunNode.Barrel,new GunStep(GunOp.Fan)));
+        gun.rack.Put(GunNode.Barrel,0,0,fan);
+        Check(Math.Abs(gun.AimSlope(0,false)-Expected(1.8f*Shotgun.ConeSlope,1.2f))<.00001f,
+            "расширение осыпи артефактом");
+        gun.rack.Clear();
+        Check(gun.Loaded==Shotgun.Both && gun.FireBarrels(Shotgun.Left,out _,out _)
+            && gun.AimSlope(1,false)>single,"прогноз не расходует патрон и учитывает отдачу");
+        gun.Tick(1);
+        Check(Math.Abs(gun.AimSlope(1,false)-single)<.00001f,"восстановление после выстрела");
+        gun.volley=gun.triple=true;
+        gun.blocks=new[]{BarrelBlock.Split,BarrelBlock.Split};
+        var burst=gun.Build(1);
+        for(int barrel=0;barrel<burst.muzzles;barrel++)
+        {
+            float radius=0;
+            for(int i=barrel;i<burst.Count;i+=burst.muzzles)
+            {
+                var (x,y)=burst.SplitOffset(i);
+                radius=Math.Max(radius,MathF.Sqrt(x*x+y*y));
+            }
+            Check(Math.Abs(gun.AimSlope(1,false,barrel)-Expected(radius,burst.round.spread))<.00001f,
+                "сечение каждого ствола при ограничении числа снарядов");
+        }
+    }
+
     public static void Run()
     {
         Timing();
+        Hands();
+        Buckshot();
+        AimCone();
         ArtifactOrder();
         var g = new Shotgun();
         var start = g.Build(0);
@@ -130,7 +270,7 @@ public static class ShotgunTests
         int id=rack.Add(new GunArtifact(barrel,trace,split));
         rack.Put(barrel,0,0,id);
         var first=g.Build(0);
-        Check(first.Count==4 && first.round.radius==1 && first.round.ImpactDamage==7.5f &&
+        Check(first.Count==4 && first.round.radius==1 && first.round.ImpactDamage==25 &&
             first.round.power==8 && first.round.volume==.25f && first.round.trails[0].amount==.25f,"след до делителя");
         rack.Flip(id);
         Check(g.Build(0).round.trails[0].amount==1 && first.round.trails[0].amount==.25f &&

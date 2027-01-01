@@ -3,6 +3,9 @@ using UnityEngine;
 
 public partial class BodyManager
 {
+    // Усыпление за границей окна сохраняет Transform. Разрушение оставляет пустую ссылку.
+    readonly Dictionary<Vector3Int,Transform> furnitureBodies=new();
+    internal bool FindFurniture(Vector3Int origin,out Transform body)=>furnitureBodies.TryGetValue(origin,out body);
     public BlockModel doorModel;
     public BlockModel clothModel;
 
@@ -30,17 +33,22 @@ public partial class BodyManager
         wc.JoinSimulation();
         RefreshCollidable();
         int before=bodies.Count;
+        void Install(List<HousePlan.Item> list)
+        {
+            foreach(var item in list){
+                if(item.role==BlockModel.HouseRole.Door||placed.Contains(item.origin))continue;
+                if(w.Windowed&&!InsideWindow(item.bounds.center,item.windowRadius))continue;
+                if(PlaceFurniture(item))placed.Add(item.origin);
+                else if(wc.Population?.Run==true && wc.Population.HasFind(item.origin))
+                    wc.Population.FurnitureMissing(item.origin);
+            }
+        }
         foreach (var house in houses)
         {
+            Install(house.shedItems);
             if (house.center.x+house.halfX<w.MinX || house.center.x-house.halfX>=w.MaxX ||
                 house.center.z+house.halfZ<w.MinZ || house.center.z-house.halfZ>=w.MaxZ) continue;
-            foreach (var item in house.items)
-            {
-                if (item.role==BlockModel.HouseRole.Door || placed.Contains(item.origin)) continue;
-                var bounds=item.bounds;
-                if (w.Windowed && !InsideWindow(bounds.center,item.windowRadius)) continue;
-                if (PlaceFurniture(item)) placed.Add(item.origin);
-            }
+            Install(house.items);
         }
         if (bodies.Count!=before) RefreshFixtureCells();
     }
@@ -52,6 +60,7 @@ public partial class BodyManager
         int n=size.x*size.y*size.z;
         var vox=new byte[n];
         var paint=item.paint==null ? null : new byte[n];
+        float raw=0;
         foreach (var block in item.model.blocks)
         {
             var local=Vector3Int.RoundToInt(block.min);
@@ -62,12 +71,17 @@ public partial class BodyManager
             var q=p-bounds.min;
             int k=(q.y*size.z+q.z)*size.x+q.x;
             vox[k]=(byte)block.materialId;
+            raw+=Mathf.Max(reg.dens[block.materialId],.1f);
             if (paint!=null) paint[k]=(byte)item.paint[local.x,local.y,local.z];
         }
-        var body=CreateBody(vox,new float[n],size.x,size.y,size.z,bounds.center*wc.voxelSize,
-            Quaternion.identity,Vector3.zero,Vector3.zero,null,bounds.min,paint);
+        float vs=wc.voxelSize,kg=item.model.furnishing.mass;
+        float unscaled=raw*vs*vs*vs*massScale;
+        float factor=kg>0&&unscaled>0?kg/unscaled:1f;
+        var body=CreateBody(vox,new float[n],size.x,size.y,size.z,bounds.center*vs,
+            Quaternion.identity,Vector3.zero,Vector3.zero,null,bounds.min,paint,factor);
         if (body==null) return false;
         body.furnitureRadius=item.windowRadius;
+        furnitureBodies[item.origin]=body.go.transform;
         body.go.name=item.model.name;
         return true;
     }
@@ -76,7 +90,7 @@ public partial class BodyManager
     // чтобы у повёрнутого тела не было ступенек на коллайдере.
     internal bool InstallWicket(WorldController owner,BlockModel model,VillagePlan.Wicket gate,byte wood)
     {
-        if (!TryInit() || wc!=owner || BudgetedBodies>=maxBodies) return false;
+        if (!TryInit() || wc!=owner) return false;
         wc.JoinSimulation();
         RefreshCollidable();
         if (!AnchorPresent(gate.anchor) || !AnchorPresent(gate.strike)) return false;
@@ -123,7 +137,7 @@ public partial class BodyManager
     {
         if (model == null || model.furnitureKind != BlockModel.FurnitureKind.Door || model.door == null ||
             model.blocks.Count == 0 || w == null || wc == null || isSol == null ||
-            BudgetedBodies >= maxBodies || direction.y != 0 ||
+            direction.y != 0 ||
             Mathf.Abs(direction.x) + Mathf.Abs(direction.z) != 1) return false;
         wc.JoinSimulation();
         if (!AnchorPresent(anchor)) return false;
@@ -155,8 +169,7 @@ public partial class BodyManager
         Vector3 origin = pivotCell - rotation * door.pivot;
 
         // Коллизии и штамп используют клетки мира. Мелкие блоки занимают пересечённую клетку.
-        var cells = new Dictionary<int, byte>();
-        var coords = new Dictionary<int, Vector3Int>();
+        var cells = new Dictionary<int,(Vector3Int point,byte material,byte finish)>();
         Vector3Int lo = new Vector3Int(int.MaxValue, int.MaxValue, int.MaxValue);
         Vector3Int hi = new Vector3Int(int.MinValue, int.MinValue, int.MinValue);
         byte fallback = FindMaterial(spawnMaterial);
@@ -175,6 +188,7 @@ public partial class BodyManager
             byte mat = b.materialId > 0 && b.materialId < reg.n && b.materialId < 256 && isSol[b.materialId]
                 ? (byte)b.materialId : fallback;
             if (!isSol[mat]) return false;
+            byte finish=(byte)FurnitureFinish.Source(model,b,default);
             for (int y = a.y; y <= z.y; y++)
                 for (int zz = a.z; zz <= z.z; zz++)
                     for (int x = a.x; x <= z.x; x++)
@@ -184,7 +198,7 @@ public partial class BodyManager
                         if (cells.ContainsKey(i)) continue;
                         if (cells.Count >= 8192) return false;
                         var p = new Vector3Int(x,y,zz);
-                        cells.Add(i, mat); coords.Add(i, p);
+                        cells.Add(i,(p,mat,finish));
                         lo = Vector3Int.Min(lo, p); hi = Vector3Int.Max(hi, p);
                     }
         }
@@ -193,15 +207,18 @@ public partial class BodyManager
         long total = (long)size.x * size.y * size.z;
         if (total > 65536) return false;
         var vox = new byte[(int)total];
-        foreach (var pair in cells)
+        var paint=new byte[vox.Length];
+        foreach (var cell in cells.Values)
         {
-            var p = coords[pair.Key] - lo;
-            vox[(p.y * size.z + p.z) * size.x + p.x] = pair.Value;
+            var p = cell.point - lo;
+            int i=(p.y * size.z + p.z) * size.x + p.x;
+            vox[i]=cell.material;
+            paint[i]=cell.finish;
         }
         float vs = wc.voxelSize;
         Vector3 center = ((Vector3)lo + (Vector3)size * .5f) * vs;
         var body = CreateBody(vox, new float[vox.Length], size.x, size.y, size.z,
-            center, Quaternion.identity, Vector3.zero, Vector3.zero, null, lo);
+            center, Quaternion.identity, Vector3.zero, Vector3.zero, null, lo, paint);
         if (body == null) return false;
         MountDoor(body, anchor, direction, door, bounds, origin, rotation);
         return true;
@@ -214,6 +231,39 @@ public partial class BodyManager
             outward.y != 0 || Mathf.Abs(outward.x) + Mathf.Abs(outward.z) != 1) return false;
         return HangVoxels(model.cloth, model.blocks, centerCell, outward, overrideFabric, Quaternion.identity);
     }
+
+    // Выкройка и связи одинаковы для данного проёма. Проверка препятствий,
+    // крепления, натяжение и повреждения остаются отдельными у каждого окна.
+    sealed class CurtainPattern
+    {
+        internal List<BlockModel.Block> blocks;
+        internal Bounds bounds;
+        internal ClothSimulation simulation;
+        internal Mesh mesh;
+        internal readonly Dictionary<Color,Material> colors=new();
+
+        internal Material MaterialFor(Material source,Color color)
+        {
+            if(!mesh)
+            {
+                mesh=new Mesh {name="Штора"};
+                new ClothSurface().Build(mesh,simulation,Vector3.zero);
+                mesh.UploadMeshData(true);
+            }
+            if(!colors.TryGetValue(color,out var material))
+            {
+                material=new Material(source) { enableInstancing=true };
+                material.SetTexture("_SurfaceCondition",Texture2D.blackTexture);
+                ApplyClothMaterial(material,simulation.Material(0));
+                material.SetColor("_BaseColor",color);
+                colors.Add(color,material);
+            }
+            return material;
+        }
+    }
+
+    readonly Dictionary<(Vector3Int inward,int height,int divisions,bool bedroom,float unit,MatDef cotton),
+        CurtainPattern> curtainPatterns=new();
 
     // Оба полотнища живут в одной симуляции, соединены только узким верхом.
     // Середина остаётся открытой, в кухне занавески короче, чем в спальне.
@@ -244,39 +294,47 @@ public partial class BodyManager
             materialId=cotton.id, width=11, height=height, iterations=clothIterations, windScale=.08f
         };
         int d=pattern.Divisions(cotton);
-        var blocks=pattern.Generate(cotton);
-        int gap=room==HousePlan.Room.Bedroom ? d+1 : 2*d;
-        blocks.RemoveAll(b=>
+        var key=(inward,height,d,room==HousePlan.Room.Bedroom,wc.voxelSize,cotton);
+        if(!curtainPatterns.TryGetValue(key,out var template))
         {
-            int y=Mathf.FloorToInt(-b.Box.center.y*d);
-            float x=Mathf.Abs(b.Box.center.x-5.5f)*d;
-            return y>=d && x<gap+Mathf.Max(0,d-Mathf.Abs(y-height*d*2/3));
-        });
-        // Верхняя кромка остаётся прямой. На сгибах оставляем перемычки,
-        // чтобы соседние полосы ткани соприкасались гранями, а не рёбрами.
-        if (d>=3)
-        {
-            int count=blocks.Count;
-            for (int i=0;i<count;i++)
+            var blocks=pattern.Generate(cotton);
+            int gap=room==HousePlan.Room.Bedroom ? d+1 : 2*d;
+            blocks.RemoveAll(b=>
             {
-                var b=blocks[i];
-                int x=Mathf.FloorToInt(b.Box.center.x*d);
                 int y=Mathf.FloorToInt(-b.Box.center.y*d);
-                int fold=Mathf.Min(x,11*d-1-x)%6;
-                if (y==0 || fold<2 || fold>4) continue;
-                if (fold==2 || fold==4 || y==1) blocks.Add(b);
-                b.min.z+=1f/d;
-                blocks[i]=b;
+                float x=Mathf.Abs(b.Box.center.x-5.5f)*d;
+                return y>=d && x<gap+Mathf.Max(0,d-Mathf.Abs(y-height*d*2/3));
+            });
+            // Верхняя кромка остаётся прямой. На сгибах оставляем перемычки,
+            // чтобы соседние полосы ткани соприкасались гранями, а не рёбрами.
+            if (d>=3)
+            {
+                int count=blocks.Count;
+                for (int i=0;i<count;i++)
+                {
+                    var b=blocks[i];
+                    int x=Mathf.FloorToInt(b.Box.center.x*d);
+                    int y=Mathf.FloorToInt(-b.Box.center.y*d);
+                    int fold=Mathf.Min(x,11*d-1-x)%6;
+                    if (y==0 || fold<2 || fold>4) continue;
+                    if (fold==2 || fold==4 || y==1) blocks.Add(b);
+                    b.min.z+=1f/d;
+                    blocks[i]=b;
+                }
             }
+            var bounds=blocks[0].Box;
+            foreach(var b in blocks) bounds.Encapsulate(b.Box);
+            template=new CurtainPattern { blocks=blocks,bounds=bounds };
+            curtainPatterns.Add(key,template);
         }
         Color color=room==HousePlan.Room.Kitchen ? new Color(.98f,.91f,.74f) :
             (seed&1)==0 ? new Color(.84f,.54f,.43f) : new Color(.61f,.77f,.79f);
-        return HangVoxels(pattern,blocks,anchor,inward,cotton,Quaternion.identity,unload,color);
+        return HangVoxels(pattern,template.blocks,anchor,inward,cotton,Quaternion.identity,unload,color,template);
     }
 
     bool HangVoxels(BlockModel.ClothDefinition pattern, System.Collections.Generic.List<BlockModel.Block> blocks,
         Vector3Int centerCell, Vector3Int outward, MatDef replacement, Quaternion turn,
-        System.Action unload=null, Color? curtain=null)
+        System.Action unload=null, Color? curtain=null,CurtainPattern template=null)
     {
         if (!pattern.ValidAxes || !wc.library) return false;
         wc.JoinSimulation();
@@ -289,7 +347,8 @@ public partial class BodyManager
         var rotation = Quaternion.LookRotation(outward,Vector3.up) *
             Quaternion.Inverse(Quaternion.LookRotation(Vector3.Cross(down,right),-down));
         var bounds = blocks[0].Box;
-        if (turn!=Quaternion.identity)
+        if (template!=null) bounds=template.bounds;
+        else if (turn!=Quaternion.identity)
             bounds=new Bounds(pattern.corner+new Vector3(pattern.width,-pattern.height,1f/blocks[0].divisions)*.5f,
                 new Vector3(pattern.width,pattern.height,1f/blocks[0].divisions));
         else foreach (var b in blocks) bounds.Encapsulate(b.Box);
@@ -298,7 +357,15 @@ public partial class BodyManager
         float vs = wc.voxelSize;
         Vector3 offset = ((Vector3)centerCell + Vector3.one*.5f + (Vector3)outward*(.51f+depth)
             + Vector3.up*(.49f - Mathf.Abs(extent.y)) - rotation*bounds.center)*vs;
-        var sim = ClothSimulation.Create(pattern,blocks,wc.library,replacement,vs,rotation*turn,offset);
+        ClothSimulation sim;
+        if(template==null)
+            sim=ClothSimulation.Create(pattern,blocks,wc.library,replacement,vs,rotation*turn,offset);
+        else
+        {
+            template.simulation??=ClothSimulation.Create(pattern,blocks,wc.library,replacement,vs,rotation*turn,Vector3.zero);
+            if(template.simulation==null) return false;
+            sim=new ClothSimulation(template.simulation,offset);
+        }
         if (sim == null) return false;
         var anchors = new Vector3Int[sim.Count];
         int count = 0;
@@ -312,7 +379,7 @@ public partial class BodyManager
             else count++;
         }
         if (count == 0) return false;
-        AddClothSheet(sim, anchors, offset, pattern.iterations, pattern.windScale, material, unload, curtain);
+        AddClothSheet(sim, anchors, offset, pattern.iterations, pattern.windScale, material, unload, curtain, drape:template);
         return true;
     }
 }

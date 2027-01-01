@@ -6,6 +6,11 @@ internal sealed partial class VillagePopulation
     internal sealed class Relic
     {
         internal Vector3 position;
+        internal bool collected;
+        internal int id,lot=-1,carrier;
+        internal Vector3Int? furniture;
+        internal Vector3 size;
+        internal bool essential;
         internal Mutation kind;
         internal GunPart fixedPart;
         internal byte substance;
@@ -21,13 +26,24 @@ internal sealed partial class VillagePopulation
             Mutation.Weight=>GunPart.Brace, Mutation.Recovery=>GunPart.Reserve, Mutation.Heat=>GunPart.Cold,
             _=>GunPart.Boost
         };
+        internal GunArtifact Plate()=>Part switch
+        {
+            GunPart.Artifact=>artifact ?? throw new InvalidOperationException("Пустая пластина"),
+            GunPart.Timer=>new GunArtifact(GunNode.Barrel,new GunStep(GunOp.Timer),new GunStep(GunOp.Guide)),
+            GunPart.Split=>new GunArtifact(GunNode.Barrel,new GunStep(GunOp.Split,4),new GunStep(GunOp.Fan)),
+            GunPart.Trail when substance!=0=>new GunArtifact(GunNode.Barrel,new GunStep(GunOp.Trail,substance),new GunStep(GunOp.Wave)),
+            GunPart.Boost or GunPart.Trail=>new GunArtifact(GunNode.Receiver,new GunStep(GunOp.Damage,1.1f),new GunStep(GunOp.Stability,1.25f)),
+            >=GunPart.Reload and <=GunPart.Reserve=>new GunArtifact(GunNode.Mechanism,
+                new GunStep(GunOp.Reload+(Part-GunPart.Reload))),
+            _=>null
+        };
         internal string Title=>WeaponText;
         internal string WeaponText => Part switch
         {
             GunPart.Power=>"Пара усилителей", GunPart.Slot=>"Третий слот",
             GunPart.Blast=>"Оболочка · взрыв", GunPart.Timer=>"Таймер + доведение",
-            GunPart.Converter=>"Превращатель", GunPart.Substance=>substanceName,
-            GunPart.Artifact=>artifact.node==GunNode.Barrel ? "Дуло" : "Колодка",
+            GunPart.Converter=>"Превращатель", GunPart.Substance=>GunStep.MaterialName(substanceName),
+            GunPart.Artifact=>artifact.title??(artifact.node==GunNode.Barrel ? "Пластина дула" : "Пластина колодки"),
             GunPart.Split=>"Деление ×4 + веер", GunPart.Reload=>"Ускоритель · 0,75 с",
             GunPart.Shield=>"Щит от обломков", GunPart.Cold=>"Обычная зарядка в огне",
             GunPart.Reserve=>"После ранения −0,3 с / 8 с", GunPart.Brace=>"Упор · толчки ×0,5 с ПКМ",
@@ -53,23 +69,22 @@ internal sealed partial class VillagePopulation
             dirty=true;
             return Rack.Add(item);
         }
-        readonly Relic[] items;
         readonly RunParts original;
-        internal readonly byte[] choices; // 0 в сумке, 1 оружие
-        internal RunParts parts;
-        internal RunLoadout build;
+        readonly int revision;
+        internal readonly RunParts parts;
+        internal readonly RunLoadout build;
         internal readonly Shotgun preview;
         internal bool dirty;
-        internal int Count => items.Length;
-        internal Relic Item(int index) => items[index];
+        internal bool IsNew(int key)=>p.unread.Contains(key);
+        internal void Seen(int key)=>p.unread.Remove(key);
+        internal int Unread=>p.unread.Count;
 
         internal Draft(VillagePopulation population)
         {
             p=population;
             initialShards=p.loadout.rack.shards;
             initialItems=p.loadout.rack.items.Count;
-            items=p.bag.ToArray();
-            choices=new byte[items.Length];
+            revision=p.inventoryRevision;
             original=p.parts;
             parts=original.Copy();
             build=p.loadout.Copy();
@@ -81,40 +96,27 @@ internal sealed partial class VillagePopulation
         {
             dirty|=changed;
             build.Install(parts,preview);
-            if(p.shooter?.RunGun.relic==build.rare) preview.sample=p.shooter.RunGun.sample;
+            if(p.shooter?.RunGun.relic==build.rare)
+            {
+                preview.sample=p.shooter.RunGun.sample;
+                preview.secondSide=p.shooter.RunGun.secondSide;
+            }
         }
 
-        bool Replay(int index,int value,bool apply)
+        internal bool Mount(int id,GunNode node,int side,int slot)
         {
-            var next=original.Copy();
-            for(int i=0;i<items.Length;i++)
-            {
-                var item=items[i];
-                int choice=i==index ? value : choices[i];
-                if(choice==1 && !next.Unlock(item)) return false;
-            }
-            if(!apply) return true;
-            if(index>=0)
-            {
-                choices[index]=(byte)value;
-                if(value==1) build.Equip(items[index].Part);
-            }
-            parts=next;
-            if(!build.manual && index>=0 && items[index].Part==GunPart.Blast) build.Automatic(parts);
+            if(side<0 || side>1 || slot<0 || slot>=ArtifactRack.Slots ||
+                node==GunNode.Mechanism || node==GunNode.Receiver && slot>=parts.Slots ||
+                id< -1 || id>=Rack.items.Count || id>=0 && Rack.items[id].node!=node ||
+                Rack.At(node,side,slot)==id) return false;
+            build.manual=true;
+            Rack.Put(node,side,slot,id);
             Refresh();
             return true;
         }
 
-        internal bool Allowed(int i,int to) => to>=0 && to<=1 && Replay(i,to,false);
-        internal bool Choose(int i,int to)
-        {
-            if(i<0 || i>=Count || to<0 || to>1 || choices[i]==to) return false;
-            return Replay(i,to,true);
-        }
-
         internal void BreachPair()
         {
-            for(int i=0;i<Count;i++) if(items[i].component && choices[i]==0) Choose(i,1);
             if(build.rare==GunRelic.Exchange) build.rare=GunRelic.None;
             build.Automatic(parts);
             Refresh();
@@ -122,13 +124,11 @@ internal sealed partial class VillagePopulation
 
         internal bool Commit(Shotgun gun)
         {
-            if(!dirty || p.parts!=original || items.Length!=p.bag.Count || p.Ended ||
+            if(!dirty || p.parts!=original || revision!=p.inventoryRevision || p.Ended ||
                 initialShards!=p.loadout.rack.shards || initialItems!=p.loadout.rack.items.Count) return false;
-            for(int i=0;i<Count;i++) if(items[i]!=p.bag[i]) return false;
-            if(!Replay(-1,0,true)) return false;
             p.parts=parts;
             p.loadout=build.Copy();
-            for(int i=Count-1;i>=0;i--) if(choices[i]!=0) p.bag.RemoveAt(i);
+            p.inventoryRevision++;
             p.Assemble(gun);
             p.world?.sound?.Cue("Arc",.42f);
             dirty=false;
@@ -138,13 +138,42 @@ internal sealed partial class VillagePopulation
 
     RunParts parts=new();
     RunLoadout loadout=new();
-    internal void Apply(Relic item)
+    int inventoryRevision;
+    readonly System.Collections.Generic.HashSet<int> unread=new();
+    // Порядковый номер пластины в стойке постоянен. У карт и деталей отдельные диапазоны.
+    internal static int PartKey(GunPart part)=>-10000-(int)part;
+    internal static int BodyKey(GunCard body)=>-20000-(int)body;
+    internal static int ShellKey(GunCard shell)=>-30000-(int)shell;
+    internal int UnreadCount=>unread.Count;
+
+    internal bool Apply(Relic item)
     {
-        if(!parts.Unlock(item)) return;
-        if(item.Part==GunPart.Power) loadout.UnlockPair(parts.power-1);
-        loadout.Equip(item.Part);
-        if(!loadout.manual && item.Part is GunPart.Slot or GunPart.Power or GunPart.Blast)
-            loadout.Automatic(parts);
+        if(item.collected)return false;
+        item.collected=true;
+        if(shooter?.RunGun.nodes is NodeWeapon nodes)return nodes.Collect(item.id);
+        var rack=loadout.rack;
+        int first=rack.items.Count;
+        var bundle=item.Plate();
+        if(bundle!=null)rack.Add(bundle);
+        else if(item.Part==GunPart.Power && parts.power>=ArtifactRack.Slots)
+            loadout.UnlockPair(ArtifactRack.Slots);
+        else
+        {
+            if(!parts.Unlock(item))return false;
+            if(item.Part==GunPart.Power)loadout.UnlockPair(parts.power-1);
+            else if(item.Part==GunPart.Substance)unread.Add(BodyKey(GunMaterial.Body(item.substance)));
+            else if(RunParts.Shell(item.Part)!=GunCard.Empty)unread.Add(ShellKey(RunParts.Shell(item.Part)));
+            else unread.Add(PartKey(item.Part));
+            if(!loadout.manual && item.Part is GunPart.Slot or GunPart.Power or GunPart.Blast)
+                loadout.Automatic(parts);
+        }
+        for(int i=first;i<rack.items.Count;i++)unread.Add(i);
+        inventoryRevision++;
+        if(shooter!=null)Assemble(shooter.RunGun);
+        return true;
     }
-    internal void Assemble(Shotgun gun) => loadout.Install(parts,gun);
+    internal void Assemble(Shotgun gun)
+    {
+        if(gun.nodes==null)loadout.Install(parts,gun);
+    }
 }

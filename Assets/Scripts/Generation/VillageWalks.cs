@@ -54,13 +54,15 @@ internal sealed partial class VillagePlan
         }
     }
 
-    int WalkHeight(int x,int z)
+    internal int WalkHeight(int x,int z)
     {
         var site=new Site(this,x,z);
-        if(site.asphalt || OnBridge(x,z)) return HighwayY;
+        if(OnBridge(x,z)) return HighwayY;
+        if(site.asphalt) return RoadDeck(x,z)-(HighwaySurface(x,z,site.track)==0 ? 1 : 0);
         if(Pier(x,z)) return WaterLine+2;
-        int h=Elevation(x,z,site,out int surface);
-        return site.DirtRoad && surface==0 ? h+TrackSurface(x,z,site,out _,out _,out _) : h;
+        float h=SurfaceHeight(x,z,site,out int surface);
+        if (site.DirtRoad && surface==0) h+=TrackSurface(x,z,site,out _,out _,out _);
+        return Mathf.RoundToInt(h);
     }
 
     internal Walk WalkTo(int home,StreetPlace place,int seat)
@@ -94,8 +96,8 @@ internal sealed partial class VillagePlan
         if(place.pier ? lane!=lanes[1] : yards[home].street!=place.street)
             return route.Reject("Нет пути по этой улице",gate);
         var dest=place.seats[seat]-Vector3Int.up;
-        var bank=lanes[6];
-        int target=place.pier?bank.axis[bank.start]:lane.S(dest.x,dest.z);
+        var bank=BankPath;
+        int target=place.pier?bank.axis[bank.from]:lane.S(dest.x,dest.z);
         CrossVerge(s,gate,Road(s));
         int delta=Math.Sign(target-s);
         for(int u=s;u!=target;u+=delta) route.Add(Road(u));
@@ -103,7 +105,7 @@ internal sealed partial class VillagePlan
         if(place.pier)
         {
             if(!data.bankAccess) return route.Reject("Спуск к берегу закрыт",Road(target));
-            for(int z=bank.start;z<=bank.end;z++)
+            for(int z=bank.from;z!=bank.to+riverSide;z+=riverSide)
             {
                 int x=bank.axis[z];
                 route.Add(new Vector3Int(x,WalkHeight(x,z),z));

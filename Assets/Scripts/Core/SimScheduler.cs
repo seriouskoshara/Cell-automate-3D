@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 
 // Расписание симуляции: уровни по расстоянию до персонажа (Full/Reduced), сон чанков
@@ -9,6 +11,7 @@ public class SimScheduler
 
     // Кольцо замороженных колонок вокруг выгруженных, в чанках (минимум 1)
     public int borderRing = 1;
+    internal const int ReducedRings = 2;
 
     readonly int layer;
     readonly bool[] colFrozen;
@@ -21,6 +24,8 @@ public class SimScheduler
         c = ctx; w = ctx.w;
         layer = w.ncx * w.ncz;
         colFrozen = new bool[layer];
+        queued = new bool[w.chunkCount];
+        check = CheckInert;
     }
 
     public int SleepingCount()
@@ -74,7 +79,8 @@ public class SimScheduler
     // Определить, какие чанки считаются в этом тике. Возвращает число активных.
     // Выгруженные и замороженные (буферное кольцо) не считаются. Спящие не считаются.
     // Full: в радиусе fullRadius чанков по горизонтали от точки отсчёта.
-    // Reduced: остальные, раз в period тиков со сдвигом по номеру чанка.
+    // Reduced: раз в period тиков со сдвигом по номеру чанка.
+    // Дальше двух колонок за Full статичные участки ждут события.
     public int Update(int tick, int fx, int fz, int fullRadius, int period, bool levels, bool sleep)
     {
         if (period < 1) period = 1;
@@ -126,8 +132,20 @@ public class SimScheduler
             }
             else
             {
-                w.chunkReduced[ch] = true;
                 bool due = ((tick + ch) % period) == 0;
+                // Распределяем вход в сон по тем же фазам, что и Reduced.
+                // Массу и смеси сначала должен проверить обычный проход.
+                if (due && sleep && w.Windowed && dh-fullRadius>ReducedRings &&
+                    w.mass.Page(ch)==null && !w.HasMixturePage(ch) &&
+                    w.materials.Passive(w,ch,c.reg.n))
+                {
+                    w.chunkActive[ch] = false;
+                    w.chunkSleep[ch] = true;
+                    w.chunkQuiet[ch] = 0;
+                    w.chunkMul[ch] = 1;
+                    continue;
+                }
+                w.chunkReduced[ch] = true;
                 w.chunkActive[ch] = due;
                 w.chunkMul[ch] = due ? (byte)Mathf.Min(period, 255) : (byte)1;
                 if (due) count++;
@@ -136,21 +154,62 @@ public class SimScheduler
         return count;
     }
 
-    // В конце тика: счётчик тихих тиков у обработанных чанков и решение о сне
-    public void UpdateSleep(int sleepAfter, bool fullFlow = true)
+    // Очередь общая для Full и Reduced. Если откладывать проверку до
+    // очередного активного тика, дальний чанк ждал бы ещё целый период.
+    const int ChecksPerFrame = 16;
+    readonly Queue<int> pending = new();
+    readonly bool[] queued;
+    readonly int[] candidates = new int[ChecksPerFrame];
+    readonly bool[] results = new bool[ChecksPerFrame];
+    readonly System.Action<int> check;
+
+    void CheckInert(int i) => results[i] = IsInert(candidates[i]);
+
+    public void UpdateSleep(int sleepAfter, bool fullFlow = true) =>
+        UpdateSleep(sleepAfter, fullFlow, 1, null, false);
+
+    internal void UpdateSleep(int sleepAfter, bool fullFlow, int frameSteps,
+        ParallelOptions parallel, bool indexed = true)
     {
         for (int ch = 0; ch < w.chunkCount; ch++)
         {
-            if (!w.chunkActive[ch]) continue;
-            if (w.chunkEvent[ch]) continue;
-            w.chunkQuiet[ch]++;
-            if (w.chunkQuiet[ch] >= sleepAfter)
+            if (!w.chunkActive[ch] || w.chunkEvent[ch]) continue;
+            if (++w.chunkQuiet[ch] < sleepAfter) continue;
+            // Тихий тик без расчёта воды не подтверждает равновесие.
+            if (!fullFlow && !w.chunkReduced[ch] && c.ops.chunkLiquid[ch]) continue;
+            // После нормализации отсутствие возможных партнёров позволяет
+            // не занимать очередь поклеточной проверки даже для дерева и земли.
+            if (indexed && w.materials.Passive(w,ch,c.reg.n))
             {
-                // Тихий тик без расчёта воды не подтверждает равновесие.
-                if (!fullFlow && !w.chunkReduced[ch] && c.ops.chunkLiquid[ch]) continue;
-                if (IsInert(ch)) { w.chunkSleep[ch] = true; w.chunkQuiet[ch] = 0; }
-                else w.chunkQuiet[ch] = -40;
+                w.chunkSleep[ch] = true;
+                w.chunkQuiet[ch] = 0;
+                continue;
             }
+            if (queued[ch]) continue;
+            queued[ch] = true;
+            pending.Enqueue(ch);
+        }
+
+        int count = 0, budget = Mathf.Max(1, ChecksPerFrame / Mathf.Max(1, frameSteps));
+        while (pending.Count != 0 && count < budget)
+        {
+            int ch = pending.Dequeue();
+            queued[ch] = false;
+            // Записи, пробуждение соседей и смена слота сбрасывают chunkQuiet.
+            if (!w.chunkLoaded[ch] || w.chunkSleep[ch] || w.chunkEvent[ch] ||
+                w.chunkQuiet[ch] < sleepAfter || !(w.chunkActive[ch] || w.chunkReduced[ch])) continue;
+            if (!fullFlow && !w.chunkReduced[ch] && c.ops.chunkLiquid[ch]) continue;
+            candidates[count++] = ch;
+        }
+
+        // В этой фазе мир уже не меняется. Результаты публикуем после барьера.
+        if (parallel != null && count >= 4) Parallel.For(0, count, parallel, check);
+        else for (int i = 0; i < count; i++) CheckInert(i);
+        for (int i = 0; i < count; i++)
+        {
+            int ch = candidates[i];
+            if (results[i]) { w.chunkSleep[ch] = true; w.chunkQuiet[ch] = 0; }
+            else w.chunkQuiet[ch] = -40;
         }
     }
 

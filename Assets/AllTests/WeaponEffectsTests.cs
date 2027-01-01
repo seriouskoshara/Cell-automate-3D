@@ -11,6 +11,10 @@ internal static class WeaponEffectsTests
 
     internal static void Run(MaterialLibrary lib,MaterialRegistry reg,StringBuilder report)
     {
+        ImpactWaveTests.Run(lib,reg);
+        report.AppendLine("PASS Ударная волна • деформация, пересечение, пробоина и попадание в жителя без волны");
+        FreeParticles.TestDebrisMotion(lib,reg);
+        report.AppendLine("PASS Полигон • повтор, отскок, скольжение, опора, столкновения и возврат вещества");
         Neon(lib,reg,report);
         byte stone=GunMaterial.Resolve(GunCard.Stone,lib,reg);
         byte sand=GunMaterial.Resolve(GunCard.Sand,lib,reg);
@@ -27,7 +31,7 @@ internal static class WeaponEffectsTests
         Mount(GunNode.Barrel,0,new(GunOp.Timer),new(GunOp.SideTrail,water),new(GunOp.Split,4),new(GunOp.Merge));
         var shot=gun.Build(0);
         var r=shot.round;
-        Check(shot.Count==1 && r.ImpactDamage==30 && r.radius==4 && r.volume==2 && r.power==64 &&
+        Check(shot.Count==1 && r.ImpactDamage==100 && r.radius==4 && r.volume==2 && r.power==64 &&
             r.Mass==2 && r.toughness==lib.materials[stone].ImpactStrength*2 && r.spread==.6f &&
             r.elasticity==.6f && r.TimerSeconds==.6f && r.Rate==2 && r.Coating==2,"свойства колодки и слияние");
         float amount=0;
@@ -157,8 +161,11 @@ internal static class WeaponEffectsTests
             Mount(GunNode.Barrel,0,new(GunOp.Timer),new(GunOp.Guide));
             Fire(GunCard.Spray,water);
             Check(proj.Count==1 && particles.count==0,"ожидание таймера у стены");
+            Check(proj.Effects.pulseCount==0 && proj.Effects.trailCount>0,"волна до срабатывания таймера");
             for(int j=0;j<6;j++) proj.Step(.05f);
             Check(proj.Count==0 && particles.count==4 && particles.Position(0).x>15,"конус после таймера");
+            Check(proj.Effects.pulseCount==1 && proj.Effects.pulses[0].shell==GunCard.Spray &&
+                proj.Effects.trailCount==0,"повтор трассы или пропуск волны после таймера");
             Reset();
             Mount(GunNode.Barrel,0,new(GunOp.Timer),new(GunOp.Immediate));
             Fire(GunCard.Deposit,sand);
@@ -187,6 +194,9 @@ internal static class WeaponEffectsTests
             Mount(GunNode.Receiver,0,new(GunOp.Volume,8),new(GunOp.Strength,2));
             Fire(GunCard.Reflector,stone);
             Check(proj.Count==1 && proj.Position(0).x<16,"отражение");
+            var bounce=proj.Effects.pulses[0];
+            Check(proj.Effects.pulseCount==1 && bounce.axis.x<0 && bounce.shell==GunCard.Reflector,
+                "искры отскока должны следовать отражённой ветви");
             float x=proj.Position(0).x;
             proj.Step(.05f);
             Check(proj.Count==1 && proj.Position(0).x<x && proj.Charge(0)==4,
@@ -278,15 +288,17 @@ internal static class WeaponEffectsTests
             Check(proj.Effects.trailCount==0,"сброс следа");
             ops.Create(src,stone);
             int made=fp.Explode(10,14,16,2,512,1,velocity,proj.Effects,Color.cyan);
-            Check(made==1 && fp.FragmentLight(0).a!=0 && proj.Effects.cellCount==1,
-                "свечение обломка и отпечаток выбитой клетки");
+            proj.Effects.waves.Evaluate();
+            Check(made==1 && fp.FragmentLight(0).a!=0 && proj.Effects.cellCount==0 && proj.Effects.waves.Count==0,
+                "свет должен остаться на обломке, место выбитой клетки пустое");
             fp.Clear();
             proj.Clear();
             ops.Create(src,stone);
             ops.Create(dst,stone);
             made=fp.Explode(10,14,16,3,512,1,velocity,proj.Effects,Color.cyan);
-            Check(made==2 && proj.Effects.cellCount==1 &&
-                proj.Effects.cells[0].position==new Vector3(10.5f,14.5f,16.5f),"отпечаток из глубины стены");
+            proj.Effects.waves.Evaluate();
+            Check(made==2 && proj.Effects.cellCount==0 && proj.Effects.waves.Count==0,
+                "свет на месте уничтоженных слоёв стены");
             fp.Clear();
             ops.Create(src,stone);
             fp.Explode(10,14,16,2,512,1,velocity);
@@ -327,9 +339,23 @@ internal static class WeaponEffectsTests
             Check(proj.Effects.cellCount==proj.Effects.cells.Length,"лимит световых копий");
             for(int i=0;i<8;i++)proj.Step(.05f);
             Check(proj.Effects.cellCount==0 && ops.weaponResidue==null,"затухание следов");
+            var fx=proj.Effects;
+            void Burst(Vector3 at,Color tint)=>fx.Burst(at,velocity,tint,GunCard.Blast,4,0);
+            Burst(start,Color.green);
+            Burst(start,Color.green);
+            Burst(start,Color.red);
+            proj.Step(0);
+            Check(fx.pulseCount==2 && fx.pulses[0].age==0 && fx.pulses[1].color==Color.red,
+                "разные оттенки залпа или пауза");
+            for(int i=0;i<64;i++)Burst(start+Vector3.right*i*2,Color.cyan);
+            Check(fx.pulseCount==fx.pulses.Length,"лимит фронтов");
+            for(int i=0;i<8;i++)proj.Step(.05f);
+            Check(fx.pulseCount==0,"фронты не погасли");
+            Burst(start,Color.red);
             ops.TrackShot(src,water,Color.cyan);
             Check(ReferenceEquals(ops.weaponResidue,residue) && residue.Count==1,"повторное использование буфера реакций");
             proj.Clear();
+            Check(fx.pulseCount==0,"вспышки остались после перезапуска");
             var reactive=new GunRound{body=GunMaterial.Body(acid),effect=stone,payload=GunCard.Blast,trigger=GunCard.Contact};
             proj.Spawn(start,Vector3.right,default,reactive);
             for(int j=0;j<60 && proj.Count>0;j++)proj.Step(.05f);
@@ -482,7 +508,20 @@ internal static class WeaponEffectsTests
                 sum+=q;
             });
             Check(core==8 && rock==249 && (sum/257-center).sqrMagnitude<.0001f,"ядро и центр сжатия");
+            // Повторный удар попадает уже в отдельный предмет. Отслеживаем
+            // конкретный воксель во время падения, не привязывая волну к стене.
+            var surface=new Vector3Int(12,14,16);
+            var waves=shots.Effects.waves;
+            waves.Clear();
+            using(waves.Begin(surface,Vector3Int.left)) { }
+            Check(waves.Count>0 && BodyManager.IsBodyCell(w,surface.x,surface.y,surface.z),
+                "нет контакта с поверхностью подвижного шара");
             for(int j=0;j<16;j++) shots.Step(.02f);
+            waves.Evaluate();
+            int displaced=0;
+            manager.DrawRange((q,id,rotation,scale)=>{if(scale!=Vector3.one)displaced++;},waves);
+            Check(displaced>0 && displaced<257 && !waves.TryCell(surface,out _),
+                "деформация не движется вместе с предметом");
             sum=default;
             manager.DrawRange((q,id)=>sum+=q);
             float drop=center.y-sum.y/257;
@@ -548,15 +587,18 @@ internal static class WeaponEffectsTests
                 w.rangeBodies.CloseRange();
                 Wall();
                 enemy.life.settings.physical=0;
+                // Мишень должна пережить первый удар, чтобы заметить повторный урон и проверить тягу.
+                enemy.life.settings.maxHP=200;
+                enemy.life.Reset();
                 enemy.pos=new Vector3(12,11.5f,16.5f)*.25f;
                 Fire(GunCard.Compressor,stone);
-                Check(enemy.life.HP==70 && enemy.life.impulse.x<0,
+                Check(enemy.life.HP==100 && enemy.life.impulse.x<0,
                     $"двойной удар или толчок наружу при прямом контакте • {enemy.life.HP} / {enemy.life.impulse}");
                 before=enemy.pos;
                 enemy.Step(.02f,0,.25f,0,0,false);
                 Check(enemy.pos.x<before.x && enemy.pos.y<=before.y+.05f,
                     $"враг застрял в новом теле или вытолкнут вверх • {before} → {enemy.pos}");
-                report.AppendLine("PASS Один прямой удар камнем 30 HP, захват по радиусу с бронёй и модификатором 11,25 HP, движение к шару, стрелок и дальняя цель целы");
+                report.AppendLine("PASS Один прямой удар камнем 100 HP, захват по радиусу с заданной базой 30 HP, бронёй и модификатором 11,25 HP, движение к шару, стрелок и дальняя цель целы");
             }
             finally {combat.Clear();hero.Dispose();}
         }

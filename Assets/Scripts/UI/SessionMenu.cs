@@ -4,21 +4,32 @@ using static GunPaint;
 using UnityEngine.InputSystem;
 #endif
 
-internal enum MenuPage { Game, Settings, Map, Residents, Workshop }
+internal enum MenuPage { Game, Settings, Materials, Map, Residents, Workshop, Debris, Mutations }
 
 // Общие кнопки для панелей со свободными координатами и с GUILayout.
 internal static class MenuControls
 {
-    static readonly Color tile=new Color32(38,57,60,255);
     static GUIStyle measure;
     static readonly GUIContent content=new();
-    internal static bool Key(Rect r,string title,bool active=false,int size=14)
+    internal static bool Key(Rect r,string title,bool active=false,int size=14,bool enabled=true,bool main=false)
     {
-        bool over=r.Contains(Event.current.mousePosition);
-        bool pressed=GUI.Button(r,GUIContent.none,GUIStyle.none);
-        Box(r.x,r.y,r.width,r.height,active?Gold:over?Edge:tile);
-        Label(r.x+3,r.y,r.width-6,r.height,title,active?Ink:Text,size,active,TextAnchor.MiddleCenter);
+        enabled&=GUI.enabled;
+        bool over=enabled && r.Contains(Event.current.mousePosition);
+        bool pressed=enabled && GUI.Button(r,GUIContent.none,GUIStyle.none);
+        Face(r,active,over,enabled,main);
+        var color=!enabled?Soft:main?Ink:active?Gold:over?Mint:Text;
+        Label(r.x+4,r.y,r.width-8,r.height,title,color,size,active || main,TextAnchor.MiddleCenter);
         return pressed;
+    }
+
+    internal static void Face(Rect r,bool active,bool over,bool enabled=true,bool main=false)
+    {
+        var accent=active || main?Gold:Mint;
+        var edge=!enabled?Panel:over?Text:active || main?accent:Edge;
+        var fill=!enabled?Panel:main?over?XenoHud.Cream.gamma:Gold:active || over?
+            Color.Lerp(Ink,accent,over?.22f:.14f):Tile;
+        XenoMenu.Card(r,fill,edge);
+        if(active && enabled)Box(r.x,r.y+7,3,r.height-8,accent);
     }
 
     static Rect Area(string title,GUILayoutOption[] options)
@@ -35,15 +46,42 @@ internal static class MenuControls
     internal static bool Choice(bool selected,string title,params GUILayoutOption[] options)=>
         Key(Area(title,options),title,selected)?!selected:selected;
 
-    internal static bool Toggle(bool value,string title)
+    internal static bool Toggle(bool value,string title) =>
+        Toggle(Area(title,System.Array.Empty<GUILayoutOption>()),value,title);
+
+    internal static bool Toggle(Rect r,bool value,string title)
     {
-        var r=Area(title,System.Array.Empty<GUILayoutOption>());
         if(GUI.Button(r,GUIContent.none,GUIStyle.none))value=!value;
-        if(r.Contains(Event.current.mousePosition))Box(r.x,r.y,r.width,r.height,Panel);
-        Box(r.x+4,r.center.y-7,30,14,value?Mint:Edge);
-        Box(r.x+(value?22:6),r.center.y-5,10,10,value?Ink:Soft);
-        Label(r.x+43,r.y,r.width-45,r.height,title,value?Text:Soft);
+        bool over=GUI.enabled && r.Contains(Event.current.mousePosition);
+        Box(r.x,r.y,r.width,r.height,over?Tile:Panel);
+        float x=r.xMax-44,y=r.center.y-8;
+        var color=value?Mint:Soft;
+        XenoMenu.Card(new Rect(x,y,36,16),value?Color.Lerp(Ink,Mint,.2f):Ink,over?Text:color);
+        Box(x+(value?20:4),y+4,12,8,color);
+        Label(r.x+9,r.y,r.width-59,r.height,title,value?Text:Soft,14);
         return value;
+    }
+
+    static GUIStyle thumb;
+    internal static float Slider(float value,float min,float max)
+    {
+        return Slider(GUILayoutUtility.GetRect(40,26,GUILayout.ExpandWidth(true)),value,min,max);
+    }
+
+    internal static float Slider(Rect r,float value,float min,float max)
+    {
+        thumb??=new GUIStyle(GUIStyle.none){fixedWidth=10,fixedHeight=24};
+        float result=GUI.HorizontalSlider(r,value,min,max,GUIStyle.none,thumb);
+        if(Event.current.type==EventType.Repaint)
+        {
+            float t=Mathf.InverseLerp(min,max,result);
+            var track=new Rect(r.x+5,r.center.y-4,r.width-10,8);
+            XenoMenu.Meter(track,t,Ice);
+            float x=track.x+t*track.width;
+            Box(x-5,r.center.y-10,10,20,Ink);
+            Box(x-3,r.center.y-9,6,18,r.Contains(Event.current.mousePosition)?Gold:Mint);
+        }
+        return result;
     }
 
     internal static int Grid(int index,string[] titles,int columns=2)
@@ -93,56 +131,65 @@ internal static class MenuControls
 // Все вкладки используют одну область. Ввод в верхней полосе не попадает в мир.
 internal static class GameTabs
 {
-    internal static float Height=>Mathf.Round(Mathf.Clamp(Screen.height*.058f,46,74));
+    internal static float Height=>Mathf.Round(Mathf.Clamp(Screen.height*.073f,54,Mathf.Clamp(Screen.width/16f,54,82)));
     internal static Rect Body=>new(0,Height,Screen.width,Screen.height-Height);
-    static readonly string[] titles={"В игру","Настройки","Карта","Профайлер жителей","Мастерская"};
-    static readonly string[] shortcuts={"Esc","F4","M","F8","G"};
-    static readonly float[] widths={.15f,.2f,.15f,.29f,.21f};
-    internal static MenuPage? Draw(MenuPage current,bool residents,bool workshop,bool enabled,bool back,
-        out bool openMaterials)
+    static readonly string[] titles={"В игру","Настройки","Материалы и реакции","Карта","Профайлер жителей","Мастерская","Полигон","Мутации"};
+    static readonly string[] shortcuts={"Esc","F4","F3","M","F8","G","F2","F7"};
+    static readonly float[] widths={.096f,.126f,.173f,.086f,.163f,.134f,.106f,.116f};
+    static readonly Color[] accents={Mint,Ice,Mint,Ice,Gold,Copper,Ice,Copper};
+
+    internal static MenuPage? Draw(MenuPage current,bool residents,bool workshop,bool enabled,bool back)
     {
         float h=Height;
-        bool pause=current==MenuPage.Game;
-        float width=Mathf.Min(Screen.width,h*(pause?26:22));
+        float width=Mathf.Min(Screen.width,h*25);
         float x=(Screen.width-width)*.5f;
-        float materialsWidth=pause?width*.16f:0;
-        width-=materialsWidth;
-        openMaterials=false;
-        int font=Mathf.RoundToInt(Mathf.Clamp(width/72,13,h*.32f));
-        bool keys=width>=860;
+        int font=Mathf.RoundToInt(Mathf.Clamp(width/85,11,h*.25f));
+        bool keys=width>=1020,script=width>=660;
         Box(0,0,Screen.width,h,Ink);
         Box(0,h-1,Screen.width,1,Edge);
+        var words=XenoMenu.Words;
         MenuPage? result=null;
-        for(int i=1;i<=5;i++)
+        for(int i=1;i<=titles.Length;i++)
         {
-            int k=i%5;
-            if(k==0 && pause)
-            {
-                var button=new Rect(x+2,4,materialsWidth-4,h-8);
-                openMaterials=MenuControls.Key(button,"Материалы",false,Mathf.Min(font,
-                    Mathf.Max(9,Mathf.FloorToInt(button.width/6))));
-                x+=materialsWidth;
-            }
+            int k=i%titles.Length;
             var id=(MenuPage)k;
             bool available=enabled && (id!=MenuPage.Residents || residents) && (id!=MenuPage.Workshop || workshop);
             bool active=current==id && k!=0;
             float w=width*widths[k];
-            var r=new Rect(x+2,4,w-4,h-8);
+            var r=new Rect(x+2,5,w-4,h-10);
             bool over=available && r.Contains(Event.current.mousePosition);
             if(available && GUI.Button(r,GUIContent.none,GUIStyle.none) && !active)result=id;
-            if(active || over)Box(r.x,r.y,r.width,r.height,active?new Color32(60,55,43,255):Panel);
-            if(active)Box(r.x,h-4,r.width,3,Gold);
-            Color tint=!available?new Color32(116,136,135,255):active?Gold:over?Mint:Text;
-            string name=width<760 && k==3?"Жители":k==0 && current!=MenuPage.Game?(back?"Назад":"Закрыть"):titles[k];
-            if(width<610 && k==0)name="Esc";
+            Color accent=available?accents[k]:Edge;
+            if(active || over || k==0)
+                XenoMenu.Card(r,Color.Lerp(Ink,accent,over?.18f:active?.13f:.06f),active || over?accent:Edge);
+            else Box(x+1,h*.24f,1,h*.52f,Edge);
+            if(active)Box(r.x+7,h-6,r.width-14,3,accent);
+            string name=width<500?shortcuts[k]:id switch {
+                MenuPage.Game=>width<590?"Esc":current==MenuPage.Game?"В игру":back?"Назад":"Закрыть",
+                MenuPage.Residents when width<1390=>"Жители",
+                MenuPage.Materials when width<1390=>"Материалы",
+                _=>titles[k]
+            };
+            float tx=x+10;
             if(keys)
             {
-                float pill=h*.68f;
-                Box(x+12,(h-pill*.72f)/2,pill,pill*.72f,active?Gold:Edge);
-                Label(x+12,0,pill,h,shortcuts[k],active?Ink:tint,font-2,true,TextAnchor.MiddleCenter);
-                Label(x+18+pill,0,w-pill-26,h,name,tint,font,true,TextAnchor.MiddleCenter);
+                float key=h*.54f;
+                XenoMenu.Card(new Rect(tx,h*.28f,key,h*.44f),active?accent:Panel,accent);
+                Label(tx,0,key,h,shortcuts[k],active?Ink:accent,font-1,true,TextAnchor.MiddleCenter);
+                tx+=key+9;
             }
-            else Label(x,0,w,h,name,tint,font,true,TextAnchor.MiddleCenter);
+            if(script)
+            {
+                string code=id switch {
+                    MenuPage.Settings=>words.settings,MenuPage.Materials=>words.materials,
+                    MenuPage.Map=>words.map,MenuPage.Residents=>words.residents,
+                    MenuPage.Workshop or MenuPage.Debris=>words.workshop,MenuPage.Mutations=>words.residents,_=>words.game
+                };
+                XenoMenu.Script(new Rect(tx,h*.12f,x+w-tx-3,h*.37f),code,accent,font+1);
+            }
+            float y=script?h*.43f:0;
+            Label(script?tx:x,y,script?x+w-tx-3:w,script?h*.43f:h,name,!available?Soft:active || over?accent:Text,
+                font,true,script?TextAnchor.MiddleLeft:TextAnchor.MiddleCenter);
             x+=w;
         }
         return result;
@@ -159,6 +206,8 @@ public partial class WorldController
     internal VillagePopulation.Inspector inspector;
     internal FieldWorkshop fieldWorkshop;
     WorldMapView map;
+    DebrisRange debrisRange;
+    MutationRange mutationRange;
     MenuPage menu;
     MenuPage? requestedPage;
     MenuPage afterWorkshop;
@@ -178,16 +227,49 @@ public partial class WorldController
         else if(Inspecting)LeaveMenu();
     }
     internal void OpenMap()=>SwitchMenu(MenuPage.Map);
+    internal static void TestGrowth(VillagePopulation.Creature c,int index)
+    {
+        if(!viewer || viewer.Population==null)return;
+        viewer.SwitchMenu(MenuPage.Mutations);
+        if(viewer.mutationRange==null)return;
+        viewer.Population.InspectGrowth(viewer.mutationRange,c,index);
+    }
     internal void CloseMap()
     {
         if(map!=null)SwitchMenu(returnToInspector?MenuPage.Residents:MenuPage.Game);
     }
 
-    // Состояние игры сохраняем на входе в меню, а не при каждом переходе.
-    // Инспектор живёт до выхода, чтобы сохранить выбор, ракурс и поиск.
+    MenuPage VisibleMenu=>debrisRange!=null?MenuPage.Debris:menu;
+
+    void OpenRange()
+    {
+        debrisRange=new DebrisRange(library,reg,fp,graphics.impactWaveStrength){CanEdit=CanEditGun};
+        if(fieldWorkshop!=null)fieldWorkshop.OpenRange(debrisRange);
+        else if(shooter?.RunGun.nodes is NodeWeapon nodes)debrisRange.OpenGraph(shooter.RunGun,nodes);
+        else if(menu==MenuPage.Workshop)shooter.OpenRange(debrisRange);
+        else debrisRange.OpenWeapon(shooter?.RunGun,shooter?.RunGun.Next??0);
+        debrisRange.SetModel(shooter?.MountedWeapon);
+    }
+
     void SwitchMenu(MenuPage next)
     {
-        if(next==menu || !ready || !Available(next) || EditingRules && next!=MenuPage.Game)return;
+        if(next==VisibleMenu || !ready || !Available(next))return;
+        // Из верстака стенд открывается поверх того же черновика.
+        // Подтверждение потребуется только при выходе из самой мастерской.
+        if(menu==MenuPage.Workshop && next==MenuPage.Debris)
+        {
+            if(fieldWorkshop?.CanOpenRange==false)return;
+            GUIUtility.hotControl=GUIUtility.keyboardControl=0;
+            OpenRange();
+            return;
+        }
+        if(menu==MenuPage.Workshop && debrisRange!=null)
+        {
+            debrisRange.Dispose();
+            debrisRange=null;
+            GUIUtility.hotControl=GUIUtility.keyboardControl=0;
+            if(next==MenuPage.Workshop)return;
+        }
         if(fieldWorkshop!=null)
         {
             afterWorkshop=next;
@@ -212,9 +294,21 @@ public partial class WorldController
         GUIUtility.hotControl=0;
         map?.Dispose();
         map=null;
+        debrisRange?.Dispose();
+        debrisRange=null;
         var previous=menu;
-        returnToInspector=Inspecting && next==MenuPage.Map;
+        if(previous==MenuPage.Mutations){mutationRange?.Dispose();mutationRange=null;}
+        if(previous==MenuPage.Materials)
+        {
+            ui.CloseRules();
+            // Подтверждённое при закрытии поле должно попасть в снимок карты или мастерской.
+            ApplyEditorChanges();
+        }
+        returnToInspector=Inspecting && next is MenuPage.Map or MenuPage.Mutations;
         menu=next;
+        if(menu==MenuPage.Mutations)mutationRange??=new MutationRange(weaponModel,library);
+        if(menu==MenuPage.Debris)OpenRange();
+        if(menu==MenuPage.Materials)ui.OpenMaterials(library,selected);
         pointerOverUI=true;
         if(shooter!=null)shooter.Editing=menu==MenuPage.Workshop && Population?.Run!=true;
         if(Inspecting || menu==MenuPage.Map && Population!=null)
@@ -237,7 +331,7 @@ public partial class WorldController
         }
         if(menu==MenuPage.Workshop && Population?.Run==true)
         {
-            fieldWorkshop=new FieldWorkshop(Population,shooter.RunGun,fp,library,reg);
+            fieldWorkshop=new FieldWorkshop(Population,shooter.RunGun,fp,library,reg,shooter.MountedWeapon);
             afterWorkshop=MenuPage.Game;
         }
         UpdateMenuPause();
@@ -252,10 +346,15 @@ public partial class WorldController
 
     void LeaveMenu()
     {
+        mutationRange?.Dispose();
+        mutationRange=null;
         requestedPage=null;
         if(menu==MenuPage.Game)return;
+        if(menu==MenuPage.Materials)ui.CloseRules();
         map?.Dispose();
         map=null;
+        debrisRange?.Dispose();
+        debrisRange=null;
         fieldWorkshop?.Dispose();
         fieldWorkshop=null;
         if(shooter!=null)shooter.Editing=false;
@@ -278,45 +377,53 @@ public partial class WorldController
     {
 #if ENABLE_INPUT_SYSTEM
         var kb=Keyboard.current;
+        bool f2=kb?.f2Key.wasPressedThisFrame==true;
+        bool f7=kb?.f7Key.wasPressedThisFrame==true;
+        bool f3=kb?.f3Key.wasPressedThisFrame==true;
         bool f4=kb?.f4Key.wasPressedThisFrame==true, f8=kb?.f8Key.wasPressedThisFrame==true;
         bool m=kb?.mKey.wasPressedThisFrame==true, g=kb?.gKey.wasPressedThisFrame==true;
-        bool esc=kb?.escapeKey.wasPressedThisFrame==true, reload=kb?.lKey.wasPressedThisFrame==true;
+        bool esc=kb?.escapeKey.wasPressedThisFrame==true, reload=kb?.lKey.wasPressedThisFrame==true || kb?.rKey.wasPressedThisFrame==true;
         bool held=Mouse.current?.leftButton.isPressed==true || Mouse.current?.rightButton.isPressed==true;
 #else
-        bool f4=Input.GetKeyDown(KeyCode.F4),f8=Input.GetKeyDown(KeyCode.F8);
+        bool f2=Input.GetKeyDown(KeyCode.F2);
+        bool f7=Input.GetKeyDown(KeyCode.F7);
+        bool f3=Input.GetKeyDown(KeyCode.F3),f4=Input.GetKeyDown(KeyCode.F4),f8=Input.GetKeyDown(KeyCode.F8);
         bool m=Input.GetKeyDown(KeyCode.M),g=Input.GetKeyDown(KeyCode.G);
-        bool esc=Input.GetKeyDown(KeyCode.Escape),reload=Input.GetKeyDown(KeyCode.L);
+        bool esc=Input.GetKeyDown(KeyCode.Escape),reload=Input.GetKeyDown(KeyCode.L) || Input.GetKeyDown(KeyCode.R);
         bool held=Input.GetMouseButton(0) || Input.GetMouseButton(1);
 #endif
         releaseMouse&=held;
         var next=requestedPage;
         requestedPage=null;
-        if(EditingRules)
-        {
-            if(menu!=MenuPage.Game)LeaveMenu();
-            return false;
-        }
+        if(debrisRange?.ReturnRequested==true)next=MenuPage.Workshop;
+        else if(menu==MenuPage.Workshop && debrisRange==null &&
+            (fieldWorkshop?.RangeRequested==true || shooter?.RangeRequested==true))next=MenuPage.Debris;
+        // Ссылки из песочницы и настроек ЛЭП открывают ту же вкладку с выбранным материалом.
+        if(ui.RulesOpen && menu!=MenuPage.Materials)next=MenuPage.Materials;
+        if(menu==MenuPage.Materials && !ui.RulesOpen && ui.EditorError==null)next=MenuPage.Game;
         if(fieldWorkshop?.Confirming==true)
         {
-            if(esc || g)fieldWorkshop.RequestClose();
+            if(esc || g && GUIUtility.keyboardControl==0)fieldWorkshop.RequestClose();
             next=null;
         }
         else
         {
-            bool typing=GUIUtility.keyboardControl!=0;
-            MenuPage? key=f4?MenuPage.Settings:f8?MenuPage.Residents:!typing && m?MenuPage.Map:
+            bool typing=GUIUtility.keyboardControl!=0 || ui.Typing;
+            MenuPage? key=f7?MenuPage.Mutations:f2?MenuPage.Debris:f3?MenuPage.Materials:f4?MenuPage.Settings:f8?MenuPage.Residents:!typing && m?MenuPage.Map:
                 !typing && g?MenuPage.Workshop:null;
             if(key.HasValue)next=key;
             if(Inspecting && (inspector.mapTarget!=null || inspector.mapPoint.HasValue))next=MenuPage.Map;
-            if(esc && menu!=MenuPage.Game || key==menu || map?.CloseRequested==true)
-                next=map!=null && returnToInspector?MenuPage.Residents:MenuPage.Game;
-            if(reload && !typing)fieldWorkshop?.Reload();
+            if(esc && (debrisRange?.Back()??fieldWorkshop?.Back())==true)esc=false;
+            // Esc в редакторе сначала закрывает список или отменяет ввод в поле.
+            if(esc && menu!=MenuPage.Game && !ui.RulesOpen || key==VisibleMenu || map?.CloseRequested==true)
+                next=debrisRange!=null && menu==MenuPage.Workshop?MenuPage.Workshop:
+                    (map!=null || mutationRange!=null) && returnToInspector?MenuPage.Residents:MenuPage.Game;
+            if(reload && !typing)debrisRange?.Reload();
         }
         var previous=menu;
         if(next.HasValue)SwitchMenu(next.Value);
         if(fieldWorkshop!=null)
         {
-            fieldWorkshop.Tick(Time.unscaledDeltaTime);
             if(fieldWorkshop.Finish())
             {
                 fieldWorkshop.Dispose();
@@ -331,22 +438,17 @@ public partial class WorldController
             JoinSimulation();
             UpdateMenuPause();
         }
-        // Карта и полевая мастерская работают со снимками. Остальным вкладкам
+        debrisRange?.Tick(Time.unscaledDeltaTime);
+        mutationRange?.Tick(Time.unscaledDeltaTime);
+        // Карта, полигон и полевая мастерская изолированы. Остальным вкладкам
         // нужна отрисовка игрового мира даже при нулевом шаге.
-        return map!=null || fieldWorkshop!=null;
+        return map!=null || fieldWorkshop!=null || debrisRange!=null || mutationRange!=null;
     }
 
     void DrawTabs()
     {
-        bool back=map!=null && returnToInspector;
-        var next=GameTabs.Draw(menu,Population!=null,CanEditGun,fieldWorkshop?.Confirming!=true,back,
-            out bool openMaterials);
-        if(openMaterials)
-        {
-            shooter?.StopAiming();
-            ui.OpenMaterials(library,selected);
-            return;
-        }
+        bool back=(map!=null || mutationRange!=null) && returnToInspector || debrisRange!=null && menu==MenuPage.Workshop;
+        var next=GameTabs.Draw(VisibleMenu,Population!=null,CanEditGun,fieldWorkshop?.Confirming!=true,back);
         if(next.HasValue)
         {
             if(next==MenuPage.Game && PauseTabs)
@@ -354,16 +456,23 @@ public partial class WorldController
                 if(Population?.Ended!=true)paused=false;
                 releaseMouse=true;
             }
-            else requestedPage=next==MenuPage.Game && back?MenuPage.Residents:next;
+            else requestedPage=next==MenuPage.Game && back?
+                (debrisRange!=null?MenuPage.Workshop:MenuPage.Residents):next;
         }
     }
 
     void DrawMenu()
     {
+        using var theme=new XenoMenu.Scope(GUI.skin);
         var area=GameTabs.Body;
-        switch(menu)
+        switch(VisibleMenu)
         {
             case MenuPage.Settings: graphicsPanel.Draw(this,ui,buildings?.village!=null?powerLines:null,area);break;
+            case MenuPage.Materials:
+                if(ui.EditorError!=null)XenoMenu.Banner(area,ui.EditorError,Red);
+                break;
+            case MenuPage.Debris: debrisRange.Draw(area);break;
+            case MenuPage.Mutations: mutationRange.Draw(area);break;
             case MenuPage.Map: map.Draw(area,true);break;
             case MenuPage.Residents: inspector.Draw(camCtl.cam);break;
             case MenuPage.Workshop:

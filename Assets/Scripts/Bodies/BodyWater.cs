@@ -94,6 +94,14 @@ public partial class BodyManager
             int i = fpList[q];
             if (!NearWater(i >> VoxelWorld.ChunkShift)) continue;
             anyLiquid=true;
+            // Метка чанка грубая: одна капля крови включает проверку даже
+            // для сухой стены рядом. Внутри слоя адреса четырёх соседей известны.
+            const int row=VoxelWorld.ChunkSize, mask=row-1;
+            int lx=i&mask, lz=(i>>VoxelWorld.ChunkBits)&mask;
+            var g=w.g;
+            if (lx>0 && lx<mask && lz>0 && lz<mask &&
+                !isLiq[g[i]] && !isLiq[g[i-1]] && !isLiq[g[i+1]] &&
+                !isLiq[g[i-row]] && !isLiq[g[i+row]]) continue;
             int x, y, z;
             w.Coords(i, out x, out y, out z);
             Fluid sample = SampleLiquid(i, x, y, z);
@@ -105,7 +113,7 @@ public partial class BodyManager
                     int nx = x + DX[d], nz = z + DZ[d];
                     if (!w.In(nx, y, nz)) continue;
                     int j = w.Idx(nx, y, nz);
-                    if (fp.Contains(j)) continue;
+                    if (!isLiq[w.g[j]] || fp.Contains(j)) continue;
                     Fluid neighbor = SampleLiquid(j, nx, y, nz);
                     if (neighbor.f <= 0f) continue;
                     sample.f = Mathf.Max(sample.f, neighbor.f);
@@ -148,13 +156,18 @@ public partial class BodyManager
         foreach (int i in fpList)
         {
             if ((fluidChunks[i >> VoxelWorld.ChunkShift] & NearLiquid)==0) continue;
+            const int stride=VoxelWorld.ChunkSize*VoxelWorld.ChunkSize;
+            int ly=(i>> (2*VoxelWorld.ChunkBits)) & VoxelWorld.ChunkMask;
+            // Не вызываем Coords, Idx и поиск по следу для сухих соседей.
+            if (ly>0 && ly<VoxelWorld.ChunkMask && !isLiq[w.g[i-stride]] && !isLiq[w.g[i+stride]]) continue;
             w.Coords(i, out int x, out int y, out int z);
             for (int dy = -1; dy <= 1; dy += 2)
             {
                 int ny = y + dy;
-                if (!w.In(x, ny, z)) continue;
-                int j = w.Idx(x, ny, z);
-                if (fp.Contains(j)) continue;
+                if ((uint)ny>=w.sy) continue;
+                int j = dy<0 ? (ly>0 ? i-stride : w.Idx(x,ny,z)) :
+                    (ly<VoxelWorld.ChunkMask ? i+stride : w.Idx(x,ny,z));
+                if (!isLiq[w.g[j]] || fp.Contains(j)) continue;
                 Fluid sample = SampleLiquid(j, x, ny, z);
                 if (sample.f > 0f) CacheSample(j,sample);
             }
@@ -195,12 +208,12 @@ public partial class BodyManager
             Vector3 com = b.rb.worldCenterOfMass;
             // Та же доля погружения, что у линейного сопротивления. Разные
             // скорости под краями тела создают момент, в том числе у створок.
-            float dragMass = b.rb.mass / b.pts.Length * Mathf.Clamp(waterDrag, 0, 1f/dt);
+            float dragMass = b.rb.mass / b.pointCount * Mathf.Clamp(waterDrag, 0, 1f/dt);
 
             Vector3 fsum = Vector3.zero;
             Vector3 tsum = Vector3.zero;
             float sub = 0f, displaced = 0f;
-            for (int k = 0; k < b.pts.Length; k++)
+            for (int k = 0; k < b.pointCount; k++)
             {
                 Vector3 p = m.MultiplyPoint3x4(b.pts[k]);
                 int x = Mathf.FloorToInt(p.x / vs), z = Mathf.FloorToInt(p.z / vs);
@@ -226,7 +239,7 @@ public partial class BodyManager
                 tsum += Vector3.Cross(p - com, f);
             }
 
-            b.subFrac = b.pts.Length > 0 ? sub / b.pts.Length : 0f;
+            b.subFrac = b.pointCount > 0 ? sub / b.pointCount : 0f;
             if (sub <= 0f) continue;
             b.fluidDens = displaced / sub;
             if (b.subFrac >= 1f) b.waterY = float.PositiveInfinity;

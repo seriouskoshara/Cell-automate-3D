@@ -44,19 +44,22 @@ public sealed class ActorSurface
     // Между Tick и просмотром слой уже мог перейти на другое тело.
     // Сохраняем только ненулевые вклады последнего расчёта в порядке ID материала.
     List<(int id,float walk,float jump,float reload)> factors;
+    TissueBody.ReactionStats local;
 
     internal void ExplainFactors(List<StatStep> steps,bool jump,bool reload)
     {
         var w=StatValue.Start(Stat.WalkFactor,1,steps,StatSource.Body);
         var j=jump ? StatValue.Start(Stat.JumpFactor,1,steps,StatSource.Body) : default;
         var r=reload ? StatValue.Start(Stat.ReloadFactor,1,steps,StatSource.Body) : default;
-        if(factors==null) return;
-        foreach(var f in factors)
+        if(factors!=null)foreach(var f in factors)
         {
             if(f.walk!=1) w=w.Apply(StatSource.Coating,StatOp.Multiply,f.walk,f.id,condition:StatCondition.Coated);
             if(jump && f.jump!=1) j=j.Apply(StatSource.Coating,StatOp.Multiply,f.jump,f.id,condition:StatCondition.Coated);
             if(reload && f.reload!=1) r=r.Apply(StatSource.Coating,StatOp.Multiply,f.reload,f.id,condition:StatCondition.Coated);
         }
+        if(local.Walk!=1)w.Times(StatSource.Body,local.Walk,StatCondition.Coated);
+        if(jump && local.Jump!=1)j.Times(StatSource.Body,local.Jump,StatCondition.Coated);
+        if(reload && local.Reload!=1)r.Times(StatSource.Body,local.Reload,StatCondition.Coated);
     }
 
     public float this[int id] => amount[id];
@@ -75,6 +78,7 @@ public sealed class ActorSurface
         BeginContact();
         factors?.Clear();
         Walk = Jump = Reload = 1;
+        local=default;
         steam = 0;
     }
 
@@ -85,14 +89,21 @@ public sealed class ActorSurface
         if (id > 0) amount[id] = Mathf.Clamp01(amount[id] + part);
     }
 
-    internal void Exchange(ActorSurface other, SurfaceCatalog catalog, float dt)
+    internal void Exchange(ActorSurface other, SurfaceCatalog catalog, float dt,
+        PlayerController self=null,PlayerController target=null)
     {
         for (int i = 1; i < catalog.profiles.Length; i++)
         {
             var p = catalog.profiles[i];
             if (p.transfer <= 0) continue;
             float diff = amount[i] - other.amount[i];
-            float moved = Mathf.Clamp(diff, -p.transfer*dt, p.transfer*dt);
+            float moved = Mathf.Clamp(diff*(p.role==SurfaceRole.Fire?1:.5f), -p.transfer*dt, p.transfer*dt);
+            if(moved==0)continue;
+            if(self!=null && target!=null && TissueBody.Local(p))
+            {
+                if(moved>0)target.life.tissue?.Splash(self.Bounds.center,(byte)i,moved,catalog);
+                else self.life.tissue?.Splash(target.Bounds.center,(byte)i,-moved,catalog);
+            }
             if (p.role == SurfaceRole.Fire)
             {
                 // Зажигание не гасит источник.
@@ -100,7 +111,6 @@ public sealed class ActorSurface
                 else amount[i] -= moved;
                 continue;
             }
-            moved = Mathf.Clamp(diff * .5f, -p.transfer*dt, p.transfer*dt);
             amount[i] -= moved;
             other.amount[i] += moved;
         }
@@ -112,6 +122,9 @@ public sealed class ActorSurface
         var profiles = c.profiles;
         int n = profiles.Length;
         byte fire = c.fire;
+        // A burning joint exchanges heat with its immediate neighbours only.
+        // Keep the summary for the HUD and touch transfer between actors.
+        bool globalFire=life.tissue==null;
         steam = Mathf.Max(0,steam-dt*.2f);
         bool washing = false;
         for (byte i = 1; i < n; i++)
@@ -135,8 +148,8 @@ public sealed class ActorSurface
         {
             if (amount[i] <= 0) continue;
             var role = profiles[i].role;
-            if (role == SurfaceRole.Sand) Coat(fire,-dt*amount[i]*5);
-            if (amount[fire] > 0 && (role == SurfaceRole.Frozen || (role == SurfaceRole.Ice && c.Pair(i,fire))))
+            if (globalFire && role == SurfaceRole.Sand) Coat(fire,-dt*amount[i]*5);
+            if (globalFire && amount[fire] > 0 && (role == SurfaceRole.Frozen || (role == SurfaceRole.Ice && c.Pair(i,fire))))
             {
                 float melt = Mathf.Min(amount[i], amount[fire]);
                 amount[i] -= melt;
@@ -144,7 +157,7 @@ public sealed class ActorSurface
                 Coat(c.water,melt);
             }
             if (role != SurfaceRole.Water) continue;
-            if (amount[fire] > 0 && c.Pair(i,fire))
+            if (globalFire && amount[fire] > 0 && c.Pair(i,fire))
             {
                 float need = amount[fire]*.2f;
                 float used = Mathf.Min(amount[i],need);
@@ -167,7 +180,7 @@ public sealed class ActorSurface
             }
         }
         float intensity = 1;
-        for (byte i = 1; i < n; i++)
+        if(globalFire)for (byte i = 1; i < n; i++)
         {
             if (amount[i] <= 0 || profiles[i].role != SurfaceRole.Fuel || amount[fire] <= 0 || !c.Pair(i,fire)) continue;
             intensity += amount[i];
@@ -188,7 +201,15 @@ public sealed class ActorSurface
             Reload *= reload;
             if(walk!=1 || jump!=1 || reload!=1)
                 (factors??=new List<(int,float,float,float)>(2)).Add((i,walk,jump,reload));
-            if (p.dps > 0) life.Hit(new ActorHit(p.dps*a*dt*(i == fire ? intensity : 1),p.type,c.names[i],center));
+            bool localDamage=life.tissue!=null && (p.role is SurfaceRole.Fire or SurfaceRole.Heat ||
+                p.role==SurfaceRole.Coating && p.type==DamageType.Chemical);
+            if (p.dps > 0 && !localDamage)
+                life.Hit(new ActorHit(p.dps*a*dt*(i == fire ? intensity : 1),p.type,c.names[i],center));
         }
+        local=life.tissue?.reaction??default;
+        if(life.tissue!=null && fire!=0)amount[fire]=Mathf.Clamp01(local.burning*.25f);
+        Walk*=local.Walk;
+        Jump*=local.Jump;
+        Reload*=local.Reload;
     }
 }

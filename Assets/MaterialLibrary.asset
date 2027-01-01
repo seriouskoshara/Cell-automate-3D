@@ -528,6 +528,22 @@ MonoBehaviour:
     flammability: 0
     size: 1
     bevel: 0.045
+  - id: 31
+    name: Blood
+    kind: 3
+    color: {r: 0.57, g: 0.018, b: 0.035, a: 1}
+    colorVariation: 0.16
+    density: 2.1
+    viscosity: 0.18
+    flowRange: 2
+    size: 1
+    roughness: 0.24
+    transmission: 0.16
+    fragmentSize: 1
+    fragmentStretch: 1
+    fragmentExtras: 0
+    customShotDamage: 1
+    shotDamage: 0
   rules:
   - enabled: 1
     materialX: Acid

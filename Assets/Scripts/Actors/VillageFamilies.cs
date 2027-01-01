@@ -38,6 +38,9 @@ internal sealed partial class VillagePopulation
         rng.Seed(1610,0);
         r.role=plan.data.roles[rng.Ri(plan.data.roles.Length)].id;
         r.years=r.age=r.role=="role.pensioner" ? 60+rng.Ri(20) : 25+rng.Ri(35);
+        if(plan.home.estate is EstatePlan estate && Array.Exists(plan.data.roles,role=>role.id==estate.vocation)){
+            r.role=estate.vocation;r.years=r.age=estate.age;
+        }
         r.GenerateLook(plan,plan.PlayerWidth-4);
         return r;
     }
@@ -57,6 +60,8 @@ internal sealed partial class VillagePopulation
             for(int i=0;i<family.Length;i++)
             {
                 var c=family[i];
+                if(i==0 && village.houses[f.lot].estate is EstatePlan estate)
+                    age=family.Length>2||family.Length>1&&!f.pair?Math.Max(estate.age,42):estate.age;
                 rng.Seed(1512+i,f.lot);
                 var r=c.resident=new Resident {id=c.root,lot=c.lot,present=true,home=c.position,
                     woman=i==0?woman:i==1 && f.pair?!woman:rng.Ri(2)==0,

@@ -43,6 +43,8 @@ public static class HouseFurniture
         return model;
     }
 
+    internal static BlockModel[] Utensils()=>Resources.LoadAll<BlockModel>("Утварь");
+    internal static int Variants(Role role)=>role<Role.Cup?2:Array.FindAll(Utensils(),m=>m.houseRole==role).Length;
     internal static Vector3Int Limit(Role role) => role switch
     {
         Role.Bed => new Vector3Int(13,12,8),
@@ -53,20 +55,46 @@ public static class HouseFurniture
         Role.Crate => new Vector3Int(5,4,4),
         Role.Heater => new Vector3Int(6,12,6),
         Role.Stool => StoolSize,
+        >=Role.Cup and <Role.Washstand or Role.Grinder or Role.Vice or >=Role.TeaThings and <Role.BedroomStorage=>new Vector3Int(10,11,7),
+        >=Role.Washstand=>new Vector3Int(14,20,16),
         _ => new Vector3Int(10,12,8)
     };
 
     public static string Hint(Role role)
     {
         var s = Limit(role);
+        if(role>=Role.Cup)return $"До {s.x} × {s.y} × {s.z} клеток. Фасад к +Z. Для масштаба 1:1 включите «Размер в клетках мира».";
         if (role==Role.Stand) return "Тумба под телевизор 7 × 4 × 4. Целые кубы, фасад к +Z.";
         return role == Role.Door
             ? "Полотно 9 × 14 × 1 от (0, 0, 0). Петля +Y на левом краю, Z = 0,5."
             : $"До {s.x} × {s.y} × {s.z} клеток. Целые кубы, фасад к +Z. У вариантов одной роли разные номера.";
     }
 
+    internal static BlockModel CopyUtensil(BlockModel source,MaterialLibrary library)
+    {
+        var copy=UnityEngine.Object.Instantiate(source);
+        copy.name=source.name;
+        if(copy.library==library)return copy;
+        // Отдельные стенды собирают собственную библиотеку с другим порядком материалов.
+        for(int i=0;i<copy.blocks.Count;i++){
+            var block=copy.blocks[i];
+            string id=copy.library.materials[block.materialId].name;
+            int local=library.materials.FindIndex(m=>m.name==id&&m.kind==MatKind.Solid);
+            if(local<=0)throw new ArgumentException($"Для предмета «{source.name}» нужен материал {id}");
+            block.materialId=local;
+            copy.blocks[i]=block;
+        }
+        copy.library=library;
+        return copy;
+    }
+
     public static BlockModel Create(MaterialLibrary library, Role role, int variant)
     {
+        if(role>=Role.Cup){
+            var original=Array.Find(Utensils(),m=>m.houseRole==role&&m.houseVariant==variant);
+            if(!original)throw new ArgumentException($"Нет предмета {role}-{variant}");
+            return CopyUtensil(original,library);
+        }
         int wood = library.materials.FindIndex(m => m.name == "Wood");
         int stone = library.materials.FindIndex(m => m.name == "Stone");
         int dirt = library.materials.FindIndex(m => m.name == "Dirt");
@@ -84,6 +112,9 @@ public static class HouseFurniture
             for (int i=x; i<x+width; i++)
                 model.blocks.Add(new BlockModel.Block { min=new Vector3(i,j,k), divisions=1, materialId=material });
         }
+        if(role==Role.TV)model.furnishing.support=BlockModel.Furnishing.Support.Surface;
+        if(role is Role.TV or Role.Radio or Role.Fridge or Role.Stove)model.furnishing.since=1;
+        model.furnishing.capacity=role switch { Role.Table or Role.Stand=>3,_=>0 };
         switch (role)
         {
             case Role.Door:
@@ -161,6 +192,31 @@ internal sealed class HouseCatalog : IDisposable
     readonly Dictionary<BlockModel,Finish[,,]> finishes = new();
     internal Finish[,,] Paint(BlockModel model) => finishes.TryGetValue(model,out var paint) ? paint : null;
     internal readonly byte wood, stone, dirt, glass;
+    internal readonly EstateCompositions compositions;
+    internal readonly BlockModel privyDoor,cellarDoor;
+    internal readonly IReadOnlyList<BlockModel> cellarStores;
+    BlockModel BoardDoor(MaterialLibrary library,bool vent)
+    {
+        var m=ScriptableObject.CreateInstance<BlockModel>();
+        generated.Add(m);
+        m.name=vent?"Дверь уборной":"Дверь погребицы";
+        m.furnitureKind=BlockModel.FurnitureKind.Door;
+        m.library=library;m.doorConfigured=true;
+        const int half=VillagePlan.YardDoorHalf,h=VillagePlan.YardDoorHeight;
+        m.door.pivot=new Vector3(0,h*.5f,.5f);
+        m.door.bothWays=false;m.door.openAngle=96;
+        m.door.customLock=true;m.door.lockPoint=new Vector3(2*half-.5f,8.5f,.5f);
+        int iron=library.materials.FindIndex(mat=>mat.name=="Steel");
+        for(int x=0;x<=2*half;x++)for(int y=0;y<h;y++){
+            if(vent&&Math.Abs(x-half)+Math.Abs(y-13)<=1)continue;
+            bool strap=x<=2&&(y==3||y==h-4)||x==2*half-1&&y==8;
+            var finish=strap?Finish.CastIron:vent?(x%3==0?Finish.Oak:Finish.Boards):
+                (x%3==0?Finish.Walnut:Finish.Log);
+            m.blocks.Add(new BlockModel.Block{min=new Vector3(x,y,0),divisions=1,
+                materialId=strap&&iron>0?iron:wood,houseFinish=(byte)finish});
+        }
+        return m;
+    }
 
     internal HouseCatalog(MaterialLibrary library, BlockModel[] models)
     {
@@ -182,25 +238,42 @@ internal sealed class HouseCatalog : IDisposable
                 throw new ArgumentException($"Проверьте модель {m.name}, материал и уникальность номера. " + HouseFurniture.Hint(m.houseRole));
             list.Add(m);
         }
+        var utensils=HouseFurniture.Utensils();
         foreach (var pair in choices)
         {
             var list=pair.Value;
             bool builtIn=list.Count==0;
-            if (builtIn)
-            for (int i=0;i<2;i++)
-            {
-                var m=HouseFurniture.Create(library,pair.Key,i);
-                generated.Add(m);
-                list.Add(m);
+            if(builtIn&&pair.Key>=Role.Cup){
+                foreach(var asset in utensils){
+                    if(asset.houseRole!=pair.Key)continue;
+                    var m=asset;
+                    if(asset.library!=library){m=HouseFurniture.CopyUtensil(asset,library);generated.Add(m);}
+                    if(!Valid(m,library)||list.Exists(other=>other.houseVariant==m.houseVariant))
+                        throw new ArgumentException($"Проверьте предмет {asset.name}, вариант {asset.houseVariant}");
+                    list.Add(m);
+                }
+                if(list.Count==0)throw new ArgumentException($"В Resources/Утварь отсутствует {pair.Key}");
+            }else if(builtIn){
+                for(int i=0;i<HouseFurniture.Variants(pair.Key);i++){
+                    var m=HouseFurniture.Create(library,pair.Key,i);
+                    generated.Add(m);
+                    list.Add(m);
+                }
             }
             list.Sort((a,b)=>a.houseVariant.CompareTo(b.houseVariant));
             for (int i=0;i<list.Count;i++)
             {
                 var source=list[i];
-                var enlarged=ScaleModel(source);
-                generated.Add(enlarged);
+                // Предметы в клетках мира уже готовы к установке. Ресурсы
+                // не принадлежат каталогу и не должны уничтожаться с ним.
+                bool direct=source.houseRole>=Role.Cup && source.furnishing.worldGrid &&
+                    source.blocks.TrueForAll(b=>b.min.x>=0&&b.min.y>=0&&b.min.z>=0) &&
+                    source.blocks.Exists(b=>b.min.x==0)&&source.blocks.Exists(b=>b.min.y==0)&&source.blocks.Exists(b=>b.min.z==0);
+                var enlarged=direct?source:ScaleModel(source);
+                if(!direct)generated.Add(enlarged);
                 list[i]=enlarged;
-                if (builtIn && pair.Key!=Role.Door) finishes.Add(enlarged,FurnitureFinish.Build(enlarged));
+                if (pair.Key!=Role.Door && (builtIn||pair.Key<Role.Cup||source.blocks.Exists(b=>b.houseFinish!=0)))
+                    finishes.Add(enlarged,FurnitureFinish.Build(enlarged));
                 if (pair.Key==Role.Door)
                 {
                     var gate=ScaleModel(source,HouseFurniture.GateWidth,HouseFurniture.GateHeight);
@@ -209,6 +282,11 @@ internal sealed class HouseCatalog : IDisposable
                 }
             }
         }
+        compositions=new EstateCompositions(choices);
+        privyDoor=BoardDoor(library,true);cellarDoor=BoardDoor(library,false);
+        // Из штатных «Запасов» для погреба подходят бочка, кадка, ящик лука,
+        // дубовый бочонок и корзина капусты. Муку и комбикорм держим в сухости.
+        cellarStores=choices[Role.Pantry].FindAll(m=>m.houseVariant is 0 or 1 or 4 or 6 or 7);
     }
 
     internal BlockModel Gate(BlockModel door) => gateModels[door];
@@ -218,6 +296,7 @@ internal sealed class HouseCatalog : IDisposable
     static BlockModel ScaleModel(BlockModel source,int width=HouseLayout.DoorWidth,int height=HouseLayout.DoorHeight)
     {
         var result=UnityEngine.Object.Instantiate(source);
+        result.name=source.name;
         result.blocks.Clear();
         bool door=source.houseRole==Role.Door;
         Vector3Int origin=Vector3Int.RoundToInt(source.blocks[0].min);
@@ -226,13 +305,14 @@ internal sealed class HouseCatalog : IDisposable
         Vector3Int Corner(Vector3Int p) => door
             ? new Vector3Int((p.x*width+original.x/2)/original.x,
                 (p.y*height+original.y/2)/original.y,p.z)
-            : new Vector3Int(HouseLayout.Size(p.x),HouseLayout.Size(p.y),HouseLayout.Size(p.z));
+            : source.furnishing.worldGrid&&source.houseRole>=Role.Cup?p:new Vector3Int(HouseLayout.Size(p.x),HouseLayout.Size(p.y),HouseLayout.Size(p.z));
         foreach (var block in source.blocks)
         {
             var p=Vector3Int.RoundToInt(block.min)-origin;
             var a=Corner(p);
             var b=Corner(p+Vector3Int.one);
             var copy=block;
+            if(door)copy.houseFinish=(byte)FurnitureFinish.Source(source,block,original);
             for (int z=a.z;z<b.z;z++)
             for (int y=a.y;y<b.y;y++)
             for (int x=a.x;x<b.x;x++)

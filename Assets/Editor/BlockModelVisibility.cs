@@ -94,7 +94,7 @@ public partial class BlockModelWindow
         for (int i = 0; i < model.blocks.Count; i++)
         {
             var b = model.blocks[i];
-            if (b.materialId == source.materialId && b.partId == source.partId &&
+            if (b.materialId == source.materialId && b.houseFinish==source.houseFinish && b.partId == source.partId &&
                 !region.Contains(i) && Visible(b)) remaining.Add(i);
         }
         var queue = new Queue<int>();
@@ -126,6 +126,7 @@ public partial class BlockModelWindow
         {
             var b = model.blocks[i];
             b.materialId = materialId;
+            b.houseFinish=PropColor;
             model.blocks[i] = b;
         }
         EditorUtility.SetDirty(model);

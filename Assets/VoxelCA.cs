@@ -151,7 +151,7 @@ public class VoxelCA : MonoBehaviour
 
     void HandleInput()
     {
-        int rot = 0; float scroll = 0f; bool lmb = false, rmb = false;
+        float scroll = 0f; bool lmb = false, rmb = false;
         Vector2 mpos = Vector2.zero;
         int sel = 0, br = 0, cyc = 0;
         bool pause = false, regen = false;
@@ -162,8 +162,6 @@ public class VoxelCA : MonoBehaviour
         if (kb == null || ms == null) return;
         if (!typing)
         {
-            if (kb.qKey.isPressed) rot -= 1;
-            if (kb.eKey.isPressed) rot += 1;
             for (int k = 0; k < 9; k++)
                 if (kb[Key.Digit1 + k].wasPressedThisFrame) sel = k + 1;
             if (kb.digit0Key.wasPressedThisFrame) sel = 10;
@@ -180,8 +178,6 @@ public class VoxelCA : MonoBehaviour
 #else
         if (!typing)
         {
-            if (Input.GetKey(KeyCode.Q)) rot -= 1;
-            if (Input.GetKey(KeyCode.E)) rot += 1;
             for (int k = 0; k < 9; k++)
                 if (Input.GetKeyDown(KeyCode.Alpha1 + k)) sel = k + 1;
             if (Input.GetKeyDown(KeyCode.Alpha0)) sel = 10;
@@ -197,7 +193,6 @@ public class VoxelCA : MonoBehaviour
         mpos = Input.mousePosition;
 #endif
         bool ui = sandbox.OverUI(mpos, uiScale);
-        camCtl.Rotate(rot, Time.deltaTime);
         if (!ui) camCtl.Zoom(scroll);
         if (sel > 0 && sel < n) selected = (byte)sel;
         if (cyc != 0 && n > 1)

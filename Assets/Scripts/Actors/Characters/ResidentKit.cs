@@ -69,7 +69,7 @@ internal sealed class ResidentKit
         }
     }
 
-    public void Assemble(ResidentLook l,ushort[] field)
+    public void Head(ResidentLook l,ushort[] field)
     {
         Array.Clear(field,0,field.Length);
         basis.Apply(field);
@@ -77,7 +77,7 @@ internal sealed class ResidentKit
         {
             if(style!=0)layers[slot][style].Apply(field);
         }
-        Apply(0,(int)l.bottom); Apply(1,(int)l.top); Apply(2,(int)l.jaw);
+        Apply(2,(int)l.jaw);
         Apply(3,(int)l.eyes); Apply(4,(int)l.nose); Apply(5,(int)l.ears);
         Apply(6,(int)l.hair); Apply(7,(int)l.beard); Apply(8,(int)l.hat);
     }
@@ -89,17 +89,24 @@ internal sealed class ResidentKit
         60=>"Сердце",61=>"Печень",62=>"Желудок",63=>"Кишечник",64=>"Позвоночник",65=>"Таз",_=>"Новая ткань"
     };
 
-    public MaterialLibrary Palette(ResidentLook look)
+    internal Color32[] SurfaceColors(ResidentLook look)
     {
-        var library=ScriptableObject.CreateInstance<MaterialLibrary>();
-        library.name="Палитра жителя";
         var colors=(Color32[])palette.Clone();
         colors[55]=new Color32(149,85,81,255); // Contrast with blue work clothes in section view.
         void Dye(int i,int variant)=>dyes[i][variant].CopyTo(colors,first[i]);
         Dye(0,(int)look.tone);Dye(1,(int)look.upper);Dye(2,(int)look.lower);
+        return colors;
+    }
+
+    public MaterialLibrary Palette(ResidentLook look)
+    {
+        var library=ScriptableObject.CreateInstance<MaterialLibrary>();
+        library.name="Палитра жителя";
+        var colors=SurfaceColors(look);
         for(int i=0;i<colors.Length;i++)
             library.materials.Add(new MatDef {id=i,color=colors[i],name=Name(i)+" "+i,
                 colorVariation=0,kind=i==0?MatKind.Empty:MatKind.Solid});
+        GrowthBody.AddTissues(library,true);
         return library;
     }
 }

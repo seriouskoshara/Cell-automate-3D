@@ -14,6 +14,7 @@ public partial class VoxelWorld
     public readonly int chunkCount;
     public readonly ChunkMaterials materials;
     internal readonly LiquidCurrent current;
+    internal SurfaceStains stains;
     internal WindowPanes panes;
     internal bool PaneAt(int cell) => panes?.At(cell)!=null;
 
@@ -49,6 +50,9 @@ public partial class VoxelWorld
 
     // Признак изменения чанка для рендера (MeshDirty)
     public readonly bool[] chunkDirty;
+    // IDs set by the renderer. Only air and non-occluding gas/effects can
+    // change in this layer. Simulation wake-up still crosses chunk borders.
+    internal readonly bool[] plume=new bool[256], plumeDirty;
     internal readonly bool[] lightDirty, plantDirty, mixDirty;
     // Уровень симуляции: считать ли чанк в этом тике и сколько тиков он «пропустил»
     public readonly bool[] chunkActive;
@@ -121,6 +125,7 @@ public partial class VoxelWorld
         newState = new byte[len];   // [Правила]
 
         chunkDirty = new bool[chunkCount];
+        plumeDirty = new bool[chunkCount];
         mixDirty = new bool[chunkCount];
         lightDirty = new bool[chunkCount];
         plantDirty = new bool[chunkCount];
@@ -358,14 +363,18 @@ public partial class VoxelWorld
         return masks;
     }
 
-    void WakeNeighbors(int ch, uint wake, uint redraw)
+    void WakeNeighbors(int ch, uint wake, uint redraw, bool geometry=true)
     {
         while (wake != 0)
         {
             int bit = CellOperations.PopFirst(ref wake);
             int n = nb26[ch * 27 + bit];
             if (n < 0) continue;
-            if ((redraw & (1u << bit)) != 0) plantDirty[n] = chunkDirty[n] = true;
+            if ((redraw & (1u << bit)) != 0)
+            {
+                plantDirty[n] = true;
+                if (geometry) chunkDirty[n] = true;
+            }
             chunkSleep[n] = false;
             chunkQuiet[n] = 0;
         }
@@ -382,6 +391,19 @@ public partial class VoxelWorld
         else WakeNeighbors(ch, mask, mask);
     }
 
+    // Тело занимает воздух только между StampAll и UnstampAll. Кадр
+    // рисует его отдельно. Опоры растений и симуляция видят штамп в тике.
+    // Реальные изменения грунта и вытеснение воды по-прежнему идут через MarkDirty.
+    internal void WakeBodyCell(int i)
+    {
+        if (deferEvents) { MarkDirty(i); return; }
+        TouchAwake(i);
+        int ch=i >> ChunkShift;
+        plantDirty[ch]=true;
+        uint mask=neighborMasks[i & (ChunkVolume-1)];
+        WakeNeighbors(ch,mask,mask,geometry:false);
+    }
+
     // [Правила] Изменилось только состояние: чанк не должен заснуть, но перерисовывать его не нужно
     public void TouchAwake(int i)
     {
@@ -393,7 +415,7 @@ public partial class VoxelWorld
 
     // Пометка клетки j, когда её обрабатывает чанк owner. Если идёт тик и j лежит в чужом чанке,
     // пометка запоминается в списке owner и применяется серийно; иначе - обычный MarkDirty
-    public void MarkDirtyFrom(int owner, int j)
+    public void MarkDirtyFrom(int owner, int j,bool plumeOnly=false)
     {
         if (deferEvents && (j >> ChunkShift) != owner)
         {
@@ -401,11 +423,22 @@ public partial class VoxelWorld
             int[] l = xList[owner];
             if (l == null) { l = new int[64]; xList[owner] = l; }
             else if (cnt == l.Length) { Array.Resize(ref l, cnt * 2); xList[owner] = l; }
-            l[cnt] = j;
+            l[cnt] = plumeOnly ? ~j : j;
             xCnt[owner] = cnt + 1;
             return;
         }
-        MarkDirty(j);
+        if(plumeOnly) MarkPlume(j);
+        else MarkDirty(j);
+    }
+
+    internal void MarkPlume(int i)
+    {
+        int ch=i>>ChunkShift;
+        plumeDirty[ch]=lightDirty[ch]=true;
+        TouchAwake(i);
+        uint mask=neighborMasks[i & (ChunkVolume-1)];
+        if(deferEvents)pendMixWake[ch]|=mask;
+        else WakeNeighbors(ch,mask,0);
     }
 
     // Применить накопленные просьбы к соседям (серийно, после параллельной фазы)
@@ -419,7 +452,8 @@ public partial class VoxelWorld
             if (cnt == 0) continue;
             int[] l = xList[c];
             xCnt[c] = 0;
-            for (int t = 0; t < cnt; t++) MarkDirty(l[t]);
+            for(int t=0;t<cnt;t++)
+                if(l[t]<0)MarkPlume(~l[t]);else MarkDirty(l[t]);
         }
         deferEvents = prevDefer;
 
@@ -445,6 +479,7 @@ public partial class VoxelWorld
 
     public void Clear()
     {
+        stains?.marks.Clear();
         current.Clear();
         materials.Clear();
         Array.Clear(mixtures, 0, mixtures.Length);

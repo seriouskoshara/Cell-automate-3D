@@ -131,21 +131,23 @@ internal sealed partial class VillagePopulation
     {
         var rng=new SimRandom((uint)village.Seed);
         var owners=new Dictionary<int,Creature>();
-        foreach(var f in village.farms)
+        var candidates=new List<(float rank,Creature owner)>();
+        foreach(var c in all)
         {
-            if(f.people==0 || f.lot==0) continue;
-            var gun=new Rifle(f.lot,(Vector3)village.houses[f.lot].entry*vs);
+            if(!c.Person || c.lot==0 || !owners.TryAdd(c.lot,c)) continue;
+            rng.Seed(729,c.lot);
+            candidates.Add((rng.Rf()*(c.resident.role=="role.hunter" ? .5f : 1),c));
+        }
+        // Лимит общий для ружей в руках и у дверей. Владельцы животных есть и в безоружных дворах.
+        candidates.Sort((a,b)=>a.rank!=b.rank ? a.rank.CompareTo(b.rank) : a.owner.lot.CompareTo(b.owner.lot));
+        int count=Mathf.RoundToInt(candidates.Count*village.data.rifleShare);
+        for(int i=0;i<count;i++)
+        {
+            var c=candidates[i].owner;
+            var gun=new Rifle(c.lot,(Vector3)village.houses[c.lot].entry*vs);
             rifles.Add(gun);
-            foreach(var c in all)
-            {
-                if(!c.Person || c.lot!=f.lot) continue;
-                rng.Seed(728,c.root);
-                if(!owners.ContainsKey(f.lot))
-                {
-                    owners.Add(f.lot,c);
-                    if(rng.Rf()<.58f) { gun.holder=c.id; c.rifle=gun; }
-                }
-            }
+            rng.Seed(728,c.root);
+            if(rng.Rf()<.58f) { gun.holder=c.id; c.rifle=gun; }
         }
         SocialLife();
         foreach(var c in all)

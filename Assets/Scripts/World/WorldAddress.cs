@@ -67,6 +67,7 @@ public partial class VoxelWorld
     internal void RecycleChunk(int ch)
     {
         current.Forget(ch);
+        stains?.marks.Replace(ch,null);
         mixtures[ch] = null;
         materials.Reset(ch);
         chunkActive[ch] = chunkReduced[ch] = false;
@@ -80,9 +81,10 @@ public partial class VoxelWorld
         WakeSeam(ch);
     }
 
-    internal void WakeSeam(int ch)
+    internal void WakeSeam(int ch, bool redraw=true)
     {
-        plantDirty[ch] = chunkDirty[ch] = chunkEvent[ch] = true;
+        plantDirty[ch] = chunkEvent[ch] = true;
+        if(redraw) chunkDirty[ch] = true;
         chunkSleep[ch] = false;
         chunkQuiet[ch] = 0;
     }

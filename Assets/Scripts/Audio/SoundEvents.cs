@@ -4,9 +4,19 @@ internal sealed partial class WorldAudio
 {
     internal void Shot(Vector3 muzzle,GunRound r,bool hero,int barrels=1,int copies=1)
     {
-        Play("Shotgun",SoundBus.Weapon,muzzle,.97f,64,Vary()*(barrels>1?.84f:1),local:hero);
-        if(barrels>1) Play("Mid",SoundBus.Weapon,muzzle,.45f,64,.72f,.032f,hero);
-        if(copies>1) Play("Ricochet",SoundBus.Weapon,muzzle,.24f,23,1.58f,.065f,hero);
+        if(hero || Near(muzzle,32)) Music?.Activity.Shot();
+        // У жителей обычный выстрел с пространственным затуханием.
+        if(!hero)
+        {
+            Play("Shotgun",SoundBus.Weapon,muzzle,.88f,64,1.12f*Vary(.075f));
+            return;
+        }
+        bool pair=barrels>1;
+        Play("Shotgun",SoundBus.Weapon,muzzle,.87f,64,Vary()*(pair?.81f:.92f),local:true);
+        Play(pair?"DoubleReport":"Report",SoundBus.Weapon,muzzle,pair?.66f:.57f,32,Vary(.046f),local:true);
+        if(pair) Play("Shotgun",SoundBus.Weapon,muzzle,.36f,64,1.06f,.049f,true);
+        if(copies>1 && r.payload!=GunCard.Buckshot)
+            Play("Scatter",SoundBus.Weapon,muzzle,.22f,23,1.31f,.053f,true);
         if(r.sine || r.guided || r.glow) Play("Arc",SoundBus.Effect,muzzle,.6f,19,Vary(),local:hero);
         string accent=Material(r.materialId) switch
         {
@@ -18,10 +28,40 @@ internal sealed partial class WorldAudio
         if(accent!=null) Play(accent,SoundBus.Weapon,muzzle,.26f,17,1.31f,.04f,hero);
     }
 
+    // У веера один отклик на тип оболочки, у двух разных стволов — два.
+    // Место, дистанция и препятствия те же, что у удара по материалу.
+    readonly float[] nextShell=new float[(int)GunCard.Buckshot+1];
+    internal void Shell(Vector3 position,GunCard shell,float radius)
+    {
+        int i=(int)shell;
+        if((uint)i>=nextShell.Length || paused || time<nextShell[i] || !Near(position,39))return;
+        (string key,float volume,float pitch)=shell switch
+        {
+            GunCard.Buckshot=>("Scatter",.53f,1f),
+            GunCard.Blast=>("Rupture",.57f,Mathf.Clamp(1.18f-radius*.042f,.78f,1.24f)),
+            GunCard.Absorber=>("Vacuum",.79f,1f),
+            GunCard.Compressor=>("Crush",.82f,1f),
+            GunCard.Reflector=>("Deflect",.46f,1f),
+            GunCard.Spray or GunCard.Open=>("Jet",.36f,1f),
+            GunCard.Exchange=>("Shift",.68f,.83f),
+            GunCard.Convert=>("Shift",.56f,1.27f),
+            GunCard.Generator=>("ShellTap",.34f,.78f),
+            GunCard.Replicator=>("ShellTap",.31f,1.55f),
+            GunCard.Displacer=>("Jet",.58f,.67f),
+            _=>("ShellTap",.48f,1.07f)
+        };
+        bool cycle=shell is GunCard.Generator or GunCard.Replicator;
+        nextShell[i]=time+(cycle?.115f:.064f);
+        bool pull=shell is GunCard.Absorber or GunCard.Compressor;
+        Play(key,SoundBus.Impact,position,volume,39,pitch*Vary(pull?.02f:.085f));
+    }
+
     internal void Reload(Vector3 pos,bool hero,bool finish)
     {
-        Play(finish?"Lock":"OpenGun",SoundBus.Weapon,pos,.54f,14,finish?1.32f:.94f,finish?0:.09f,hero);
-        if(!finish) Play("Case",SoundBus.Weapon,pos,.32f,11,.81f,.23f,hero);
+        float gain=(hero?.66f:.45f)*(finish?.53f:1);
+        Play(finish?"Lock":"OpenGun",SoundBus.Weapon,pos,gain,14,finish?1.06f:.94f,finish?0:.09f,hero);
+        if(hero) Play(finish?"Hard":"Latch",SoundBus.Weapon,pos,finish?.24f:.33f,11,finish?.82f:1.13f,finish?.024f:0,true);
+        else if(!finish) Play("Case",SoundBus.Weapon,pos,.32f,11,.81f,.23f);
     }
 
     internal void Pass(Vector3 p,ref bool played)
@@ -57,6 +97,18 @@ internal sealed partial class WorldAudio
         Play(key,SoundBus.Impact,position,Mathf.Clamp(gain,.12f,.4f),20,Vary(.25f));
     }
 
+    // Один акцент на разрыв или перелом, даже когда несколько дробин
+    // приходят в соседние тики. Отдельно от удара по стене за целью.
+    float nextWound,nextSever;
+    internal void Wound(Vector3 pos,bool bone,bool sever,bool fatal)
+    {
+        if(paused || !Near(pos,29) || time<(sever?nextSever:nextWound))return;
+        nextWound=time+.083f;
+        if(sever)nextSever=time+.105f;
+        if(bone || sever)Play("Crack",SoundBus.Impact,pos,sever?.53f:.37f,29,sever?.79f:1.28f,.012f);
+        if(sever || fatal)Play("Strike",SoundBus.Impact,pos,.68f,29,.61f,.046f);
+    }
+
     internal void Hit(Vector3 pos,bool actor)
     {
         if(time<nextImpact || !Near(pos,35)) return;
@@ -79,6 +131,7 @@ internal sealed partial class WorldAudio
         if(time<nextBlast || !Near(center,82) || radius<=0) return;
         nextBlast=time+.067f;
         float range=Vector3.Distance(center,ears);
+        if(range<32) Music?.Activity.Raise(range<14 ? MusicState.Peak : MusicState.Pressure);
         string key=range>32?"Far":radius<3?"Near":radius<6?"Heavy":"Deep";
         Play(key,SoundBus.Impact,center,1,82,Vary(.1f),range/343);
     }
@@ -106,6 +159,7 @@ internal sealed partial class WorldAudio
         {
             int n=brokenCount[i];
             if(n==0) continue;
+            Music?.Activity.Raise(n>=10 ? MusicState.Pressure : MusicState.Growth);
             nextBreak=time+.15f;
             Play(breaks[i],SoundBus.Impact,brokenPoint[i],Mathf.Min(.68f,.19f+.05f*n),30,
                 n>10?.71f:Vary(.18f),.065f+i*.026f);
@@ -127,12 +181,20 @@ internal sealed partial class WorldAudio
         _=>(null,1)
     };
 
+    internal void PanicCall(VillagePopulation.Creature c)
+    {
+        if(!Near(c.position,12) || time<nextSpeech) return;
+        nextSpeech=time+1.2f;
+        Play("Помоги",SoundBus.Speech,c.body.Bounds.center,.91f,12,1+.035f*(c.root%5));
+    }
+
     internal void Call(VillagePopulation.Creature c,bool alarm,bool pain=false)
     {
         bool human=c.Person;
         float range=alarm?39:19;
         if(!Near(c.position,range) || time<(human?nextSpeech:nextCall)) return;
-        float mutation=Mathf.Clamp01(c.cycle*.065f);
+        float mutation=MutationVoice(c);
+        if(alarm) MutantCall(c,mutation,pain);
         if(human)
         {
             nextSpeech=time+(pain?1.2f:2.65f);
@@ -148,18 +210,28 @@ internal sealed partial class WorldAudio
         var (key,pitch)=Animal(c.kind,alarm);
         pitch*=Vary(.07f)*(pain?1.14f:1)*(1-.29f*mutation);
         Play(key,SoundBus.Animal,c.position,alarm?.77f:.46f,range,pitch);
-        if(alarm && mutation>.15f) Play(key,SoundBus.Animal,c.position,.35f*mutation,range,pitch*.78f,.075f);
         if(alarm && c.kind is Species.Crow or Species.Hen or Species.Cock or Species.Duck or Species.Goose)
             Play("Wings",SoundBus.Animal,c.position,.42f,16,Vary());
     }
 
+    // Предупреждение для игрока. Не вызывает Noise и не поднимает тревогу.
+    internal void Ambush(VillagePopulation.Creature c)
+    {
+        if(!Near(c.position,11)) return;
+        Rattle(c,MutationVoice(c),true);
+        if(c.Person) Play("Breath",SoundBus.Speech,c.position,.72f,11,Vary(.12f));
+        else Play("Growl",SoundBus.Animal,c.position,.43f,11,c.kind==Species.Wolf?.74f:Vary(.15f));
+    }
+
     internal void Idle(VillagePopulation.Creature c,float dt)
     {
-        if(c.Person || c.memory>0 || !Near(c.position,19)) return;
+        if(c.memory>0 || !Near(c.position,19) || c.Person && c.traits.Count==0) return;
         c.idleSound-=dt;
         if(c.idleSound>0) return;
-        c.idleSound=8+random.Next(16);
-        Call(c,false);
+        float mutation=MutationVoice(c);
+        c.idleSound=8+random.Next(16)+(mutation==0?nightLevel*19:0);
+        if(mutation>0 && Near(c.position,11)) Rattle(c,mutation,false);
+        else if(!c.Person && (nightLevel<.5f || random.Next(3)==0)) Call(c,false);
     }
 
     internal void Cue(string key,float gain,float pitch=1) =>

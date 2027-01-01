@@ -63,6 +63,24 @@ public static class WaterSurfaceTests
                     throw new InvalidOperationException($"Локальный свет воды отличается, шагов {steps}");
             }
 
+            // Переиспользованные слоты после сдвига, светильник под крышей
+            // и второй слой по Y. Сверяем каждое полуслово ARGBHalf с полным расчётом.
+            int time=10;
+            foreach (var move in new[] { (1,0), (0,-1), (-1,0), (0,1), (1,1), (-1,-1) })
+            {
+                w.SetWindow(w.MinX/16+move.Item1,w.MinZ/16+move.Item2);
+                int x=move.Item1>0 ? side-2 : 1, z=move.Item2>0 ? side-2 : 1;
+                ops.Create(Cell(x,17,z),1);
+                ops.Create(Cell(x,3,z),10);
+                var shifted=Read(time++);
+                light.Refresh(library);
+                if (!shifted.AsSpan().SequenceEqual(Read(time++)))
+                    throw new InvalidOperationException($"Шов света при сдвиге {move}");
+                ops.Clear(Cell(x,17,z));
+                ops.Create(Cell(x,3,z),6);
+                Read(time++);
+            }
+
             // У воды и LeafWater совпадает оптика. Шахматный порядок
             // преобладающего ID не должен создавать внутренние грани на швах.
             for (int z=0;z<side;z++)
@@ -87,6 +105,31 @@ public static class WaterSurfaceTests
             renderer.Render();
             if (renderer.drawn != shell+1)
                 throw new InvalidOperationException("Скрылась примесь с другой оптикой");
+
+            // Move a plume across a chunk boundary, then compare the incremental
+            // result to a full rebuild (including removal of the final emitter).
+            int fire=Cell(15,21,30),smoke=Cell(16,21,30),air=Cell(17,21,30);
+            int before=renderer.drawn;
+            long narrow=PerfStats.plumeRebuilds;
+            ops.Transform(fire,10);
+            ops.Create(smoke,11);
+            renderer.Render();
+            if(renderer.drawn!=before+2 || PerfStats.plumeRebuilds<narrow+2)
+                throw new InvalidOperationException("Огонь и дым обновили статическую геометрию");
+            w.deferEvents=true;
+            ops.Swap(fire,smoke);
+            w.deferEvents=false;
+            w.ApplyPendingFlags();
+            ops.Swap(smoke,air);
+            renderer.Render();
+            int moved=renderer.drawn;
+            w.MarkAllDirty();
+            renderer.Render();
+            if(moved!=before+2 || renderer.drawn!=moved)
+                throw new InvalidOperationException("Потерян куб при перемещении дыма через шов");
+            ops.Clear(fire);ops.Clear(air);
+            renderer.Render();
+            if(renderer.drawn!=before)throw new InvalidOperationException("После пожара осталась геометрия");
         }
         finally { light.Dispose(); renderer.Dispose(); }
         Debug.Log("WATER RENDER PASS");

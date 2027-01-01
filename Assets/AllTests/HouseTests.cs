@@ -37,10 +37,12 @@ public static class HouseTests
             int i=owner.Grid.Idx(p.x,p.y,p.z);
             Check(owner.Grid.g[i]==0 && BodyManager.IsBodyCell(p.x,p.y,p.z),
                 "Сиденье не попало в карту тел или осталось в мире");
-            BodyManager.KickFromPlayer(owner.Grid,p,house.across*(-house.layout.sign));
+            // В произвольной планировке табурет может стоять у любой стены.
+            var direction=house.estate==null?house.across*(-house.layout.sign):HousePlan.Rotate(Vector3Int.forward,item.turns);
+            BodyManager.KickFromPlayer(owner.Grid,p,direction);
         }
         Check(stool,"В кухне нет табурета");
-        Debug.Log($"PASS Отдельные тела мебели в доме, предметов {house.items.Count-1}");
+        Debug.Log($"PASS Отдельные тела мебели в доме, предметов {house.items.Count-1-house.otherDoors.Count}");
         return stool;
     }
 
@@ -67,7 +69,8 @@ public static class HouseTests
         float vs=owner.voxelSize;
         player.Step(Time.deltaTime,90*home.turns,vs,0,1,false);
         Check(Mathf.Abs(player.pos.y/vs-home.entry.y)<.5f,"Створка вытолкнула персонажа вверх");
-        bool through=home.Local(Vector3Int.FloorToInt(player.pos/vs)).z>=-home.Z+18;
+        int landing=home.estate==null?18:Math.Min(18,home.estate.Front.a.target.y);
+        bool through=home.Local(Vector3Int.FloorToInt(player.pos/vs)).z>=-home.Z+landing;
         player.scriptedWalk=!through;
         return through;
     }
@@ -100,6 +103,25 @@ public static class HouseTests
         var h=owner.TestHouse;
         var plan=h.layout;
         var vr=owner.Voxels;
+        if(h.estate!=null)
+        {
+            var op=h.estate.openings.Find(o=>o.b!=null&&!o.boarded);
+            var glass=h.estate.openings.Find(o=>o.window);
+            int Sight(EstatePlan.Opening o,int dx,int y)
+            {
+                Vector3 At(int t){
+                    var v=o.at+o.normal*t+o.Across*dx;
+                    return (Vector3)h.World(v.x-h.X,y,v.y-h.Z)+Vector3.one*.5f;
+                }
+                return vr.BlockedLevel(At(-1),At(2));
+            }
+            Check(Sight(op,0,10)<0,"Обзор через проём закрыт");
+            Check(Sight(op,0,21)==h.center.y+21,"Не найдена перемычка");
+            Check(Sight(glass,2,13)<0,"Стекло перекрыло обзор");
+            Check(Sight(glass,0,13)==h.center.y+13,"Пропущен переплёт");
+            Debug.Log("PASS Обзор через межкомнатный проём и стекло");
+            return;
+        }
         // Из коридора в кухню. Конец луча находится за обоими слоями стены.
         Vector3 Point(int u,int y,int v) => (Vector3)h.World(plan.X(u),y,plan.Z(v))+Vector3.one*.5f;
         int Trace(int v,int y) => vr.BlockedLevel(Point(plan.passage.xMax-3,y,v),Point(plan.kitchen.x+1,y,v));
@@ -140,10 +162,12 @@ public static class HouseTests
             {
                 var d=target-player.pos/vs;
                 d.y=0;
-                if (d.magnitude<.15f) return;
-                player.Step(.01f,0,vs,d.x,d.z,false);
+                // Запас в проходе 7 клеток для героя шириной 6,8 — всего 0,1 с каждой стороны.
+                // Сбрасываем скорость ещё до поворота, иначе поперечная инерция цепляет косяк.
+                if (d.magnitude<.04f) return;
+                player.Step(.01f,0,vs,d.x*.35f,d.z*.35f,false);
             }
-            throw new InvalidOperationException($"Нет прохода к {target}, игрок в {player.pos/vs}");
+            throw new InvalidOperationException($"Нет прохода к {target}, игрок в {player.pos/vs}, доступна цель {player.Fits(target*vs,vs)}, HP {player.life.HP}");
         }
         if (!open)
         {
@@ -161,7 +185,34 @@ public static class HouseTests
             player.Respawn(vs);
             return;
         }
-        foreach (var room in Destinations)
+        if(home.estate!=null)
+        {
+            // Следуем тем же свободным полосам, что резервирует расстановка.
+            // У отдельной половины двухквартирного дома свой наружный вход.
+            var p=home.estate;
+            var seen=new HashSet<EstatePlan.Space>();
+            void Reach(Vector2Int point)=>Go(point.x-home.X,point.y-home.Z);
+            Vector2Int Bend(EstatePlan.Space room,EstatePlan.Opening o)=>
+                o.normal.x!=0?new Vector2Int(room.target.x,o.at.y):new Vector2Int(o.at.x,room.target.y);
+            void Tour(EstatePlan.Space room)
+            {
+                seen.Add(room);
+                foreach(var op in p.openings)
+                {
+                    if(op.b==null||op.boarded||op.a!=room&&op.b!=room)continue;
+                    var other=op.a==room?op.b:op.a;
+                    if(seen.Contains(other))continue;
+                    Reach(Bend(room,op));Reach(Bend(other,op));Reach(other.target);
+                    Tour(other);
+                    Reach(Bend(other,op));Reach(Bend(room,op));Reach(room.target);
+                }
+            }
+            Reach(Bend(p.Front.a,p.Front));Reach(p.Front.a.target);
+            Tour(p.Front.a);
+            Check(seen.Contains(p.First(Room.Bedroom))&&seen.Contains(p.First(Room.Kitchen)),"Нет пути от входа");
+            Reach(Bend(p.Front.a,p.Front));
+        }
+        else foreach (var room in Destinations)
         {
             var p=home.layout.Target(room);
             Go(x,p.y);
@@ -174,7 +225,8 @@ public static class HouseTests
             var target=home.Local(point);
             Go(target.x,target.z);
             // Для движения створки нужны настоящие шаги PhysX в VillageRoute.
-            if (point==owner.TestVillage.HomeWicket+Vector3Int.forward*6) break;
+            var delta=point-owner.TestVillage.HomeWicket;
+            if(delta.z==6&&Math.Abs(delta.x)<=1)break;
         }
         Debug.Log($"PASS Персонаж {player.radius*2/vs:F1} × {height:F1} прошёл через открытую дверь, комнаты и обратно");
     }

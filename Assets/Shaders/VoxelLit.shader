@@ -20,11 +20,14 @@ Shader "CellAutomate/VoxelLit"
             #pragma target 3.5
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
 
             #include "CellLight.hlsl"
             #include "PlayerView.hlsl"
-            float _KeepInView;
+            CBUFFER_START(UnityPerMaterial)
+                float _KeepInView;
+            CBUFFER_END
 
             struct Attributes
             {
@@ -68,7 +71,9 @@ Shader "CellAutomate/VoxelLit"
             ZWrite On
             ZTest LEqual
             ColorMask 0
-            Cull Back
+            // Обратная сторона закрывает редкие субпиксельные щели на стыках
+            // мелких и крупных граней. Для камеры остаётся обычное отсечение.
+            Cull Off
 
             HLSLPROGRAM
             #pragma vertex ShadowVert
@@ -79,9 +84,12 @@ Shader "CellAutomate/VoxelLit"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
 
             #include "PlayerView.hlsl"
-            float _KeepInView;
+            CBUFFER_START(UnityPerMaterial)
+                float _KeepInView;
+            CBUFFER_END
             float3 _LightDirection;
             float3 _LightPosition;
+            float4 _ChestSource;
 
             struct ShadowAttributes
             {
@@ -102,6 +110,19 @@ Shader "CellAutomate/VoxelLit"
                 float3 normalWS = TransformObjectToWorldNormal(i.normalOS);
 
                 #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                    if (_ChestSource.w > 0 && distance(_LightPosition, _ChestSource.xyz) < .001)
+                    {
+                        // Своё оружие и руки не закрывают фонарь. Тень героя от луны остаётся.
+                        if (_KeepInView > 0)
+                        {
+                            o.positionCS = float4(0,0,0,1);
+                            o.height = 0;
+                            return o;
+                        }
+                        // У граней модели разные нормали на общем ребре. Смещение
+                        // по ним рвёт силуэт в карте теней. Оставляем сдвиг вдоль луча.
+                        normalWS = 0;
+                    }
                     float3 lightDirectionWS = normalize(_LightPosition - positionWS);
                 #else
                     float3 lightDirectionWS = _LightDirection;
@@ -137,7 +158,9 @@ Shader "CellAutomate/VoxelLit"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "PlayerView.hlsl"
-            float _KeepInView;
+            CBUFFER_START(UnityPerMaterial)
+                float _KeepInView;
+            CBUFFER_END
             struct Output { float4 position : SV_POSITION; half3 normal : TEXCOORD0; };
             Output Vert(float3 position : POSITION, float3 normal : NORMAL)
             {
@@ -170,7 +193,9 @@ Shader "CellAutomate/VoxelLit"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             #include "PlayerView.hlsl"
-            float _KeepInView;
+            CBUFFER_START(UnityPerMaterial)
+                float _KeepInView;
+            CBUFFER_END
             struct DepthAttributes
             {
                 float4 positionOS : POSITION;

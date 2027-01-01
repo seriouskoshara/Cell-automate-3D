@@ -9,7 +9,9 @@ internal sealed class WorldColumn
     internal readonly byte[] ids, state;
     internal readonly float[] mass;
     internal readonly byte[][] wear;
+    internal readonly uint[][] stains;
     readonly uint[] materialBits;
+    readonly bool[] hasMass;
     internal readonly List<(int offset, LiquidMix value)> mixes = new List<(int, LiquidMix)>();
 
     internal WorldColumn(int layers)
@@ -19,7 +21,9 @@ internal sealed class WorldColumn
         state = new byte[length];
         mass = new float[length];
         wear = new byte[3 * layers][];
+        stains = new uint[layers][];
         materialBits = new uint[8 * layers];
+        hasMass = new bool[layers];
     }
 
     internal void Reset(int cx, int cz)
@@ -29,6 +33,7 @@ internal sealed class WorldColumn
         savedTick = -1;
         mixes.Clear();
         Array.Clear(wear, 0, wear.Length);
+        Array.Clear(stains, 0, stains.Length);
     }
 
     internal void Capture(VoxelWorld w, FreeParticles particles, int cx, int cz)
@@ -45,6 +50,7 @@ internal sealed class WorldColumn
             if (w.HasMixturePage(ch))
                 for (int k = 0; k < n; k++)
                     if (w.IsMixed(start+k)) mixes.Add((offset+k, w.Mixture(start+k)));
+            stains[y] = w.stains?.marks.Page(ch);
             if (particles == null) continue;
             wear[y*3] = particles.dmg.Page(ch);
             wear[y*3+1] = particles.dmgMat.Page(ch);
@@ -52,14 +58,19 @@ internal sealed class WorldColumn
         }
     }
 
-    // Обход ID выполняется в том же потоке, что чтение и генерация колонки.
+    // Снимок индексируется при чтении, генерации и возврате в резерв.
+    // При сдвиге окна не сканируем повторно 16 КиБ массы каждого слоя.
     internal void IndexMaterials()
     {
         Array.Clear(materialBits,0,materialBits.Length);
+        Array.Clear(hasMass,0,hasMass.Length);
+        var bits=System.Runtime.InteropServices.MemoryMarshal.Cast<float,int>(mass.AsSpan());
         for (int k=0;k<ids.Length;k++)
         {
+            int layer=k >> VoxelWorld.ChunkShift;
+            if (bits[k]!=0) hasMass[layer]=true;
             byte m=ids[k];
-            if (m!=0) materialBits[(k >> VoxelWorld.ChunkShift)*8 + (m>>5)] |= 1u << (m&31);
+            if (m!=0) materialBits[layer*8 + (m>>5)] |= 1u << (m&31);
         }
     }
 
@@ -72,6 +83,7 @@ internal sealed class WorldColumn
             int ch = w.Slot(x,y,z), start = w.ChunkBase(ch), offset = y*n;
             w.RecycleChunk(ch);
             ops.RecycleChunk(ch);
+            w.stains?.marks.Replace(ch,stains[y]);
             if (particles != null)
             {
                 particles.dmg.Replace(ch, wear[y*3]);
@@ -84,7 +96,8 @@ internal sealed class WorldColumn
                 w.SetMixture(start + item.offset - offset, item.value);
             }
             Array.Copy(ids, offset, w.g, start, n);
-            w.mass.Restore(ch,mass,offset);
+            if (hasMass[y]) w.mass.RestorePage(ch,mass,offset);
+            else w.mass.Forget(ch);
             w.newMass.CopyChunk(ch,w.mass);
             Array.Copy(state, offset, w.state, start, n);
             Array.Copy(state, offset, w.newState, start, n);

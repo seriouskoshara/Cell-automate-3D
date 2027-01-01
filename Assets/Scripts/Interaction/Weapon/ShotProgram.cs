@@ -18,6 +18,16 @@ internal sealed class ShotProgram
     GunStep? previous;
     internal int Count { get; private set; }
     internal GunRound First=>current[0];
+    internal float OuterSlope(int total)
+    {
+        float max=0;
+        for(int i=0;i<total;i++)
+        {
+            var (x,y)=Shotgun.Shot.SplitOffset(i,total,current[i]);
+            max=Math.Max(max,x*x+y*y);
+        }
+        return MathF.Sqrt(max);
+    }
     internal float ContactEnergy { get; private set; }
     internal float DangerRadius { get; private set; }
     internal GunRound[] Snapshot()
@@ -51,6 +61,7 @@ internal sealed class ShotProgram
     {
         seed=shot+17;
         Run(rack,side,GunNode.Barrel,skip);
+        if(First.payload==GunCard.Buckshot) Scatter();
         ContactEnergy=DangerRadius=0;
         for(int i=0;i<Count;i++)
         {
@@ -60,6 +71,23 @@ internal sealed class ShotProgram
             if(r.Explodes(GunCard.Contact) || r.Explodes(GunCard.Immediate)) DangerRadius=Math.Max(DangerRadius,r.radius);
         }
     }
+    // Делим уже модифицированную основу. Предел общий с артефактами.
+    // Дозы, сила разрушения и импульс сохраняются на весь патрон.
+    void Scatter()
+    {
+        int n=Math.Min(Shotgun.Pellets,limit/Count);
+        for(int i=Count-1;i>=0;i--)
+        {
+            var r=current[i];
+            float radius=r.radius;
+            Divide(ref r,n);
+            r.radius=Math.Min(radius,.75f);
+            r.damage*=Shotgun.BuckshotImpact;
+            for(int j=0;j<n;j++) current[i*n+j]=r;
+        }
+        Count*=n;
+    }
+
     void Run(ArtifactRack rack,int side,GunNode node,int skip=-1)
     {
         if(rack==null || side>=2) return;
@@ -87,6 +115,8 @@ internal sealed class ShotProgram
     }
     static void Divide(ref GunRound r,int n)
     {
+        // Доля заряда хранится в массе, как у снарядов графа.
+        r.mass=r.Mass/n;
         r.damage/=n;
         r.radius/=n;
         r.power/=n;
@@ -100,6 +130,7 @@ internal sealed class ShotProgram
 
     void Merge(ref GunRound r,GunRound incoming)
     {
+        r.mass=r.Mass+incoming.Mass;
         r.damage+=incoming.damage;
         r.power+=incoming.power;
         r.radius=Math.Min(16,r.radius+incoming.radius);
@@ -192,7 +223,7 @@ internal sealed class ShotProgram
                         if(r.Carrier)
                             r.trigger=step.op==GunOp.Timer ? GunCard.Timer : GunCard.Contact;
                         break;
-                    case GunOp.Mass: r.mass*=v;r.power*=v;r.gravity*=v;break;
+                    case GunOp.Mass: r.mass=r.Mass*v;r.power*=v;r.gravity*=v;break;
                     case GunOp.Strength: r.toughness*=v;break;
                     case GunOp.Elasticity: r.elasticity*=v;break;
                     case GunOp.Stability: r.spread/=v;break;
@@ -201,7 +232,7 @@ internal sealed class ShotProgram
                     case GunOp.Duration: r.duration*=v;break;
                     case GunOp.Speed: r.speed*=v; break;
                     case GunOp.Power: r.power*=v; break;
-                    case GunOp.Damage: r.damage*=v; break;
+                    case GunOp.Damage: r.damage*=v;r.tissueMultiplier*=v; break;
                     case GunOp.Volume: r.volume*=v; break;
                     case GunOp.Radius: r.radius*=v; break;
                     case GunOp.Gravity: r.gravity*=v; break;

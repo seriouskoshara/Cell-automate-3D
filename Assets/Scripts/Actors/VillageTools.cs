@@ -10,7 +10,7 @@ internal sealed partial class VillagePopulation
         internal readonly ToolKind kind;
         internal readonly Vector3 origin;
         internal Vector3 position;
-        internal int holder;
+        internal int holder,graftHand;
         internal Implement(int lot,ToolKind kind,Vector3 position)
         {
             this.lot=lot;this.kind=kind;
@@ -25,6 +25,45 @@ internal sealed partial class VillagePopulation
         internal Implement tool;
         internal ToolKind Weapon => rifle!=null ? ToolKind.Rifle : tool?.kind??ToolKind.Fists;
         internal VillageCatalog.Tool Gear => resident.settings.Weapon(Weapon);
+        internal bool ToolGrafted=>tool?.graftHand>0;
+        internal string GraftTitle=>!ToolGrafted?"":Weapon switch
+        {
+            ToolKind.Knife=>"Быстрый укол",
+            ToolKind.Fork=>"Гарпун",
+            ToolKind.Axe=>"Удар обухом",
+            ToolKind.Rake=>"Подсечка",
+            ToolKind.Shovel=>"Подброс",
+            ToolKind.Scythe=>"Боковой взмах",
+            _=>""
+        };
+
+        internal void UnhandTool()
+        {
+            Mark((ToolGrafted?"Отделён предмет · ":"Оставлен предмет · ")+tool.kind);
+            tool.position=position;
+            tool.holder=tool.graftHand=0;
+            tool=null;
+        }
+
+        // Keep ownership on the one real implement through sleep and division.
+        // A second working palm cannot take the fused handle after amputation.
+        internal void SyncToolGraft()
+        {
+            if(tool==null || motor==null)return;
+            int hand=motor.graftGrip?motor.hand:0;
+            if(hand==tool.graftHand)return;
+            refreshGrip=true;
+            if(ToolGrafted)
+            {
+                body?.BreakStrike();
+                UnhandTool();
+                mount?.SetVisible(false);
+                return;
+            }
+            tool.graftHand=hand;
+            gripHand=hand;
+            Mark($"Прирастание · {Gear.title} · кисть №{hand} · {GraftTitle}");
+        }
     }
 
     void PlaceTools()
@@ -59,28 +98,28 @@ internal sealed partial class VillagePopulation
         }
     }
 
-    internal void DropTool(Creature c)
+    internal void DropTool(Creature c,bool rebuild=true)
     {
         if(c.tool==null) return;
-        c.tool.position=c.position;
-        c.tool.holder=0;
-        c.tool=null;
+        c.UnhandTool();
         Stats(c);
-        ChangeModel(c);
+        if(rebuild)ChangeEquipment(c);
         debug?.Log(c,"Оставил инструмент");
     }
 
     internal bool TakeTool(Creature c,Implement item)
     {
-        if(!c.Person || !c.CanGrip || c.resident==null || !c.Alive || c.rifle!=null || item.holder!=0 ||
+        if(!c.Person || !c.CanGrip || c.resident==null || !c.Alive || c.rifle!=null || c.ToolGrafted || item.holder!=0 ||
             (c.position-item.position).sqrMagnitude>1.8f*1.8f ||
             c.body!=null && !Clear(c.body.Bounds.center,item.position+Vector3.up*vs)) return false;
-        DropTool(c);
+        DropTool(c,rebuild:false);
+        c.Mark("Взят предмет · "+item.kind);
         item.holder=c.id;item.position=c.position;
         c.tool=item;
+        c.SyncToolGraft();
         Stats(c);
         if(looseModels.Remove(item,out var model)) Object.Destroy(model);
-        ChangeModel(c);
+        ChangeEquipment(c);
         debug?.Log(c,"Взял "+c.Gear.title);
         return true;
     }

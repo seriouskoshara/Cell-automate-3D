@@ -7,6 +7,7 @@ public enum ToolKind { Fists=0, Rifle=1, Knife=2, Fork=3, Axe=4, Rake=5, Shovel=
 [Serializable]
 public sealed class VillageCatalog
 {
+    [InspectorName("Находки в забеге")] public LootCatalog loot=new();
     [Tooltip("Проверочная улица из двенадцати адресов. Обычная генерация использует семя мира.")]
     public bool controlStreet;
     [Tooltip("Облики, закреплённые через вкладку «Персонаж» для определённой деревни.")]
@@ -19,11 +20,13 @@ public sealed class VillageCatalog
     public bool tackle=true,bankAccess=true;
     [Tooltip("Номера дворов с заваленным выходом до начала встреч. Общая полоса перед ними доступна.")]
     public int[] closedGates=Array.Empty<int>();
-    [Tooltip("Худой, средний, крупный • м/с")]
-    public Vector3 pace=new(5.2f,4.7f,4.2f);
+    [InspectorName("Скорость заражённых, м/с"), Tooltip("X — худой, Y — средний, Z — крупный. До влияния оружия и мутаций.")]
+    public Vector3 pace=new(4.16f,3.76f,3.36f);
     public Vector3 acceleration=new(26,21,17), braking=new(32,28,24), turnDegrees=new(740,620,510);
     internal static float ByBuild(Vector3 values,int root)=>values[root%3];
     [Range(0,1)] public float tableChance=.12f;
+    [Tooltip("Доля жилых дворов с ружьём, без дома игрока. Включает оружие на земле.")]
+    [Range(0,1)] public float rifleShare=.15f;
     [Tooltip("Вероятность совместной жизни с родителем в доме на нескольких взрослых без заданной супружеской пары.")]
     [Range(0,1)] public float parentHouseholdChance=.35f;
     [Serializable]
@@ -73,28 +76,30 @@ public sealed class VillageCatalog
     public string tableAccess="С улицы", tableSigns="Вытоптано, остались кружки",
         tableRepair="Доски на козлах у старого забора";
     public Tool[] weapons={
-        new(ToolKind.Fists,"Кулаки",1,14,.32f,1.2f,.25f,0,98,3),
-        new(ToolKind.Rifle,"Дедово ружьё",.95f,14,.32f,1.2f,.25f,0,98,3),
-        new(ToolKind.Knife,"Нож",1.05f,16,.30f,.85f,.48f,0,60,2),
-        new(ToolKind.Fork,"Вилы",.97f,20,.52f,1.55f,1.42f,.34f,32,5),
-        new(ToolKind.Axe,"Топор",.98f,28,.74f,2,.81f,0,58,4),
-        new(ToolKind.Rake,"Грабли",.96f,8,.62f,1.80f,1.25f,.25f,64,-4),
-        new(ToolKind.Shovel,"Лопата",.95f,18,.56f,1.55f,.99f,0,110,7),
-        new(ToolKind.Scythe,"Коса",.93f,26,.82f,2.2f,1.45f,.48f,152,4)};
+        new(ToolKind.Fists,"Кулаки",1,10,.32f,1.2f,.25f,0,98,3),
+        new(ToolKind.Rifle,"Дедово ружьё",.95f,10,.32f,1.2f,.25f,0,98,3),
+        new(ToolKind.Knife,"Нож",1.05f,40,.30f,.85f,.48f,0,60,2),
+        new(ToolKind.Fork,"Вилы",.97f,100,.52f,1.55f,1.42f,.34f,32,5),
+        new(ToolKind.Axe,"Топор",.98f,100,.74f,2,.81f,0,58,4),
+        new(ToolKind.Rake,"Грабли",.96f,35,.62f,1.80f,1.25f,.25f,64,-4),
+        new(ToolKind.Shovel,"Лопата",.95f,50,.56f,1.55f,.99f,0,110,7),
+        new(ToolKind.Scythe,"Коса",.93f,100,.82f,2.2f,1.45f,.48f,152,4)};
 
     Dictionary<string,Entry> index;
     internal Entry Get(string id)=>index[id];
     internal Tool Weapon(ToolKind id)=>weapons[(int)id];
 
-    internal VillageCatalog Snapshot()
+    internal VillageCatalog Snapshot(int materialCount=256)
     {
         if(!(tableChance>=0 && tableChance<=1)) throw new ArgumentException("Частота столов");
+        if(!(rifleShare>=0 && rifleShare<=1)) throw new ArgumentException("Доля дворов с ружьём");
         if(!(parentHouseholdChance>=0 && parentHouseholdChance<=1)) throw new ArgumentException("Состав семьи");
         if(hour<0 || hour>23) throw new ArgumentException("Час встречи");
         foreach(var value in new[]{pace,acceleration,braking,turnDegrees})
             for(int i=0;i<3;i++) if(!(value[i]>0) || !float.IsFinite(value[i]))
                 throw new ArgumentException("Параметры движения");
         var result=(VillageCatalog)MemberwiseClone();
+        result.loot=(loot??new LootCatalog()).Snapshot(materialCount);
         result.appearances=(ResidentAssignment[])(appearances??Array.Empty<ResidentAssignment>()).Clone();
         result.closedGates=(int[])(closedGates??Array.Empty<int>()).Clone();
         result.index=new Dictionary<string,Entry>(StringComparer.Ordinal);

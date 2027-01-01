@@ -27,32 +27,33 @@ public class SandboxUI
     bool pendingTables;
     int pendingBrush = -1;
     string editorError;
+    internal string EditorError => editorError;
     bool showWarnings = true;
-    bool showCurrents;
+    bool showCurrents, showStats;
 
     internal void DrawCurrents(ref CurrentSettings o, bool gridOnly, bool hasPlayer = true)
     {
-        if (gridOnly && GUILayout.Button((showCurrents ? "▼ " : "▶ ") + "Воздействие течения  ·  " +
+        if (gridOnly && MenuControls.Button((showCurrents ? "▼ " : "▶ ") + "Воздействие течения  ·  " +
             (o.enabled ? "вкл." : "выкл."))) showCurrents = !showCurrents;
         if (gridOnly && !showCurrents) return;
-        o.enabled = GUILayout.Toggle(o.enabled, " Включить воздействие течения");
+        o.enabled = MenuControls.Toggle(o.enabled, "Включить воздействие течения");
         bool wasEnabled = GUI.enabled;
         GUI.enabled = wasEnabled && o.enabled;
-        o.inertia = GUILayout.Toggle(o.inertia, " Инерция потока");
-        o.vortices = GUILayout.Toggle(o.vortices, " Завихрения у препятствий");
-        o.powder = GUILayout.Toggle(o.powder, " Перенос сыпучих материалов");
-        o.gas = GUILayout.Toggle(o.gas, " Перенос газов");
-        o.effects = GUILayout.Toggle(o.effects, " Перенос эффектов");
+        o.inertia = MenuControls.Toggle(o.inertia, "Инерция потока");
+        o.vortices = MenuControls.Toggle(o.vortices, "Завихрения у препятствий");
+        o.powder = MenuControls.Toggle(o.powder, "Перенос сыпучих материалов");
+        o.gas = MenuControls.Toggle(o.gas, "Перенос газов");
+        o.effects = MenuControls.Toggle(o.effects, "Перенос эффектов");
         if (!gridOnly)
         {
-            o.bodies = GUILayout.Toggle(o.bodies, " Снос и поворот тел");
-            o.cloth = GUILayout.Toggle(o.cloth, " Отклонение ткани");
-            if (hasPlayer) o.player = GUILayout.Toggle(o.player, " Снос игрока");
-            o.particles = GUILayout.Toggle(o.particles, " Перенос частиц");
+            o.bodies = MenuControls.Toggle(o.bodies, "Снос и поворот тел");
+            o.cloth = MenuControls.Toggle(o.cloth, "Отклонение ткани");
+            if (hasPlayer) o.player = MenuControls.Toggle(o.player, "Снос игрока");
+            o.particles = MenuControls.Toggle(o.particles, "Перенос частиц");
             GUILayout.Label("Изменения мира");
-            o.erosion = GUILayout.Toggle(o.erosion, " Размывание грунта");
-            o.pressure = GUILayout.Toggle(o.pressure, " Разрушение напором");
-            o.uproot = GUILayout.Toggle(o.uproot, " Отрыв растений");
+            o.erosion = MenuControls.Toggle(o.erosion, "Размывание грунта");
+            o.pressure = MenuControls.Toggle(o.pressure, "Разрушение напором");
+            o.uproot = MenuControls.Toggle(o.uproot, "Отрыв растений");
         }
         GUI.enabled = wasEnabled;
     }
@@ -80,8 +81,12 @@ public class SandboxUI
 
     // События uGUI забирает Update после JoinSimulation. Количество вызовов
     // OnGUI в кадре не должно влиять на применение правок или выбор кисти.
-    public bool ConsumeEditorChanges(ref byte selected)
+    public bool ConsumeEditorChanges(ref byte selected) =>
+        ConsumeEditorChanges(ref selected, out bool stains) || stains;
+
+    public bool ConsumeEditorChanges(ref byte selected, out bool stains)
     {
+        stains = editor != null && editor.TakeStainChanges();
         if (pendingBrush > 0) selected = (byte)pendingBrush;
         pendingBrush = -1;
         bool rebuild = pendingTables;
@@ -99,6 +104,7 @@ public class SandboxUI
         CloseRules();
         if (editor != null) Object.Destroy(editor.gameObject);
         editor = null;
+        XenoMenu.Release();
     }
 
     public bool OverUI(Vector2 mp, float uiScale, bool panelVisible = true)
@@ -110,9 +116,9 @@ public class SandboxUI
     float Slider(string label, float v, float a, float b, float step=0)
     {
         GUILayout.BeginHorizontal();
-        GUILayout.Label(label, GUILayout.Width(110));
+        GUILayout.Label(label, GUILayout.Width(126));
         float before = v;
-        v = GUILayout.HorizontalSlider(v, a, b);
+        v = MenuControls.Slider(v, a, b);
         if (v != before && step>0) v=Mathf.Clamp(Mathf.Round(v/step)*step,a,b);
         GUILayout.Label(v.ToString("0.###"), GUILayout.Width(46));
         GUILayout.EndHorizontal();
@@ -121,12 +127,12 @@ public class SandboxUI
 
     internal void DrawPowerLines(PowerLineSettings lines, MaterialLibrary library)
     {
-        lines.enabled=GUILayout.Toggle(lines.enabled," Строить ЛЭП");
+        lines.enabled=MenuControls.Toggle(lines.enabled,"Строить ЛЭП");
         if (lines.enabled)
         {
             int Cells(string name,int value,int min,int max) => Mathf.RoundToInt(Slider(name,value,min,max,1));
             lines.height=Cells("Высота, кл.",lines.height,PowerLineSettings.MinHeight,PowerLineSettings.MaxHeight);
-            lines.followPlots=GUILayout.Toggle(lines.followPlots," По границам участков");
+            lines.followPlots=MenuControls.Toggle(lines.followPlots,"По границам участков");
             if (!lines.followPlots)
                 lines.step=Cells("Шаг опор, кл.",lines.step,PowerLineSettings.MinStep,PowerLineSettings.MaxStep);
             lines.count=Cells("Проводов",lines.count,1,PowerLineSettings.MaxWires);
@@ -144,15 +150,15 @@ public class SandboxUI
         {
             GUILayout.BeginHorizontal();
             GUILayout.Label(label,GUILayout.Width(83));
-            int direction=GUILayout.Button("◀",GUILayout.Width(28)) ? -1 : 0;
+            int direction=MenuControls.Button("◀",GUILayout.Width(28)) ? -1 : 0;
             bool valid=PowerLineSettings.Matches(library,id,kind);
             string name=valid ? library.materials[id].name : "Выберите";
-            if (GUILayout.Button(name))
+            if (MenuControls.Button(name))
             {
                 if (valid) OpenMaterials(library,id);
                 else direction=1;
             }
-            if (GUILayout.Button("▶",GUILayout.Width(28))) direction=1;
+            if (MenuControls.Button("▶",GUILayout.Width(28))) direction=1;
             GUILayout.EndHorizontal();
             if (direction==0) return id;
             int n=library.materials.Count;
@@ -172,24 +178,28 @@ public class SandboxUI
         if (RulesOpen) return;
         int n = reg.n;
 
+        using var theme=new XenoMenu.Scope(GUI.skin);
         var previousMatrix = GUI.matrix;
         GUI.matrix = Matrix4x4.Scale(new Vector3(s.uiScale, s.uiScale, 1f));
         panel.y = 10 + top/s.uiScale;
         panel.height = (Screen.height-top) / s.uiScale - 20f;
-        GUI.Box(panel, "");
-        GUILayout.BeginArea(new Rect(panel.x + 8, panel.y + 8, panel.width - 16, panel.height - 16));
+        XenoMenu.Frame(panel,GunPaint.Mint,56);
+        XenoMenu.Title(panel.x+16,panel.y+5,200,"Песочница",XenoMenu.Words.sandbox,GunPaint.Mint,19);
+        GunPaint.Label(panel.xMax-125,panel.y,108,56,s.paused?"ПАУЗА":$"{s.stepsPerSecond:0.#} тик/с",
+            s.paused?GunPaint.Gold:GunPaint.Ice,14,true,TextAnchor.MiddleRight);
+        GUILayout.BeginArea(new Rect(panel.x+10,panel.y+63,panel.width-20,panel.height-75));
         scrollPos = GUILayout.BeginScrollView(scrollPos);
 
         if (!liquidControls)
         {
             GUILayout.BeginHorizontal();
-            settingsRequested = GUILayout.Button("Настройки  (F4)", GUILayout.Height(28));
-            mapRequested = GUILayout.Button("Карта мира  (M)", GUILayout.Height(28));
+            settingsRequested = MenuControls.Button("Настройки  (F4)", GUILayout.Height(28));
+            mapRequested = MenuControls.Button("Карта мира  (M)", GUILayout.Height(28));
             GUILayout.EndHorizontal();
-            hideRequested = GUILayout.Button("Скрыть интерфейс  (F1)");
+            hideRequested = MenuControls.Button("Скрыть интерфейс  (F1)");
             health?.Controls(s.selected,reg.surfaces);
         }
-        s.paused = GUILayout.Toggle(s.paused, " Пауза (Esc)");
+        s.paused = MenuControls.Toggle(s.paused, "Пауза (Esc)");
         s.stepsPerSecond = Slider("Тиков в секунду", s.stepsPerSecond, 5f, 120f);
         s.brush = Mathf.RoundToInt(Slider("Радиус кисти, кл.", s.brush, 1, 10));
         if (liquidControls)
@@ -198,26 +208,30 @@ public class SandboxUI
             s.minMass = Slider("Порог слияния", s.minMass, 0.005f, 0.15f);
             DrawCurrents(ref s.currents, true);
         }
-        if (GUILayout.Button("Перегенерировать мир (R)")) regenRequested = true;
-        if (GUILayout.Button("Редактор материалов (" + (library.materials.Count - 1) + ")", GUILayout.Height(32)))
+        if (MenuControls.Button("Перегенерировать мир (R)")) regenRequested = true;
+        if (MenuControls.Button("Редактор материалов (" + (library.materials.Count - 1) + ")", GUILayout.Height(32)))
         {
             GUI.FocusControl(null);
             OpenMaterials(library, s.selected);
         }
-        if (GUILayout.Button("Конструктор реакций (" + library.rules.Count + ")", GUILayout.Height(32)))
+        if (MenuControls.Button("Конструктор реакций (" + library.rules.Count + ")", GUILayout.Height(32)))
         {
             GUI.FocusControl(null);
             OpenRules(library, s.selected);
         }
         if (!string.IsNullOrEmpty(editorError)) GUILayout.Label(editorError);
-        GUILayout.Label(s.seedLabel);
-        GUILayout.Label("Отсечено массы: " + ops.removedMass.ToString("0.00") + " (клеток: " + ops.removedCells + ")");
+        showStats=MenuControls.Choice(showStats,showStats?"−  Скрыть статистику":"+  Семя мира и статистика");
+        if(showStats)
+        {
+            GUILayout.Label(s.seedLabel);
+            GUILayout.Label($"Отсечено массы {ops.removedMass:0.00}  ·  клеток {ops.removedCells}");
+        }
 
         if (reg.warnings.Count > 0)
         {
             var oldc = GUI.contentColor;
             GUI.contentColor = new Color(1f, 0.8f, 0.2f);
-            if (GUILayout.Button((showWarnings ? "v " : "> ") + "Предупреждения библиотеки (" + reg.warnings.Count + ")"))
+            if (MenuControls.Button((showWarnings ? "v " : "> ") + "Предупреждения библиотеки (" + reg.warnings.Count + ")"))
                 showWarnings = !showWarnings;
             if (showWarnings)
                 for (int wi = 0; wi < reg.warnings.Count && wi < 12; wi++)
@@ -226,18 +240,22 @@ public class SandboxUI
         }
 
         GUILayout.Space(6);
-        GUILayout.Label("Материалы (клавиши 1-0, Z/X - листать):");
+        var header=GUILayoutUtility.GetRect(1,32,GUILayout.ExpandWidth(true));
+        XenoMenu.Section(header,"Материалы",GunPaint.Gold);
+        GunPaint.Label(header.xMax-152,header.y,148,header.height,"1–0   ·   Z / X листать",GunPaint.Soft,13,false,TextAnchor.MiddleRight);
         var mt = library.materials;
-        for (int i = 1; i < n; i++)
+        Rect row=default;
+        for (int i=1;i<n;i++)
         {
-            if ((i - 1) % 3 == 0) GUILayout.BeginHorizontal();
-            var old = GUI.backgroundColor;
-            GUI.backgroundColor = RuleWidgets.Opaque(mt[i].color);
-            string key = i <= 9 ? i.ToString() : (i == 10 ? "0" : "");
-            string label = (key != "" ? key + ": " : "") + mt[i].name;
-            if (GUILayout.Button((i == s.selected ? "> " : "") + label)) s.selected = (byte)i;
-            GUI.backgroundColor = old;
-            if ((i - 1) % 3 == 2 || i == n - 1) GUILayout.EndHorizontal();
+            int col=(i-1)%2;
+            if(col==0)row=GUILayoutUtility.GetRect(1,36,GUILayout.ExpandWidth(true));
+            float step=(row.width+4)*.5f;
+            var cell=new Rect(row.x+col*step,row.y+2,step-4,32);
+            if(MenuControls.Key(cell,"",i==s.selected))s.selected=(byte)i;
+            GunPaint.Box(cell.x+9,cell.y+7,12,18,RuleWidgets.Opaque(mt[i].color));
+            string name=(i<=10?i%10+"  ":"")+mt[i].name;
+            GunPaint.Label(cell.x+27,cell.y,cell.width-31,cell.height,name,
+                i==s.selected?GunPaint.Gold:GunPaint.Text,13,i==s.selected);
         }
 
         if (s.selected >= mt.Count) s.selected = 1;

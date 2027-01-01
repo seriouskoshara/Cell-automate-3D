@@ -27,6 +27,10 @@ public struct ResidentLook
     public enum Pants { Индиго, Коричневый, Графитовый, Оливковый }
     public Build build;
     [Range(-5,5)] public int heightOffset;
+    // Independent of the clothing variant. Zero retains the build's proportions.
+    [Range(-12,12)] public int shoulders,hips;
+    [Range(-15,15)] public int muscle;
+    [Range(-30,60)] public int fat;
     public Eyes eyes;
     public Nose nose;
     public Ears ears;
@@ -56,6 +60,9 @@ public struct ResidentLook
         bool woman=(int)build>=3;
         var look=new ResidentLook {
             build=build,heightOffset=Pick(0,11)-5,
+            shoulders=Pick(14,11)-5,hips=Pick(15,9)-4,
+            muscle=Mathf.Clamp(Pick(16,15)-6-Math.Max(0,age-48)/6,-15,15),
+            fat=Mathf.Clamp(Pick(17,35)-17+Math.Max(0,age-35)/2,-30,60),
             eyes=(Eyes)Pick(1,3), nose=(Nose)Pick(2,4), ears=(Ears)Pick(3,3), jaw=(Jaw)Pick(4,3),
             beard=woman || age<32 && Pick(13,3)!=0 ? Beard.Нет : (Beard)Pick(5,4),
             hair=(Hair)Pick(6,woman?4:2),tone=age>=60 ? (Tone)(2+Pick(7,2)) : (Tone)Pick(7,3),

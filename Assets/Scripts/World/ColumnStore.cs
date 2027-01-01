@@ -98,7 +98,7 @@ public class ColumnStore
             w.chunkLoaded[chunk] = false;
             w.materials.Reset(chunk);
             w.chunkActive[chunk] = false;
-            w.chunkDirty[chunk] = true;
+            w.lightDirty[chunk] = w.chunkDirty[chunk] = true;
         }
         stored[ci] = col;
         StoredCount++;
@@ -138,7 +138,7 @@ public class ColumnStore
             Array.Copy(col.state, o, w.newState, b, v);
             Array.Clear(w.moved, b, v);
             w.chunkLoaded[chunk] = true;
-            w.chunkDirty[chunk] = true;
+            w.lightDirty[chunk] = w.chunkDirty[chunk] = true;
             w.chunkEvent[chunk] = true;
             w.chunkSleep[chunk] = false;
             w.chunkQuiet[chunk] = 0;

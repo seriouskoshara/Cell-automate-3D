@@ -30,9 +30,12 @@ public partial class BodyManager
             probe.w = e.w; probe.ops = e.ops; probe.reg = fix.reg;
             probe.RefreshCollidable();
             probe.TestBurningBody(e,scene,report);
+            probe.TestFallingDebris(fix,scene,report);
             e = fix.Make(32, 32, 32);
             probe.w = e.w; probe.ops = e.ops;
             probe.TestStationaryBody(fix,scene,report);
+            probe.TestManyBodies(fix,scene,report);
+            probe.TestWindowFootprint(fix,scene,report);
             probe.TestCables(fix,scene,report);
             probe.TestBodyCurrent(fix,scene,physics,report);
             var anchor = new Vector3Int(8, 8, 8);
@@ -235,14 +238,16 @@ public partial class BodyManager
         StepCloth(.02f);
         var walker=new PlayerController(w,reg) { pos=probe.center-Vector3.up*.75f };
         var before=walker.pos;
+        float netStep=walker.walkSpeed*.4f*.02f;
         walker.Step(.02f,0,wc.voxelSize,0,1,false);
         report.AppendLine("Рабица без верхней перекладины пропускает с замедлением => "+
-            (!NetBlocks(w,probe,out bool loose) && loose && Mathf.Abs(walker.pos.z-before.z-.04f)<.001f ? "PASS":"FAIL"));
+            (!NetBlocks(w,probe,out bool loose) && loose && Mathf.Abs(walker.pos.z-before.z-netStep)<.001f ? "PASS":"FAIL"));
         for (int z=9;z<26;z++) ops.Create(w.Idx(10,3,z),fix.idStone);
         walker.pos=new Vector3(10,4,13)*wc.voxelSize;
         walker.height=12*wc.voxelSize;
         walker.radius=2.5f*wc.voxelSize;
-        for (int t=0;t<45;t++) walker.Step(.02f,0,wc.voxelSize,0,1,false);
+        int steps=Mathf.CeilToInt(1.8f/netStep);
+        for (int t=0;t<steps;t++) walker.Step(.02f,0,wc.voxelSize,0,1,false);
         report.AppendLine("Перешагивание нижней планки ослабленной рамы => "+
             (walker.pos.z-walker.radius>17*wc.voxelSize ? "PASS":"FAIL"));
         for (int z=9;z<26;z++) ops.Clear(w.Idx(10,3,z));
@@ -299,7 +304,7 @@ public partial class BodyManager
         UnstampAll();
         ProcessLost();
         bool ok = bodies.Count == 1 && bodies[0].rb == original && w.g[center] == 16 &&
-            body.pts.Length == 8 && body.ptsVox[4] == 5 && body.cellState[5] == 59 && body.last[4] == next;
+            body.pointCount == 8 && body.ptsVox[4] == 5 && body.cellState[5] == 59 && body.last[4] == next;
         int volume = 0;
         foreach (var box in original.GetComponents<BoxCollider>())
         {
@@ -330,6 +335,24 @@ public partial class BodyManager
         Destroy(body.go);
         fp.Clear();
         fpList.Clear();
+
+        fpRef=new FreeParticles(w,ops,reg,100);
+        try
+        {
+            var bar=new byte[9];
+            var mass=new float[9];
+            Array.Fill(bar,(byte)15);
+            Array.Fill(mass,.25f);
+            var beam=CreateBody(bar,mass,9,1,1,Vector3.one*2.125f,
+                Quaternion.identity,Vector3.right,Vector3.zero);
+            SceneManager.MoveGameObjectToScene(beam.go,scene);
+            Array.Fill(beam.cellState,(byte)45);
+            beam.vox[4]=0;
+            Reshape(beam,afterBurn:true);
+            report.AppendLine("Раскол горящей балки на щепки без новых тел, сохранение массы => "+
+                (bodies.Count==0 && fpRef.count==8 && fpRef.InFlightMass()==2 ? "PASS" : "FAIL"));
+        }
+        finally { fpRef.Dispose(); fpRef=null; }
     }
 
     void TestNetContacts(TestFixture fix,Scene scene,StringBuilder report,Vector3Int a,Vector3Int b)
@@ -566,6 +589,175 @@ public partial class BodyManager
         }
     }
 
+    void TestWindowFootprint(TestFixture fix,Scene scene,StringBuilder report)
+    {
+        var saved=Instance;
+        var old=w;
+        var oldOps=ops;
+        var env=fix.Make(64,32,64);
+        w=env.w;
+        ops=env.ops;
+        Body Add(float x)
+        {
+            var b=CreateBody(new[]{fix.idStone},new float[1],1,1,1,
+                new Vector3(x,12.5f,40.5f)*wc.voxelSize,Quaternion.identity,Vector3.zero,Vector3.zero);
+            SceneManager.MoveGameObjectToScene(b.go,scene);
+            return b;
+        }
+        try
+        {
+            w.SetWindow(1,1);
+            var first=Add(40.5f);
+            RefreshFixtureCells();
+            int address=w.Idx(40,12,40);
+            w.SetWindow(2,1);
+            CollectFootprint();
+            bool ok=!mapDirty && !stampsDirty && stCount==1 && st[0].cell==address && cellMap[address].b==first;
+            ok &= Occupies(address,0) && !Occupies(w.Idx(41,12,40),0);
+            var second=Add(40.5f);
+            RefreshFixtureCells();
+            ok &= appendFrom==1 && stCount==2 && st[1].cell==address && cellMap[address].b==second;
+            second.go.transform.position=new Vector3(31.5f,12.5f,40.5f)*wc.voxelSize;
+            RefreshFixtureCells();
+            ok &= cellMap[address].b==first && st[1].cell<0 && !second.footprintComplete;
+            w.SetWindow(1,1);
+            RefreshFixtureCells();
+            int edge=w.Idx(31,12,40);
+            ok &= st[1].cell==edge && second.footprintComplete && cellMap[edge].b==second;
+            ok &= Occupies(edge,0) && Occupies(address,0);
+            w.SetWindow(3,1);
+            RefreshFixtureCells();
+            ok &= cellMap.Count==0 && st[0].cell<0 && st[1].cell<0;
+            ok &= !Occupies(address,0) && !Occupies(edge,0);
+            report.AppendLine("Окно, общие клетки, наложение и возврат точек с края => "+(ok?"PASS":"FAIL"));
+        }
+        finally
+        {
+            foreach(var b in bodies) if(b.go) { b.go.SetActive(false); Destroy(b.go); }
+            bodies.Clear();
+            w=old;
+            ops=oldOps;
+            RefreshFixtureCells();
+            Instance=saved;
+        }
+    }
+
+    void TestManyBodies(TestFixture fix,Scene scene,StringBuilder report)
+    {
+        bool parallel=SimulationManager.ParallelEnabled;
+        var saved=Instance;
+        bool ok=true;
+        var cells=new System.Collections.Generic.List<int>();
+        try
+        {
+            // Отделяем 80 независимых плит через игровой путь. Выжигаем по центру
+            // у каждой, проверяем карту и порядок точек при параллельной пересборке.
+            for (int n=0;n<80;n++)
+            {
+                cells.Clear();
+                for(int z=0;z<8;z++)
+                for(int x=0;x<8;x++)
+                {
+                    int i=w.Idx((n%4)*8+x,2+n/16*3,(n/4%4)*8+z);
+                    ops.Create(i,fix.idStone);
+                    cells.Add(i);
+                }
+                if (!Detach(cells,wholeComponent:true)) { ok=false; break; }
+                var b=bodies[bodies.Count-1];
+                SceneManager.MoveGameObjectToScene(b.go,scene);
+            }
+            SimulationManager.ParallelEnabled=true;
+            CollectFootprint();
+            BuildStamps();
+            for(int i=0;i<stCount;i++) if (st[i].vi==27) st[i].state=2;
+            ProcessLost();
+            CollectFootprint();
+            BuildCellMap();
+            BuildStamps();
+            ok &= bodies.Count==80 && stCount==80*63 && cellMap.Count==stCount;
+            foreach (var b in bodies)
+                ok &= b.pointCount==63 && b.ptsVox[27]==28 && b.vox[27]==0 && b.shape.Count==4;
+            if (ok)
+            {
+                var a=bodies[0];
+                var b=bodies[1];
+                var origin=a.go.transform.position;
+                int index=a.cellIdx[0], shared=b.cellIdx[0];
+                a.go.transform.position+=Vector3.up*wc.voxelSize;
+                CollectFootprint();
+                ok &= !mapDirty && !stampsDirty && st[0].cell==a.cellIdx[0] && !cellMap.ContainsKey(index);
+                a.go.transform.position=b.go.transform.position;
+                CollectFootprint(); BuildCellMap(); BuildStamps();
+                ok &= cellMap[shared].b==b && st[0].cell==shared;
+                a.go.transform.position=origin;
+                CollectFootprint(); BuildCellMap(); BuildStamps();
+                ok &= cellMap[shared].b==b && cellMap[index].b==a && st[0].cell==index;
+            }
+            report.AppendLine("80 тел, параллельное выгорание, карта, наложения и штампы => "+(ok?"PASS":"FAIL"));
+        }
+        finally
+        {
+            SimulationManager.ParallelEnabled=parallel;
+            foreach(var b in bodies) if (b.go) { b.go.SetActive(false); Destroy(b.go); }
+            bodies.Clear();
+            CollectFootprint();
+            BuildCellMap();
+            BuildStamps();
+            Instance=saved;
+        }
+    }
+
+    void TestFallingDebris(TestFixture fix, Scene scene, StringBuilder report)
+    {
+        var saved = Instance;
+        var room = fix.Make(32,32,32);
+        w = room.w;
+        ops = room.ops;
+        float vs = wc.voxelSize;
+        for (int x=0; x<32; x++)
+        for (int z=0; z<32; z++)
+        {
+            ops.Create(w.Idx(x,3,z),fix.idStone);
+            ops.Create(w.Idx(x,20,z),fix.idStone);
+        }
+        var start = new Vector3(16.5f,4,16.5f)*vs;
+        var player = new PlayerController(w,reg,cameraTarget:true) { pos=start, height=12*vs, radius=2.5f*vs };
+        var npc = new PlayerController(w,reg) { pos=start, height=player.height, radius=player.radius };
+        var rock = CreateBody(new[]{fix.idStone,fix.idStone},new float[2],2,1,1,
+            new Vector3(16,18.5f,16.5f)*vs,Quaternion.identity,Vector3.down*6,Vector3.zero);
+        SceneManager.MoveGameObjectToScene(rock.go,scene);
+        rock.rb.interpolation = RigidbodyInterpolation.None;
+        try
+        {
+            var physics = scene.GetPhysicsScene();
+            bool hit = false, safe = true;
+            for (int i=0; i<12; i++)
+            {
+                physics.Simulate(.02f);
+                RefreshFixtureCells();
+                hit |= !player.Fits(start,vs);
+                var beforePlayer = player.pos;
+                var beforeNpc = npc.pos;
+                player.Step(.02f,0,vs,0,0,false);
+                npc.Step(.02f,0,vs,0,0,false);
+                safe &= player.pos.y == start.y && npc.pos.y == start.y &&
+                    (player.pos-beforePlayer).magnitude <= vs && (npc.pos-beforeNpc).magnitude <= vs;
+            }
+            report.AppendLine("Обломок PhysX падает на голову под потолком, игрок и NPC остались на полу => " +
+                (hit && safe && player.Fits(player.pos,vs) && npc.Fits(npc.pos,vs) ? "PASS" : "FAIL"));
+        }
+        finally
+        {
+            player.Dispose();
+            npc.Dispose();
+            bodies.Remove(rock);
+            rock.go.SetActive(false);
+            Destroy(rock.go);
+            RefreshFixtureCells();
+            Instance = saved;
+        }
+    }
+
     void TestStationaryBody(TestFixture fix, Scene scene, StringBuilder report)
     {
         var saved=Instance;
@@ -618,6 +810,22 @@ public partial class BodyManager
             b.go.transform.position=p+Vector3.right*wc.voxelSize;
             Prepare();
             bool moved=fp.Count==1 && !cellMap.ContainsKey(cell) && cellMap.ContainsKey(side);
+            // Оба конца шага и диагональный сосед просыпаются даже без
+            // инвалидации геометрии рельефа при проходе тела через воздух.
+            Array.Fill(w.chunkSleep,true);
+            Array.Clear(w.chunkDirty,0,w.chunkCount);
+            Array.Clear(w.plantDirty,0,w.chunkCount);
+            Array.Clear(w.lightDirty,0,w.chunkCount);
+            StampAll();
+            UnstampAll();
+            ProcessLost();
+            bool temporary=w.g[cell]==0 && w.g[side]==0;
+            foreach(int ch in new[]{w.ChunkOf(cell),w.ChunkOf(side),w.ChunkOf(w.Idx(16,16,16))})
+                temporary &= !w.chunkSleep[ch] && w.plantDirty[ch] && !w.chunkDirty[ch] && !w.lightDirty[ch];
+            ops.Create(side,fix.idStone);
+            temporary &= w.chunkDirty[w.ChunkOf(cell)] && w.chunkDirty[w.ChunkOf(side)] && w.lightDirty[w.ChunkOf(side)];
+            ops.Clear(side);
+            report.AppendLine("Штамп будит соседей, рельеф обновляется после изменения сетки => "+(temporary?"PASS":"FAIL"));
             var columns=new ColumnStore(w);
             columns.Unload(1,0);
             Prepare();
@@ -670,6 +878,130 @@ public partial class BodyManager
         Destroy(body.go);
     }
 
+    void TestShoulder(TestFixture fix,Scene scene,BlockModel model,StringBuilder report)
+    {
+        var saved=Instance;
+        float vs=wc.voxelSize;
+        var anchor=new Vector3Int(11,0,16);
+        var hero=new PlayerController(w,fix.reg,cameraTarget:true) {radius=vs,height=4*vs};
+        ops.Create(w.Idx(anchor.x,anchor.y,anchor.z),fix.idStone);
+        try
+        {
+            bool Run(bool sprint,bool locked,int fps,int sign)
+            {
+                model.door.startLocked=locked;
+                if(!TryPlaceDoor(model,anchor,Vector3Int.right)) throw new InvalidOperationException("Дверь для проверки разбега");
+                var b=bodies[^1];
+                SceneManager.MoveGameObjectToScene(b.go,scene);
+                var physics=scene.GetPhysicsScene();
+                try
+                {
+                    CollectFootprint();
+                    BuildCellMap();
+                    hero.Respawn(vs);
+                    hero.pos=new Vector3(b.rb.position.x,0,b.rb.position.z-sign*3);
+                    float yaw=sign==1?0:180;
+                    hero.Step(0,yaw,vs,0,0,false);
+                    bool hit=false,contact=false;
+                    for(int i=0;i<fps;i++)
+                    {
+                        float previous=hero.pos.z;
+                        hero.Step(1f/fps,yaw,vs,0,1,false,sprint:sprint);
+                        if (!hero.Fits(hero.pos,vs)) return false;
+                        if (hero.Shouldering || hero.pos.z==previous)
+                        {
+                            hit=hero.Shouldering;
+                            contact=true;
+                            break;
+                        }
+                    }
+                    for(int i=0;i<10;i++) physics.Simulate(.02f);
+                    float angle=b.hinge.Angle(b.rb.rotation);
+                    report.AppendLine($"Створка при {fps} кадрах/с, бег {sprint}, замок {locked}, контакт плечом {hit}, поворот {angle:F1}°");
+                    if(!contact) return false;
+                    if(locked) return !hit && b.hinge.locked && Mathf.Abs(angle)<1;
+                    return sprint ? hit && angle*sign < -40 : !hit && Mathf.Abs(angle)<20;
+                }
+                finally
+                {
+                    bodies.Remove(b);
+                    // Destroy завершится в конце кадра, а следующий опыт идёт
+                    // сразу в том же проёме и в той же сцене PhysX.
+                    b.go.SetActive(false);
+                    Destroy(b.go);
+                    CollectFootprint();
+                    BuildCellMap();
+                }
+            }
+            bool ok=Run(true,true,60,1) && Run(false,false,60,1) &&
+                Run(true,false,30,1) && Run(true,false,120,-1);
+            report.AppendLine("Дверь: разбег с обеих сторон, шаг и запертая створка => "+(ok?"PASS":"FAIL"));
+        }
+        finally
+        {
+            hero.Dispose();
+            ops.Clear(w.Idx(anchor.x,anchor.y,anchor.z));
+            Instance=saved;
+        }
+    }
+
+    void TestDoorSwing(TestFixture fix, Scene scene, StringBuilder report)
+    {
+        var model = HouseFurniture.Create(wc.library, BlockModel.HouseRole.Door, 0);
+        var anchor = new Vector3Int(3, 14, 16);
+        int cell = w.Idx(anchor.x, anchor.y, anchor.z);
+        ops.Create(cell, fix.idStone);
+        var physics = scene.GetPhysicsScene();
+        bool Run(int side, bool stepBack)
+        {
+            if (!TryPlaceDoor(model, anchor, Vector3Int.right)) return false;
+            var b = bodies[^1];
+            SceneManager.MoveGameObjectToScene(b.go, scene);
+            try
+            {
+                var h = b.hinge;
+                var offset = Vector3.forward * (side * 6 * b.vs);
+                var hand = b.rb.position + offset;
+                var player = PlayerController.Stationary(w, reg, b.rb.position - offset - Vector3.up);
+                if (!PushDoorOpen(b, hand) || PushDoorOpen(b, hand)) return false;
+                float drift = 0;
+                void Step()
+                {
+                    physics.Simulate(.02f);
+                    CheckHinges();
+                    StopDoorAtPlayer(b, player);
+                    float error = Vector3.Distance(b.rb.position + b.rb.rotation * h.joint.anchor, h.pivot);
+                    drift = Mathf.Max(drift, error / b.vs);
+                }
+                for (int i = 0; i < 30; i++) Step();
+                float stopped = side * h.Angle(b.rb.rotation);
+                if (stopped < 5 || stopped > 60 || b.rb.angularVelocity.magnitude > .01f) return false;
+                // Локальный Simulate не переводит часы игрового кадра.
+                if (!stepBack) h.pushUntil = Time.time - 1;
+                player.pos = hand;
+                for (int i = 0; i < 120; i++) Step();
+                float expected = stepBack ? model.door.openAngle : stopped;
+                // Возмущение после контакта не должно менять точку крепления.
+                b.rb.position += Vector3.right * (2 * b.vs);
+                CheckHinges();
+                return drift < .011f && Mathf.Abs(side * h.Angle(b.rb.rotation) - expected) < 1 &&
+                    Vector3.Distance(b.go.transform.TransformPoint(h.joint.anchor), h.pivot) < .001f;
+            }
+            finally
+            {
+                bodies.Remove(b);
+                b.go.SetActive(false);
+                Destroy(b.go);
+            }
+        }
+        try
+        {
+            bool ok = Run(1, true) && Run(-1, true) && Run(1, false);
+            report.AppendLine("Дверь: ось, повторный толчок, короткий и долгий упор в игрока => " + (ok ? "PASS" : "FAIL"));
+        }
+        finally { ops.Clear(cell); Destroy(model); }
+    }
+
     void TestFurnitureModels(TestFixture fix, Scene scene, StringBuilder report)
     {
         var model = ScriptableObject.CreateInstance<BlockModel>();
@@ -677,6 +1009,7 @@ public partial class BodyManager
         wc.library = library;
         try
         {
+            TestDoorSwing(fix, scene, report);
             model.furnitureKind = BlockModel.FurnitureKind.Door;
             model.door.pivot = new Vector3(0, 2, .5f);
             model.door.openAngle = 75f;
@@ -685,16 +1018,18 @@ public partial class BodyManager
             model.door.startLocked = true;
             for (int y = 0; y < 4; y++)
                 for (int x = 0; x < 3; x++)
-                    model.blocks.Add(new BlockModel.Block { min = new Vector3(x,y,0), divisions = 1, materialId = fix.idStone });
+                    model.blocks.Add(new BlockModel.Block { min = new Vector3(x,y,0), divisions = 1, materialId = fix.idStone,
+                        houseFinish=(byte)(x==2 && y==1?Finish.Brass:Finish.Teal) });
             var anchor = new Vector3Int(16, 4, 16);
             CreateSolidCell(anchor);
             CreateSolidCell(anchor + Vector3Int.up);
             CreateSolidCell(anchor + Vector3Int.up * 3);
             int before = bodies.Count;
             bool placed = TryPlaceDoor(model, anchor, Vector3Int.right);
-            bool doorOk = placed && bodies.Count == before + 1 && bodies[bodies.Count - 1].hinge != null;
+            bool doorOk = placed && bodies.Count == before + 1 && bodies[^1].hinge != null &&
+                bodies[^1].paint?[5]==(byte)Finish.Brass && bodies[^1].paint[0]==(byte)Finish.Teal;
             if (placed) SceneManager.MoveGameObjectToScene(bodies[bodies.Count - 1].go, scene);
-            report.AppendLine("Модель двери: штамп и петля => " + (doorOk ? "PASS" : "FAIL"));
+            report.AppendLine("Модель двери: штамп, отделка и петля => " + (doorOk ? "PASS" : "FAIL"));
 
             if (doorOk)
             {
@@ -731,6 +1066,7 @@ public partial class BodyManager
                     (retained && broken && piece.hinge == null ? "PASS" : "FAIL"));
             }
 
+            TestShoulder(fix,scene,model,report);
             // Сторона игрока определяет направление только для двусторонней двери.
             model.door.startLocked = false;
             model.door.lockType = BlockModel.DoorLock.None;
@@ -816,6 +1152,38 @@ public partial class BodyManager
                 folds |= drape.simulation.Position(i).z>drape.simulation.Position(0).z+wc.voxelSize*.2f;
             bool cottonPanel=folds && drape.sleeping && !drape.fence && drape.simulation.Material(0)==cotton &&
                 drape.simulation.IsPinned(0) && drape.pinnedEdge.Length==44;
+            var twinRail=rail+Vector3Int.forward*8;
+            for(int dx=-5;dx<=5;dx++) CreateSolidCell(twinRail+Vector3Int.right*dx);
+            if(!InstallCurtain(wc,twinRail,Vector3Int.forward,HousePlan.Room.Kitchen,778,null))
+                throw new InvalidOperationException("Не установлена вторая штора");
+            var twin=clothSheets[1];
+            SceneManager.MoveGameObjectToScene(twin.go,scene);
+            twin.simulation.SetPinned(0,false);
+            bool independent=curtainPatterns.Count==1 && twin.sharedMesh && twin.mesh==drape.mesh &&
+                !twin.simulation.IsPinned(0) && drape.simulation.IsPinned(0) &&
+                (twin.simulation.Position(0)-drape.simulation.Position(0)-Vector3.forward*8*wc.voxelSize).sqrMagnitude<1e-8f;
+            UpdateClothSurface(twin);
+            independent &= !twin.sharedMesh && twin.mesh!=drape.mesh && drape.sharedMesh && !drape.condition && twin.condition;
+            report.AppendLine("Шторы одной выкройки, раздельные крепления и координаты => "+(independent?"PASS":"FAIL"));
+            SetClothMode(twin,true,.02f);
+            RigidShape(twin,.02f);
+            bool fixedPanel=twin.rigid && twin.rigidBox.enabled && !twin.rigidBody;
+            foreach(int pin in twin.pinnedEdge)twin.simulation.SetPinned(pin,false);
+            RigidShape(twin,.02f);
+            var beforeDrop=twin.simulation.Position(1);
+            var dropOffset=Vector3.down*.25f;
+            twin.rigidBody.position=twin.origin+dropOffset;
+            twin.rigidBody.linearVelocity=Vector3.down;
+            SyncRigidCloth(twin);
+            bool dropped=twin.falling && (twin.simulation.Position(1)-beforeDrop-dropOffset).sqrMagnitude<1e-8f;
+            SetClothMode(twin,false,.02f);
+            bool resumed=!twin.rigid && !twin.rigidBox.enabled && twin.rigidBody.isKinematic &&
+                (twin.simulation.MeanMotion()-Vector3.down*.02f).sqrMagnitude<1e-8f;
+            report.AppendLine("Штора вне обзора, отрыв, перенос и возврат скорости => "+
+                (fixedPanel && dropped && resumed?"PASS":"FAIL"));
+            clothSheets.RemoveAt(1);
+            DestroySheet(twin);
+            for(int dx=-5;dx<=5;dx++) ops.Clear(w.Idx(twinRail.x+dx,twinRail.y,twinRail.z));
             var postCells=new byte[12];
             Array.Fill(postCells,fix.idStone);
             var point=drape.simulation.Position(10);
@@ -829,6 +1197,18 @@ public partial class BodyManager
             StepCloth(.02f);
             report.AppendLine("Штора, покой рядом со стойкой и пробуждение при касании => "+
                 (stayedAsleep && !drape.sleeping ? "PASS" : "FAIL"));
+            // Для проверки покоя касаемся закреплённой кромки торцом стойки.
+            // Пронизывающая полотно стойка из первой проверки натягивает его постоянно.
+            post.rb.position=drape.simulation.Position(drape.pinnedEdge[10])+Vector3.up*(6*wc.voxelSize);
+            post.rb.WakeUp();
+            for(int t=0;t<120 && !drape.sleeping;t++) StepCloth(.02f);
+            bool stable=drape.sleeping && drape.supports.Count==1;
+            string rest=$"сон={drape.sleeping}, опор={drape.supports.Count}";
+            for(int t=0;t<48;t++) { post.rb.WakeUp(); StepCloth(.02f); stable &= drape.sleeping; }
+            post.rb.rotation=Quaternion.Euler(0,0,10);
+            StepCloth(.02f);
+            report.AppendLine($"Штора, сон на активной опоре и пробуждение от поворота ({rest}, устойчиво={stable}) => "+
+                (stable && !drape.sleeping ? "PASS" : "FAIL"));
             bodies.Remove(post);
             Destroy(post.go);
             for (int dx=-5;dx<=5;dx++) ops.Clear(w.Idx(rail.x+dx,rail.y,rail.z));
@@ -1050,6 +1430,33 @@ public partial class BodyManager
             var c = new BlockModel.ClothDefinition { width=width, height=height };
             var blocks = c.Generate(new MatDef { kind=MatKind.Cloth, size=1 });
             return new ClothSimulation(c,blocks,new MatDef[blocks.Count],size,Quaternion.identity,origin-blocks[0].Box.center*size);
+        }
+        {
+            var serial=Grid(19,24,.25f,Vector3.zero);
+            var parallel=Grid(19,24,.25f,Vector3.zero);
+            bool same=serial.Count>=192;
+            float maxDelta=0;
+            var fabric=new MatDef {kind=MatKind.Cloth,clothStretch=.15f,clothStiffness=.8f};
+            for(int i=0;i<serial.Count;i++)
+            {
+                serial.SetMaterial(i,fabric);
+                parallel.SetMaterial(i,fabric);
+            }
+            Vector3 Project(int index,Vector3 p,Vector3 old) => new Vector3(p.x,Mathf.Max(-5,p.y),p.z);
+            for(int tick=0;tick<24;tick++)
+            {
+                if(tick==5){serial.Tear(95);parallel.Tear(95);}
+                if(tick==10){serial.Impulse(231,Vector3.forward);parallel.Impulse(231,Vector3.forward);}
+                serial.Step(.02f,Vector3.down*10,6,voxelCollision:Project);
+                parallel.Step(.02f,Vector3.down*10,6,voxelCollision:Project,nodeWorkers:4);
+                same &= serial.BrokenLinks==parallel.BrokenLinks && serial.Holes==parallel.Holes;
+                for(int i=0;i<serial.Count;i++)
+                    maxDelta=Mathf.Max(maxDelta,Vector3.Distance(serial.Position(i),parallel.Position(i)));
+            }
+            // Mono и Burst округляют промежуточные значения по-разному.
+            // Для узлов допускаем до 1 мм, число разрывов проверяем точно.
+            same &= maxDelta<=.001f;
+            report.AppendLine($"Одиночное полотно, узлы и разрывы с Burst (дельта {maxDelta:G5}) => "+(same?"PASS":"FAIL"));
         }
         float Drift(float response)
         {

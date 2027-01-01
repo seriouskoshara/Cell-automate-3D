@@ -1,3 +1,5 @@
+#pragma kernel Scatter
+#pragma kernel Shift
 #pragma kernel Seed
 #pragma kernel Spread
 
@@ -12,6 +14,31 @@ int4 _OutputRect;
 int _Publish;
 int _NoEmission;
 float _Falloff;
+int _SwapRead, _SwapWrite;
+int2 _Shift;
+StructuredBuffer<uint> _Delta;
+RWStructuredBuffer<uint> _Destination;
+
+[numthreads(128,1,1)]
+void Scatter(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
+{
+    uint src=group.x*1025;
+    uint dst=_Delta[src];
+    for (uint k=thread;k<1024;k+=128) _Destination[dst+k]=_Delta[src+1+k];
+}
+
+[numthreads(8,4,4)]
+void Shift(uint3 id : SV_DispatchThreadID)
+{
+    int3 old=int3(id)+int3(_Shift.x,0,_Shift.y);
+    if (any(id>=(uint3)_Size) || any(old<0) || any(old>=_Size)) return;
+    _Write[id]=_Read[old];
+}
+
+float4 LocalLight(int3 p)
+{
+    return _Read[_SwapRead!=0 ? p.zyx : p];
+}
 
 // Match VoxelWorld.Idx. Four one-byte IDs share one buffer element.
 uint MaterialAt(uint3 p)
@@ -52,11 +79,13 @@ void Spread(uint3 id : SV_DispatchThreadID)
         target.xz += _Region.xy;
         if (any(target.xz < _OutputRect.xy) || any(target.xz >= _OutputRect.zw)) return;
     }
-    float4 here = _Read[p];
+    if (_SwapWrite!=0) target=target.zyx;
+    float4 here = LocalLight(p);
     if (here.a < 0 || (_NoEmission != 0 && here.a >= 1)) { _Write[target] = here; return; }
     int3 x = int3(1,0,0), y = int3(0,1,0), z = int3(0,0,1);
-    float4 incoming = max(max(_Read[max(0,p-x)],_Read[min(size-1,p+x)]),
-                      max(max(_Read[max(0,p-y)],_Read[min(size-1,p+y)]),
-                          max(_Read[max(0,p-z)],_Read[min(size-1,p+z)])));
-    _Write[target] = max(here, incoming * _Falloff - .012);
+    float4 incoming = max(max(LocalLight(max(0,p-x)),LocalLight(min(size-1,p+x))),
+                      max(max(LocalLight(max(0,p-y)),LocalLight(min(size-1,p+y))),
+                          max(LocalLight(max(0,p-z)),LocalLight(min(size-1,p+z)))));
+    // Fade RGB proportionally so weak channels keep their hue.
+    _Write[target] = max(here, incoming * _Falloff - float4(0,0,0,.012));
 }

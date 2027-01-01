@@ -1,0 +1,1039 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe27aa5889db5b644801bc8ad9444e53, type: 3}
+  m_Name: Машинка с отжимом
+  m_EditorClassIdentifier: Assembly-CSharp::BlockModel
+  library: {fileID: 11400000, guid: 80d77cf0af7a97943b8f7ef82e410c2d, type: 2}
+  blocks:
+  - min: {x: 0, y: 0, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 44
+  - min: {x: 6, y: 0, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 44
+  - min: {x: 0, y: 0, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 44
+  - min: {x: 6, y: 0, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 44
+  - min: {x: 0, y: 1, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 1, y: 1, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 2, y: 1, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 3, y: 1, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 4, y: 1, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 5, y: 1, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 6, y: 1, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 0, y: 1, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 1, y: 1, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 2, y: 1, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 3, y: 1, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 4, y: 1, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 5, y: 1, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 6, y: 1, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 0, y: 1, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 1, y: 1, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 2, y: 1, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 3, y: 1, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 4, y: 1, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 5, y: 1, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 6, y: 1, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 0, y: 1, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 1, y: 1, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 2, y: 1, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 3, y: 1, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 4, y: 1, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 5, y: 1, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 6, y: 1, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 0, y: 1, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 1, y: 1, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 2, y: 1, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 3, y: 1, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 4, y: 1, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 5, y: 1, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 6, y: 1, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 0, y: 1, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 1, y: 1, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 2, y: 1, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 3, y: 1, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 4, y: 1, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 5, y: 1, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 6, y: 1, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 0, y: 1, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 1, y: 1, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 2, y: 1, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 3, y: 1, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 4, y: 1, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 5, y: 1, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 6, y: 1, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 17
+  - min: {x: 0, y: 2, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 2, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 2, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 2, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 2, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 2, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 2, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 2, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 2, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 2, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 2, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 2, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 2, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 2, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 2, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 2, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 2, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 2, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 2, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 2, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 2, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 2, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 2, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 2, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 3, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 3, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 3, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 3, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 3, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 3, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 3, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 3, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 3, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 3, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 3, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 3, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 3, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 3, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 3, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 3, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 3, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 3, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 3, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 3, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 3, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 3, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 3, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 3, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 4, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 4, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 4, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 4, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 4, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 4, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 4, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 4, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 4, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 4, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 4, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 4, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 4, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 4, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 4, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 4, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 4, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 4, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 4, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 4, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 4, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 4, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 4, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 4, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 5, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 5, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 5, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 5, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 5, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 5, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 5, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 5, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 5, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 5, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 5, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 5, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 5, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 5, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 5, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 5, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 5, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 5, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 5, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 5, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 5, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 5, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 5, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 5, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 6, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 6, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 6, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 6, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 6, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 6, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 6, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 6, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 6, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 6, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 6, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 6, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 6, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 6, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 6, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 6, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 6, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 6, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 6, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 6, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 6, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 6, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 6, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 6, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 7, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 7, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 7, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 7, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 7, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 7, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 7, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 7, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 7, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 7, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 7, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 7, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 7, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 7, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 7, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 7, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 7, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 7, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 7, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 7, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 7, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 7, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 7, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 7, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 8, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 8, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 8, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 8, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 8, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 8, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 8, z: 0}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 8, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 8, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 8, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 8, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 8, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 8, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 8, z: 1}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 8, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 8, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 8, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 8, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 8, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 8, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 8, z: 2}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 8, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 8, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 8, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 8, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 8, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 8, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 8, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 8, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 8, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 8, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 8, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 8, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 8, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 8, z: 4}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 8, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 8, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 8, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 8, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 8, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 8, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 8, z: 5}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 0, y: 8, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 1, y: 8, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 2, y: 8, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 3, y: 8, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 4, y: 8, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 5, y: 8, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 35
+  - min: {x: 6, y: 8, z: 6}
+    divisions: 1
+    materialId: 30
+    houseFinish: 53
+  - min: {x: 1, y: 9, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 44
+  - min: {x: 5, y: 9, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 44
+  - min: {x: 1, y: 10, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 44
+  - min: {x: 2, y: 10, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 44
+  - min: {x: 3, y: 10, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 44
+  - min: {x: 4, y: 10, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 44
+  - min: {x: 5, y: 10, z: 3}
+    divisions: 1
+    materialId: 30
+    houseFinish: 44
+  furnishing:
+    worldGrid: 1
+    mass: 23.1
+    support: 1
+    since: 1
+    clearance: 2
+    purpose: 
+    capacity: 0
+  houseRole: 95
+  houseVariant: 1
+  furnitureKind: 0

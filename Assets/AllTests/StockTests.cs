@@ -7,7 +7,7 @@ internal sealed partial class VillagePlan
     // Проём открыт. Тела и кормушки проверяются по клеткам самой процедуры застройки.
     internal void CheckPaths(VillagePopulation registry)
     {
-        var cells=new byte[256*80];
+        var cells=new byte[256*VoxelWorld.MapHeight];
         var seen=new HashSet<(Shelter,Species,int,int,bool,bool)>();
         foreach(var c in registry.all)
         {
@@ -18,16 +18,17 @@ internal sealed partial class VillagePlan
             int half=width/2;
             var p=plots[c.lot];
             var r=pen.bounds;
+            int floor=pen.origin.y-1;
             bool Free(int x,int z)
             {
                 for(int dz=-half;dz<=half;dz++)
                 for(int dx=-half;dx<=half;dx++)
                 {
                     if(z+dz<0) continue;
-                    for(int y=1;y<=height;y++) cells[(Ground+y)*256]=0;
+                    for(int y=1;y<=height;y++) cells[(floor+y)*256]=0;
                     var point=pen.Point(x+dx,z+dz);
-                    if(!StockYard(p,p.Local(point.x,point.z),cells,0)) return false;
-                    for(int y=1;y<=height;y++) if(cells[(Ground+y)*256]!=0) return false;
+                    if(!StockYard(p,p.Local(point.x,point.z),cells,floor<<8)) return false;
+                    for(int y=1;y<=height;y++) if(cells[(floor+y)*256]!=0) return false;
                 }
                 return true;
             }
@@ -74,6 +75,10 @@ internal sealed partial class VillagePlan
                 if(!pen.Disused && farm.people==0 || pen.group.Length>pen.capacity)
                     throw new InvalidOperationException("Вместимость "+farm.lot);
                 var r=pen.bounds;
+                foreach(var q in new[]{pen.origin,pen.Gate,pen.Point(r.width-1,0),
+                    pen.Point(0,r.height-1),pen.Point(r.width-1,r.height-1)})
+                    if(GroundAt(q.x,q.z)+1!=q.y)
+                        throw new InvalidOperationException($"Перепад пола загона {farm.lot} {q}");
                 foreach(var other in farm.pens)
                     if(other!=pen && other.bounds.Overlaps(r)) throw new InvalidOperationException("Пересечение");
                 for(int s=p.start+r.xMin;s<p.start+r.xMax;s++)
@@ -81,6 +86,8 @@ internal sealed partial class VillagePlan
                 for(int j=0;j<pen.group.Length;j++)
                 {
                     var q=pen.Place(j);
+                    if(GroundAt(q.x,q.z)+1!=q.y)
+                        throw new InvalidOperationException($"Нет опоры под животным {farm.lot} {q}");
                     if(!places.Add(q) || !r.Contains(p.Local(q.x,q.z)))
                         throw new InvalidOperationException("Повторное место");
                     count++;
@@ -110,7 +117,7 @@ public static class StockTests
         foreach(float growth in new[]{0f,.05f})
         {
             using var pop=new VillagePopulation(sample,.25f);
-            pop.Configure(new EvolutionSettings {division=chance, perLevel=growth});
+            pop.Configure(new EvolutionSettings {mutationChance=1,division=chance, perLevel=growth});
             double peak=0;
             int first=pop.all.Count;
             foreach(int minutes in new[]{63,127})

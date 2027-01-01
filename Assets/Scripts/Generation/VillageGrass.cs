@@ -7,6 +7,19 @@ internal sealed partial class VillagePlan
     internal const int MaxGrassHeight=9;
     internal bool IsGrass(byte id) => id==grass;
 
+    // У троп к воде одна неровная протоптанная середина. Кромки
+    // примяты в разной степени, у настила и берега люди расходятся.
+    Footing TrailSurface(Lane lane,int x,int z)
+    {
+        int s=Math.Clamp(z,lane.start,lane.end);
+        float spread=Mathf.SmoothStep(1,0,Math.Min(s-lane.start,lane.end-s)/23f);
+        float drift=2.2f*(Mathf.PerlinNoise(noise,s*.057f)-.5f);
+        float width=2.25f+spread*1.5f+1.6f*(Mathf.PerlinNoise(x*.077f,noise+z*.077f)-.5f);
+        float edge=Math.Abs(x-lane.axis[s]-drift)-width+.72f*(VoxelRenderer.Hash(x,seed+5,z)-.5f);
+        return edge<0 ? Footing.Trodden : edge<.95f ? Footing.Pressed :
+            edge<1.95f ? Footing.Brushed : Footing.Grass;
+    }
+
     static float GrowthOnPath(Footing footing,float surrounding) => footing switch
     {
         Footing.Trodden or Footing.Pressed => .06f,
@@ -36,10 +49,23 @@ internal sealed partial class VillagePlan
     // высоте стебля, границы сухих пятен независимы от границ куртин.
     internal int GrassFinish(int x,int z)
     {
+        for (int i=RoadCount;i<lanes.Length;i++)
+        {
+            var path=lanes[i];
+            if (path.Edge(x,z)>0) continue;
+            var surface=TrailSurface(path,x,z);
+            if (surface==Footing.Pressed) return -(int)Finish.Pressed;
+            if (surface==Footing.Brushed) return -(int)Finish.Brushed;
+        }
         int clearance=int.MaxValue;
         var plot=FindPlot(x,z,ref clearance,out int street,includeShoulder:true);
         if (plot!=null)
         {
+            if(plot.hasHay){
+                var hay=new YardColumn(1,grass);
+                if(plot.Services(plot.Local(x,z),ref hay,this)&&hay.finish==Finish.Straw)
+                    return -(int)Finish.Straw;
+            }
             switch (plot.SurfaceAt(plot.lane.S(x,z)-plot.start,street-plot.lane.front))
             {
                 case Footing.Trodden: return -(int)Finish.Trodden;

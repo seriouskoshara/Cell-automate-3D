@@ -48,6 +48,7 @@ internal sealed partial class VillagePlan
 
         internal void PlanBuildings()
         {
+            if(house.estate!=null){Arrange();return;}
             int width=end-start;
             int right=Offset(end-17);
             // Между домом и дровами оставляем одиннадцать клеток для подхода к
@@ -60,6 +61,7 @@ internal sealed partial class VillagePlan
 
             var center=Local(house.center.x,house.center.z);
             houseRear=center.y+house.Z;
+            footprint=new RectInt(center.x-house.X,center.y-house.Z,2*house.X+1,2*house.Z+1);
             int shedFront=170;
             if (house.household==HousePlan.Household.Couple)
             {
@@ -78,13 +80,15 @@ internal sealed partial class VillagePlan
         }
 
         // Центр калитки совпадает с тропой к дому и сараю.
-        const int EntranceOffset=22;
-        internal const int LeftPost=EntranceOffset-HouseFurniture.WicketWidth/2-1,
+        int EntranceOffset=22;
+        internal const int LeftPost=22-HouseFurniture.WicketWidth/2-1,
             RightPost=LeftPost+HouseFurniture.WicketWidth+1;
+        internal int Left=>EntranceOffset-HouseFurniture.WicketWidth/2-1;
+        internal int Right=>Left+HouseFurniture.WicketWidth+1;
         internal int Entrance => start+EntranceOffset;
         internal int Door => lane.S(house.entry.x,house.entry.z);
-        internal bool Opening(int s) => s>start+LeftPost && s<start+RightPost;
-        internal bool Jamb(int s) => s==start+LeftPost || s==start+RightPost;
+        internal bool Opening(int s) => s>start+Left && s<start+Right;
+        internal bool Jamb(int s) => s==start+Left || s==start+Right;
         internal Vector3Int Front(int s) => lane.Point(s,lane.axis[s]+side*lane.front);
 
         internal int Back(int s) => depth+skew*(s-start)/(end-start);
@@ -95,7 +99,7 @@ internal sealed partial class VillagePlan
             int u=s-start,back=Back(s);
             if (v<234 || v>=back-7 || u<8 || u>=end-start-8) return false;
             int reach=TreeGenerator.Reach(7,4);
-            if (StockClear(u,v+Offset(s),reach) || PathAt(u,v)!=YardPath.None) return false;
+            if(ServiceNear(u,v+Offset(s),reach) || house.estate?.usedGarden==true && u>50 && u<103 || StockClear(u,v+Offset(s),reach) || PathAt(u,v)!=YardPath.None) return false;
             if (u>=pile.xMin-reach && v+Offset(s)<pile.yMax+reach) return false;
             if (u<shed.xMax+reach && v+Offset(s)<shed.yMax+reach) return false;
             if (bath.width>0 && u<bath.xMax+reach && v+Offset(s)<bath.yMax+reach) return false;
@@ -120,11 +124,16 @@ internal sealed partial class VillagePlan
         var b=p.bounds;
         if (b.xMin<96 || b.yMin<96 || b.xMax>=Size-96 || b.yMax>=Size-96) return false;
         if (b.Overlaps(new RectInt(FarmX,FarmZ,276,560)) ||
-            b.Overlaps(new RectInt(pondX-200,pondZ-130,401,261))) return false;
+            b.Overlaps(new RectInt(pondX-pondWidth*3/2,pondZ-pondDepth*3/2,pondWidth*3+1,pondDepth*3+1))) return false;
         for (int x=b.xMin;x<b.xMax;x++)
             if (b.yMax>channel[x]-banks[x]-32 && b.yMin<=channel[x]+banks[x]+32) return false;
+        bool Overlap(Plot other) => other.lane==p.lane
+            ? other.side==p.side && p.start<other.end && p.end>other.start
+            : b.Overlaps(other.bounds);
         foreach (var other in existing)
-            if (other.lane!=p.lane && b.Overlaps(other.bounds)) return false;
+            if (Overlap(other)) return false;
+        foreach (var place in commons)
+            if (Overlap(place.plot)) return false;
         foreach (var road in lanes)
         {
             if (road==p.lane) continue;
@@ -165,36 +174,43 @@ internal sealed partial class VillagePlan
             }
         }
         var highway=lanes[0];
-        var lower=lanes[2];
-        var link=lanes[3];
-        var field=lanes[4];
         int cut=Middle-35-rnd.Ri(110);
-        Row(old,1,Middle+90,1,old.end,7+rnd.Ri(5));
-        Row(old,1,Middle-90,-1,old.start,16);
-        Row(old,-1,cut,-1,old.start,22);
-        Row(old,-1,cut,1,old.end,28);
-        // Часть деревень продолжается за мостом. Резервируем дворы до
-        // заполнения южных улиц, сохраняя общее число участков.
-        if (VoxelRenderer.Hash(seed,37,99)<.7f)
+        int oldGoal=data.controlStreet ? 28 : 18+rnd.Ri(17);
+        int front=oldGoal/2+2;
+        Row(old,1,Middle+90,1,old.end,front/2-2+rnd.Ri(5));
+        Row(old,1,Middle-90,-1,old.start,front);
+        Row(old,-1,cut,-1,old.start,(front+oldGoal)/2);
+        Row(old,-1,cut,1,old.end,oldGoal);
+
+        if (BothBanks)
         {
-            int start=bridgeZ+BridgeHalfLength+24;
-            int count=all.Count+4+rnd.Ri(5);
-            Row(highway,-1,start,1,start+1900,count-2);
-            Row(highway,1,start,1,start+1900,count);
+            int start=bridgeZ+riverSide*(BridgeHalfLength+24);
+            int limit=Road+riverSide*3050;
+            int count=all.Count+4+rnd.Ri(6);
+            Row(highway,-1,start,riverSide,limit,count-2);
+            Row(highway,1,start,riverSide,limit,count);
         }
-        Row(highway,-1,Road+275,-1,Road-1930,35);
-        Row(highway,1,Road+260,-1,Road-1930,41);
-        int join=branchSide>0 ? lower.start : lower.end,turn=branchSide>0 ? lower.end : lower.start;
-        Row(lower,-1,join,branchSide,turn,48);
-        Row(lower,1,join,branchSide,turn,52);
-        Row(link,1,link.end,-1,link.start,55);
-        Row(link,-1,link.end,-1,link.start,56);
-        int fork=branchSide>0 ? field.end : field.start,far=branchSide>0 ? field.start : field.end;
-        Row(field,1,fork,-branchSide,far,59);
-        Row(field,-1,fork,-branchSide,far,60);
-        // Южный выезд остаётся свободен от поймы и поперечных проездов.
+        // Часть дворов вдоль шоссе, остальные растут от примыканий.
         for (int side=-1;side<=1;side+=2)
-            Row(highway,side,Road-1930,-1,Road-3800,60);
+            Row(highway,side,Road+riverSide*260,-riverSide,Road-riverSide*1950,all.Count+3+rnd.Ri(4));
+
+        void Settle(Lane lane,int goal)
+        {
+            int dir=Math.Sign(lane.to-lane.from),side=2*rnd.Ri(2)-1;
+            Row(lane,side,lane.from,dir,lane.to,(all.Count+goal+1)/2);
+            Row(lane,-side,lane.from,dir,lane.to,goal);
+        }
+        // Сначала распределяем дворы между улицами, затем занимаем
+        // оставшиеся свободные отрезки. Обход повторно не заселяет тот же адрес.
+        for (int i=RoadCount-1;i>=2 && all.Count<60;i--)
+        {
+            if (lanes[i]==FarmLane) continue;
+            Settle(lanes[i],Math.Min(60,all.Count+3+rnd.Ri(6)));
+        }
+        for (int i=1;i<RoadCount && all.Count<60;i++)
+            if (lanes[i]!=FarmLane) Settle(lanes[i],60);
+        for (int side=-1;side<=1;side+=2)
+            Row(highway,side,Road+riverSide*260,-riverSide,Road-riverSide*3300,60);
 
         foreach (var plot in all)
         {
@@ -251,7 +267,7 @@ internal sealed partial class VillagePlan
         var lane=plot.lane;
         int s=plot.Entrance;
         var point=lane.Point(s,lane.axis[s]);
-        if (lane==lanes[0]) point.y=HighwayY;
+        point.y=WalkHeight(point.x,point.z);
         return point;
     }
 }

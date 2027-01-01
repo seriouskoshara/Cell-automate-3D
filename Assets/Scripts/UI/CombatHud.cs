@@ -59,17 +59,22 @@ internal sealed class CombatHud
         return new Vector2(at.x,Screen.height-at.y);
     }
 
-    void Vitals(ActorLife life,Shotgun gun,Vector2 tip,float s)
+    int displayedHp=-1,displayedMax=-1;
+    string hpText;
+    void Vitals(ActorLife life,Shotgun gun,Vector2 tip,float s,bool projected)
     {
-        string maximum=life.Max.ToString("0");
-        string value=$"{Mathf.CeilToInt(life.HP)}/{maximum}";
+        if(projected && flash<=0 && lossTime<=0) return;
+        int maximum=Mathf.RoundToInt(life.Max),current=Mathf.CeilToInt(life.HP);
+        if(maximum!=displayedMax || current!=displayedHp)
+        {
+            displayedHp=current;
+            displayedMax=maximum;
+            hpText=$"{current}/{maximum}";
+        }
         // Резервируем место для двух полных значений, чтобы ширина не
         // прыгала при 100 → 99 и последняя цифра не уходила на новую строку.
-        float width=78+Mathf.Max(56,8*(2*maximum.Length+1));
+        float width=78+Mathf.Max(56,8*hpText.Length);
         float x=tip.x-width*s*.5f, y=tip.y-43*s;
-        bool loading=gun!=null && gun.Remaining>0;
-        float hp=life.HP/life.Max;
-        var fill=hp>.5f ? Mint : hp>.25f ? Gold : new Color(1,.24f,.16f);
         var alert=new Color(1,.16f,.09f);
         if(flash>0)
         {
@@ -80,19 +85,26 @@ internal sealed class CombatHud
             Box(0,0,9*s,Screen.height,alert);
             Box(Screen.width-9*s,0,9*s,Screen.height,alert);
         }
+        if(lossTime>0)
+        {
+            float at=y-14*s*(1-lossTime/LossDuration);
+            float lossX=x+(width+4)*s;
+            Box(lossX,at,45*s,21*s,new Color(.45f,.04f,.02f,.95f));
+            Label(lossX,at,45*s,21*s,"−"+Mathf.CeilToInt(Loss),Text,Mathf.RoundToInt(15*s),true,TextAnchor.MiddleCenter);
+        }
+        if(projected) return;
+        bool loading=gun!=null && gun.Remaining>0;
+        float hp=life.HP/life.Max;
+        var fill=hp>.5f ? Mint : hp>.25f ? Gold : new Color(1,.24f,.16f);
         Box(x,y,width*s,(loading?27:21)*s,Color.Lerp(Ink,new Color(.65f,.06f,.04f),flash));
         Box(x+4*s,y+6*s,66*s,9*s,Edge);
         if(lossTime>0)
         {
             float previous=Mathf.Clamp01(priorHP/life.Max);
             Box(x+4*s,y+6*s,66*s*Mathf.Lerp(hp,previous,Mathf.Clamp01(lossTime*3)),9*s,Red);
-            float at=y-14*s*(1-lossTime/LossDuration);
-            float lossX=x+(width+4)*s;
-            Box(lossX,at,45*s,21*s,new Color(.45f,.04f,.02f,.95f));
-            Label(lossX,at,45*s,21*s,"−"+Mathf.CeilToInt(Loss),Text,Mathf.RoundToInt(15*s),true,TextAnchor.MiddleCenter);
         }
         Box(x+4*s,y+6*s,66*s*hp,9*s,Color.Lerp(fill,Color.white,flash));
-        Label(x+72*s,y,(width-74)*s,21*s,value,Text,
+        Label(x+72*s,y,(width-74)*s,21*s,hpText,Text,
             Mathf.RoundToInt(12*s),true,TextAnchor.MiddleCenter);
         if(loading)
         {
@@ -101,19 +113,73 @@ internal sealed class CombatHud
         }
     }
 
-    internal void Draw(PlayerController hero,ActorCombat combat,Camera cam,Shotgun gun)
+    int displayedSeconds=-1;
+    string impulseText;
+    void Impulse(VillagePopulation village,float s)
+    {
+        if(village?.Run!=true || village.clock==null)return;
+        int seconds=(int)System.Math.Ceiling(village.clock.Remaining);
+        if(displayedSeconds!=seconds)
+        {
+            displayedSeconds=seconds;
+            impulseText=$"ИМПУЛЬС  {seconds/60:00}:{seconds%60:00}";
+        }
+        float x=(Screen.width-142*s)*.5f,y=Screen.height-49*s;
+        var tint=village.PulseWarning>0 ? Gold : Soft;
+        Box(x,y,142*s,22*s,Ink);
+        Box(x,y+21*s,142*s*village.clock.FractionLeft,2*s,tint);
+        Label(x,y,142*s,21*s,impulseText,tint,Mathf.RoundToInt(12*s),true,TextAnchor.MiddleCenter);
+    }
+
+    static void Charges(Shotgun gun,float s)
+    {
+        var program=gun.nodes;
+        int count=program?.barrels.Count??gun.Muzzles;
+        if(count==0)return;
+        float x=Screen.width-150*s,y=Screen.height-49*s;
+        bool reload=program?.Reloading??(gun.Remaining>0);
+        int next=program?.Next??gun.Next;
+        Box(x,y,126*s,22*s,Ink);
+        float step=76*s/count;
+        for(int i=0;i<count;i++)
+        {
+            bool ready=program!=null ? program.barrels[i].Ready : gun.Manual ? gun.HasRound(i) : !reload;
+            Box(x+5*s+i*step,y+6*s,step*.87f,9*s,ready ? i==next?Mint:Ice : Edge);
+        }
+        bool empty=program!=null ? next<0 : gun.Manual && gun.Loaded==0;
+        if(reload)Box(x+5*s,y+18*s,114*s*(program?.Progress??gun.ReloadProgress),2*s,Gold);
+        Label(x+83*s,y,38*s,22*s,empty || reload ? "R" : "Tab",empty?Gold:Soft,
+            Mathf.RoundToInt(12*s),true,TextAnchor.MiddleCenter);
+    }
+
+    internal void Draw(PlayerController hero,ActorCombat combat,Camera cam,Shotgun gun,bool eyes=false)
     {
         if (!cam || hero.life.Dead || Event.current.type!=EventType.Repaint) return;
         float s=Mathf.Clamp(Screen.height/1000f,.96f,1.8f);
-        Vector2 center=ScreenPoint(cam,hero.Bounds.center);
-        // При точном прицеливании дуга уходит к цели, здоровье остаётся у героя.
-        var tip=AimArc.HipTip(cam.WorldToScreenPoint(hero.pos+Vector3.up*(hero.height*.7f)));
-        Vitals(hero.life,gun,tip,s);
+        Vector2 center=eyes ? new Vector2(Screen.width*.5f,Screen.height*.5f) : ScreenPoint(cam,hero.Bounds.center);
+        // Вперёд по экрану проходит прицел. Здоровье держим под героем, ниже шкалы рывка.
+        var tip=eyes ? new Vector2(102*s,Screen.height-6*s) : ScreenPoint(cam,hero.pos);
+        if(!eyes)tip.y=Mathf.Min(Screen.height-8*s,tip.y+90*s);
+        bool expanded=combat.population?.projection.Open>0;
+        Vitals(hero.life,gun,tip,s,eyes ? expanded : combat.population?.Run==true);
+        if(eyes && !expanded)
+        {
+            Impulse(combat.population,s);
+            if(gun!=null)Charges(gun,s);
+        }
+        if(gun?.nodes?.lastIssue is string issue)
+        {
+            float width=Mathf.Min(Screen.width-24,Mathf.Max(290,issue.Length*9+28)*s);
+            float x=(Screen.width-width)*.5f,y=Screen.height-90*s;
+            Box(x,y,width,32*s,Ink);
+            Label(x,y,width,32*s,issue,Gold,Mathf.RoundToInt(15*s),true,TextAnchor.MiddleCenter);
+        }
         if (hero.DodgeReady<1)
         {
-            float y=ScreenPoint(cam,hero.pos).y+32*s;
-            Box(center.x-23*s,y-s,46*s,5*s,Ink);
-            Box(center.x-22*s,y,44*s*hero.DodgeReady,3*s,Mint);
+            float y=eyes ? tip.y-50*s : ScreenPoint(cam,hero.pos).y+32*s;
+            float x=eyes ? tip.x : center.x;
+            Box(x-23*s,y-s,46*s,5*s,Ink);
+            Box(x-22*s,y,44*s*hero.DodgeReady,3*s,Mint);
         }
         for(int i=0;i<hits.Length;i++)
         {
@@ -122,6 +188,7 @@ internal sealed class CombatHud
             float weight=hits[i].time/Lifetime;
             var color=new Color(1,.28f,.15f,Mathf.SmoothStep(0,1,weight*2));
             float radius=dir.y<-.65f ? Mathf.Max(115*s,center.y-tip.y+70*s) : 104*s;
+            if(eyes)radius=.4f/Mathf.Max(Mathf.Abs(dir.x)/Screen.width,Mathf.Abs(dir.y)/Screen.height);
             Pointer(center+dir*(radius+weight*14*s),Mathf.Atan2(dir.x,-dir.y)*Mathf.Rad2Deg, s,color);
         }
 
@@ -134,7 +201,8 @@ internal sealed class CombatHud
 
     void Warning(PlayerController enemy,PlayerController hero,Camera cam,float scale,float dive=-1)
     {
-        if (enemy==null || dive<0 && !enemy.Threatens(hero)) return;
+        if (enemy==null || enemy.HiddenFromPlayer || dive<0 && !enemy.Threatens(hero)) return;
+        if(Vector3.Dot(enemy.Bounds.center-cam.transform.position,cam.transform.forward)<=0)return;
         Vector2 center=ScreenPoint(cam,enemy.Bounds.center);
         float t=dive>=0 ? Mathf.Clamp01(dive*1.25f) : enemy.StrikeProgress;
         float radius=Vector2.Distance(center,ScreenPoint(cam,enemy.Bounds.center+cam.transform.right*enemy.radius));

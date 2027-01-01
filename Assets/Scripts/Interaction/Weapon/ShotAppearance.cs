@@ -6,10 +6,19 @@ internal readonly struct ShotAppearance
     internal readonly Color surface, core, edge, coat;
     internal readonly float intensity;
     internal bool Coated => coat.a > 0;
-    internal Color Impact => edge;
+    internal Color Impact => core;
+
+    // У дроби мощность разделена между ветвями одного ствола.
+    internal static float Pressure(GunRound round,int copies=1)
+    {
+        float power=Mathf.Max(0,round.power)*Mathf.Max(1,copies);
+        float speed=Mathf.Sqrt(Mathf.Clamp(round.speed/160,.25f,2));
+        return Mathf.Clamp(.52f+.48f*Mathf.Sqrt(power/32)*speed,.68f,1.42f);
+    }
 
     static Color Shell(GunCard card) => card switch
     {
+        GunCard.Buckshot => new Color(1f,.69f,.22f),
         GunCard.Blast => new Color(1f,.42f,.055f),
         GunCard.Absorber => new Color(.67f,.18f,1),
         GunCard.Compressor => new Color(.015f,1,.83f),

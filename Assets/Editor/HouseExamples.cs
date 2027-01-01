@@ -11,8 +11,9 @@ public static class HouseExamples
         string folder = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder("Assets", System.IO.Path.GetFileName(path)));
         foreach (BlockModel.HouseRole role in System.Enum.GetValues(typeof(BlockModel.HouseRole)))
         {
-            if (role == BlockModel.HouseRole.None) continue;
-            for (int i=0; i<2; i++)
+            // Предметы в Resources уже доступны для редактирования по отдельности.
+            if (role == BlockModel.HouseRole.None || role>=BlockModel.HouseRole.Cup) continue;
+            for (int i=0; i<HouseFurniture.Variants(role); i++)
             {
                 var model = HouseFurniture.Create(library,role,i);
                 AssetDatabase.CreateAsset(model, folder + "/" + model.name + ".asset");

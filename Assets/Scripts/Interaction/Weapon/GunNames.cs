@@ -2,6 +2,7 @@ internal static class GunNames
 {
     internal static string Shell(GunCard card)=>card switch
     {
+        GunCard.Buckshot=>"Дробь",
         GunCard.Open=>"Без оболочки", GunCard.Deposit=>"Капсула", GunCard.Blast=>"Взрыв",
         GunCard.Convert=>"Превращатель", GunCard.Spray=>"Распылитель", GunCard.Generator=>"Генератор",
         GunCard.Displacer=>"Вытеснитель", GunCard.Absorber=>"Поглотитель", GunCard.Compressor=>"Сжиматель",
@@ -19,6 +20,7 @@ internal static class GunNames
     internal static string Help(GunCard card)=>card switch
     {
         GunCard.Open=>"Выпуск у дула. След, наведение и триггер отключены.",
+        GunCard.Buckshot=>"Девять дробин летят конусом. Вблизи в одну цель попадают сразу несколько.",
         GunCard.Deposit=>"Оставляет порцию основы на месте удара.",
         GunCard.Blast=>"Взрыв разбрасывает осколки из основы.",
         GunCard.Convert=>"Меняет занятые клетки в сфере независимо от прочности.",

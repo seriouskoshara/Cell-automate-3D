@@ -14,6 +14,7 @@ using static RuleWidgets;
 internal sealed class RuleEditor : MonoBehaviour
 {
     RuleWidgets ui;
+    RectTransform content;
     RuleCard card;
     TMP_FontAsset ownedFont;
     Action notify;
@@ -25,9 +26,13 @@ internal sealed class RuleEditor : MonoBehaviour
     ScrollRect materials, rules, detail;
     TMP_Text ruleCount, materialFilter;
     TMP_Text heading, materialTab, ruleTab, addRule, addMaterial, materialCount, kindFilter;
+    TMP_Text bodyTab;
+    Text script;
     Image selectedSwatch;
-    bool editingMaterials, materialDirty;
+    bool editingMaterials, materialDirty, stainsDirty;
     int materialIndex, kindIndex;
+    int bodyIndex;
+    bool editingBody;
     TMP_Text fileStatus;
     readonly Dictionary<int, TMP_Text> entries = new Dictionary<int, TMP_Text>();
     bool collapsed;
@@ -73,21 +78,36 @@ internal sealed class RuleEditor : MonoBehaviour
         editor.ownedFont = dynamicFont;
         editor.notify = notify;
         editor.selectBrush = selectBrush;
-        editor.ui = new RuleWidgets(root.transform, font);
+        editor.content = Node(root.transform, "Рабочая область");
+        Fill(editor.content);
+        editor.FitBelowTabs();
+        editor.ui = new RuleWidgets(editor.content, font);
         editor.BuildWindow();
         return editor;
     }
 
     void BuildWindow()
     {
-        var shade = Node(transform, "Затемнение");
+        var shade = Node(content, "Затемнение");
         Fill(shade);
-        shade.gameObject.AddComponent<Image>().color = new Color(.015f, .03f, .06f, .83f);
+        shade.gameObject.AddComponent<Image>().color = XenoMenu.Alpha(Background, .8f);
         var frame = ui.Box(shade, Background, 16, 12);
-        Fill(frame, 24, 20);
+        Fill(frame, 18, 14);
+        Trim(frame, Accent);
         var top = Row(frame, 12);
-        heading = ui.Label(top, "", 0, Ink, 25, true);
+        var title = Column(top, 0);
+        Size(title, 0, 49);
+        var glyphs = Node(title, "Xeno");
+        Size(glyphs, 0, 19);
+        script = glyphs.gameObject.AddComponent<Text>();
+        script.font = Resources.Load<Font>("Fonts/XenoGothic");
+        script.fontSize = 17;
+        script.color = Accent;
+        script.raycastTarget = false;
+        script.verticalOverflow = VerticalWrapMode.Overflow;
+        heading = ui.Label(title, "", 0, Ink, 22, true);
         materialTab = ui.Button(top, "Материалы", () => Switch(true), 128);
+        bodyTab = ui.Button(top, "Тело", () => Switch(true, body: true), 90);
         ruleTab = ui.Button(top, "Реакции", () => Switch(false), 112);
         ui.Button(top, "Библиотека", Files, 122);
         ui.Button(top, "Закрыть   ×", Close, 112);
@@ -137,7 +157,7 @@ internal sealed class RuleEditor : MonoBehaviour
             {
                 library.ImportJson(File.ReadAllText(path));
                 selected = library.rules.Find(r => r != null);
-                Switch(editingMaterials);
+                Switch(editingMaterials, body: editingBody);
                 notify();
             }
             else
@@ -192,27 +212,32 @@ internal sealed class RuleEditor : MonoBehaviour
         Switch(showMaterials);
     }
 
-    void Switch(bool showMaterials, string related = null)
+    void Switch(bool showMaterials, string related = null, bool body = false)
     {
         editingMaterials = showMaterials;
+        editingBody = body;
+        script.text = showMaterials ? XenoMenu.Words.materials : XenoMenu.Words.reactions;
         heading.text = showMaterials ? "Редактор материалов" : "Конструктор реакций";
         void Tab(TMP_Text label, bool active)
         {
-            label.color = active ? Accent : Ink;
-            label.GetComponentInParent<Button>().image.color = active ? Selected : Control;
+            label.color = active ? GunPaint.Gold : Ink;
+            label.GetComponentInParent<Button>().image.color = active ? Color.Lerp(Background, GunPaint.Gold, .16f) : Control;
         }
-        Tab(materialTab, showMaterials);
+        Tab(materialTab, showMaterials && !body);
+        Tab(bodyTab, body);
         Tab(ruleTab, !showMaterials);
         materialFilter.transform.parent.gameObject.SetActive(!showMaterials);
         ruleCount.gameObject.SetActive(!showMaterials);
         rules.gameObject.SetActive(!showMaterials);
         addRule.transform.parent.gameObject.SetActive(!showMaterials);
-        kindFilter.transform.parent.gameObject.SetActive(showMaterials);
+        kindFilter.transform.parent.gameObject.SetActive(showMaterials && !body);
         materialCount.gameObject.SetActive(showMaterials);
-        addMaterial.transform.parent.gameObject.SetActive(showMaterials);
-        ((TMP_Text)search.placeholder).text = showMaterials ? "Поиск материалов" : "Поиск материалов и правил";
+        addMaterial.transform.parent.gameObject.SetActive(showMaterials && !body);
+        ((TMP_Text)search.placeholder).text = body ? "Поиск тканей и органов" :
+            showMaterials ? "Поиск материалов" : "Поиск материалов и правил";
         ResetFilter();
-        if (showMaterials) ShowMaterial(materialIndex);
+        if (body) ShowMaterial(bodyIndex);
+        else if (showMaterials) ShowMaterial(materialIndex);
         else if (related != null)
         {
             Filter(related);
@@ -238,8 +263,14 @@ internal sealed class RuleEditor : MonoBehaviour
         gameObject.SetActive(false);
     }
 
+    void FitBelowTabs()
+    {
+        content.anchorMax = new Vector2(1, 1 - GameTabs.Height / Mathf.Max(1,Screen.height));
+    }
+
     void Update()
     {
+        FitBelowTabs();
         // При перетаскивании меняется образец, но таблицы и меши мира
         // перестраиваются один раз при отпускании бегунка.
         if (materialDirty && (Mouse.current == null || !Mouse.current.leftButton.isPressed)) FlushMaterial();
@@ -293,6 +324,13 @@ internal sealed class RuleEditor : MonoBehaviour
         notify();
     }
 
+    internal bool TakeStainChanges()
+    {
+        if (!stainsDirty || isActiveAndEnabled && Mouse.current?.leftButton.isPressed == true) return false;
+        stainsDirty = false;
+        return true;
+    }
+
     void PickKind()
     {
         var kinds = new string[MaterialCard.Kinds.Length + 1];
@@ -309,13 +347,14 @@ internal sealed class RuleEditor : MonoBehaviour
 
     void ShowMaterial(int index)
     {
-        materialIndex = index;
+        if (editingBody) bodyIndex = index;
+        else materialIndex = index;
         detail.StopMovement();
         detail.content.anchoredPosition = Vector2.zero;
         RefreshMaterials();
         DrawMaterial();
         if (selectedSwatch == null) return;
-        selectBrush(index);
+        if (!editingBody) selectBrush(index);
         Canvas.ForceUpdateCanvases();
         var row = (RectTransform)selectedSwatch.transform.parent;
         float y = -row.anchoredPosition.y;
@@ -329,16 +368,74 @@ internal sealed class RuleEditor : MonoBehaviour
     void DrawMaterial()
     {
         Clear(detail.content);
+        if (editingBody) { DrawBody(); return; }
         if (materialIndex < 1 || materialIndex >= library.materials.Count)
         {
             ui.Label(detail.content, "Добавьте первый материал", size: 20, bold: true);
             return;
         }
         var mat = library.materials[materialIndex];
-        var view = new MaterialCard(ui, library, mat, () => materialDirty = true,
+        var view = new MaterialCard(ui, library, mat, () => materialDirty = true, () => stainsDirty = true,
             DrawMaterial, RefreshMaterials, color => { if (selectedSwatch != null) selectedSwatch.color = color; });
         view.Build(detail.content, () => InsertMaterial(mat), () => Switch(false, mat.name),
             library.rules.FindAll(r => Uses(r, mat.name)).Count);
+    }
+
+    void DrawBody()
+    {
+        var kind = BodyMaterials.All[bodyIndex];
+        var settings = library.bodyMaterials;
+        var value = settings.Find(s => s.key == kind.initial.key) ?? kind.initial.Copy();
+        void Save()
+        {
+            if (!settings.Contains(value)) settings.Add(value);
+        }
+        var header = ui.Box(detail.content, Panel);
+        var row = Row(header, 12);
+        var sample = Node(row, "Цвет ткани");
+        Size(sample, 34, 34);
+        var swatch = ui.Paint(sample, value.color);
+        ui.Label(row, kind.name, size: 21, bold: true);
+        ui.Button(row, "Сбросить", () =>
+        {
+            settings.Remove(value);
+            RefreshMaterials();
+            DrawMaterial();
+        }, 124);
+        string group = kind.Animal ? "Животные" : kind.first < 55 ? "Люди" : "Люди и животные";
+        ui.Label(header, $"{group}    ·    ID в модели {kind.Range}    ·    Воксели тела", color: Muted);
+
+        var physics = ui.Box(detail.content, Panel);
+        ui.Label(physics, "Свойства вокселя", size: 18, bold: true);
+        ui.Range(physics, "Плотность", () => value.density, x => { value.density = x; Save(); }, .01f, 10);
+        ui.Range(physics, "Прочность", () => value.strength, x => { value.strength = x; Save(); }, .01f, 20);
+        ui.Range(physics, "Кровь, из 10", () => value.blood, x => { value.blood = (int)x; Save(); }, 0, 10, true);
+        ui.Label(physics, "Плотность задаёт вес ткани. У мягких тканей она равна 1.", color: Muted);
+        ui.Label(physics, "Прочность задаёт расход энергии выстрела. При значении крови 5 выделяется 50% объёма.", color: Muted);
+
+        var appearance = ui.Box(detail.content, Panel);
+        var top = Row(appearance);
+        var mode = ui.Label(top, value.recolor ? "Свой цвет" : "Цвет модели", size: 18, bold: true);
+        ui.Button(top, "Вернуть цвет модели", () =>
+        {
+            value.recolor = false;
+            value.color = kind.initial.color;
+            Save();
+            RefreshMaterials();
+            DrawMaterial();
+        }, 196);
+        MaterialCard.ColorFields(ui, top, appearance, () => value.color, color =>
+        {
+            value.color = color;
+            value.recolor = true;
+            mode.text = "Свой цвет";
+            swatch.color = color;
+            if (selectedSwatch != null) selectedSwatch.color = color;
+            Save();
+        });
+        ui.Label(appearance, "По умолчанию цвет зависит от модели. Свой цвет заменяет все оттенки этой группы.", color: Muted);
+        ui.Label(detail.content, "Изменения действуют в новом забеге и при следующем открытии полигона F7.", color: Accent);
+        ui.Label(detail.content, "Сохранить настройки можно через «Библиотека» вместе с материалами мира.", color: Muted);
     }
 
     void InsertMaterial(MatDef original)
@@ -349,6 +446,7 @@ internal sealed class RuleEditor : MonoBehaviour
             ? new MatDef { density = 2f, color = Color.HSVToRGB((id * .618034f) % 1, .55f, .9f) }
             : JsonUtility.FromJson<MatDef>(JsonUtility.ToJson(original));
         mat.id = id;
+        if (original != null && mat.kind == MatKind.Liquid) mat.stainMode = original.Stains;
         if (original != null) { mat.exposure = original.Contact; mat.exposure.custom = true; }
         string stem = original == null ? "Material" + id : original.name + "Copy";
         mat.name = stem;
@@ -374,6 +472,29 @@ internal sealed class RuleEditor : MonoBehaviour
         Clear(materials.content);
         selectedSwatch = null;
         int count = 0;
+        if (editingBody)
+        {
+            bool byId = int.TryParse(search.text.Trim(), out int id);
+            for (int i = 0; i < BodyMaterials.All.Length; i++)
+            {
+                var kind = BodyMaterials.All[i];
+                if (byId ? id < kind.first || id > kind.last : !Matches(kind.name) && !Matches(kind.Range)) continue;
+                var value = library.bodyMaterials.Find(s => s.key == kind.initial.key) ?? kind.initial;
+                int index = i;
+                bool active = i == bodyIndex;
+                var row = Row(materials.content);
+                var swatch = Node(row, "Образец ткани");
+                Size(swatch, 20, 20);
+                var image = ui.Paint(swatch, value.color);
+                if (active) selectedSwatch = image;
+                ui.Button(row, kind.name, () => ShowMaterial(index), 0,
+                    active ? Selected : Tile, active ? Accent : Ink, 36, true);
+                count++;
+            }
+            if (count == 0) ui.Label(materials.content, "Ткань не найдена", color: Muted);
+            materialCount.text = $"Материалы тела   {count} / {BodyMaterials.All.Length}";
+            return;
+        }
         int limit = Mathf.Min(255, library.materials.Count);
         for (int i = editingMaterials ? 1 : 0; i < limit; i++)
         {

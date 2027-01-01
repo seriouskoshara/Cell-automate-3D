@@ -46,7 +46,7 @@ public sealed class WorldMapWindow : EditorWindow
             if (!library) throw new InvalidOperationException("Не найдена библиотека материалов");
             map=WorldMapView.Preview(library,owner ? owner.houseModels : null,seed,impact,
                 occupied,owner ? owner.voxelSize : .25f,owner ? owner.playerDiameterCells : 5,
-                owner ? owner.powerLines : null);
+                owner ? owner.powerLines : null,owner?owner.villageCatalog:null,owner?owner.estates:null);
         }
         catch (Exception ex) { error=ex.Message; }
         Repaint();
@@ -68,6 +68,12 @@ public sealed class WorldMapWindow : EditorWindow
         impact=GUILayout.Toggle(impact,"После падения",EditorStyles.toolbarButton,GUILayout.Width(114));
         bool rebuild=EditorGUI.EndChangeCheck();
         GUILayout.FlexibleSpace();
+        if (GUILayout.Button("Новое семя",EditorStyles.toolbarButton))
+        {
+            GUI.FocusControl(null);
+            seed=Guid.NewGuid().GetHashCode() & int.MaxValue;
+            rebuild=true;
+        }
         if (GUILayout.Button("Из сцены",EditorStyles.toolbarButton)) { FromScene(); rebuild=true; }
         if (GUILayout.Button("Обновить",EditorStyles.toolbarButton)) rebuild=true;
         GUILayout.EndHorizontal();

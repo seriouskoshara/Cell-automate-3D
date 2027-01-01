@@ -10,12 +10,31 @@ internal sealed class WindowPanes
         internal readonly BoundsInt area;
         internal bool broken;
         internal Pane(BoundsInt area) => this.area=area;
+
+        // Один и тот же тонкий лист для отрисовки и прицела, в клетках.
+        internal Bounds VisibleBounds(int limit)
+        {
+            var size=(Vector3)area.size;
+            size.y=Mathf.Min(size.y,limit-area.yMin);
+            var center=area.center;
+            center.y=area.yMin+size.y*.5f;
+            if(size.x==1) size.x=.14f;
+            else size.z=.14f;
+            return new Bounds(center,size);
+        }
     }
 
     readonly VoxelWorld world;
     readonly List<Pane> all=new();
+    readonly Dictionary<Vector2Int,List<Pane>> byColumn=new();
+    internal bool DistantPane(Vector3Int p)
+    {
+        if(!byColumn.TryGetValue(new Vector2Int(p.x>>4,p.z>>4),out var panes))return false;
+        foreach(var pane in panes)if(!pane.broken && pane.area.Contains(p))return true;
+        return false;
+    }
     readonly List<Pane>[] chunks;
-    readonly int[] revisions;
+    readonly int[] revisions, written;
     internal readonly List<Pane> active=new();
     internal int Revision(int chunk) => chunks[chunk]?.Count>0 ? revisions[chunk] : 0;
 
@@ -27,14 +46,28 @@ internal sealed class WindowPanes
         world=w;
         chunks=new List<Pane>[w.chunkCount];
         revisions=new int[w.chunkCount];
-        foreach(var area in layout) all.Add(new Pane(area));
+        written=new int[w.chunkCount];
+        foreach(var area in layout)
+        {
+            var pane=new Pane(area);
+            all.Add(pane);
+            for(int z=area.zMin>>4;z<=(area.zMax-1)>>4;z++)
+            for(int x=area.xMin>>4;x<=(area.xMax-1)>>4;x++)
+            {
+                var key=new Vector2Int(x,z);
+                if(!byColumn.TryGetValue(key,out var list))byColumn.Add(key,list=new());
+                list.Add(pane);
+            }
+        }
     }
 
     // Слоты кольца могут поменять владельца. Состояние листа остаётся
     // общим для всех пересечённых чанков до конца забега.
     internal void Refresh()
     {
-        foreach(var list in chunks) list?.Clear();
+        // Слоты в пересечении окон не меняются. Сверяем списки в порядке
+        // раскладки, чтобы не пересобирать коллайдеры нетронутых окон.
+        System.Array.Clear(written,0,written.Length);
         active.Clear();
         foreach(var pane in all)
         {
@@ -44,6 +77,13 @@ internal sealed class WindowPanes
             if(!world.In(a.x,a.y,a.z) || !world.In(b.x,b.y,b.z)) continue;
             active.Add(pane);
             UpdateChunks(pane);
+        }
+        for(int ch=0;ch<chunks.Length;ch++)
+        {
+            var list=chunks[ch];
+            if(list==null || list.Count==written[ch]) continue;
+            list.RemoveRange(written[ch],list.Count-written[ch]);
+            revisions[ch]++;
         }
     }
 
@@ -58,8 +98,13 @@ internal sealed class WindowPanes
         for(int x=a.x>>bits;x<=b.x>>bits;x++)
         {
             int ch=world.Slot(x,y,z);
+            if(pane.broken) { revisions[ch]++; continue; }
+            var list=chunks[ch]??=new List<Pane>();
+            int i=written[ch]++;
+            if(i==list.Count) list.Add(pane);
+            else if(list[i]!=pane) list[i]=pane;
+            else continue;
             revisions[ch]++;
-            if(!pane.broken) (chunks[ch]??=new List<Pane>()).Add(pane);
         }
     }
 
@@ -137,6 +182,15 @@ internal sealed partial class VillagePlan
                 plot.lane.axis[plot.Entrance]+plot.side*(plot.lane.front+bath.yMin+along))+Vector3Int.up*y;
             Add(WindowPanes.Rect(Edge(14,17),Edge(22,19)));
         }
+        foreach (var place in commons)
+            if (place.kind==CommonKind.Shop && !place.abandoned)
+                for (int side=-1;side<=1;side+=2)
+                for (int i=0;i<2;i++)
+                {
+                    int start=place.WindowStart+i*(place.WindowHalf+2);
+                    Add(WindowPanes.Rect(place.Point(side*start,place.ShopFront,9),
+                        place.Point(side*(start+place.WindowHalf-1),place.ShopFront,20)));
+                }
         // В мастерской два ряда над верстаками, на складе только верхний.
         for(int building=0;building<2;building++)
         for(int wall=0;wall<=118;wall+=118)
@@ -145,7 +199,8 @@ internal sealed partial class VillagePlan
         {
             int z=FarmZ+98+150*building+wall;
             int x=FarmX+bay+half;
-            void Row(int y,int height) => Add(new BoundsInt(x,Ground+y,z,7,height,1));
+            int floor=GroundAt(x,z);
+            void Row(int y,int height) => Add(new BoundsInt(x,floor+y,z,7,height,1));
             if(building==0) Row(12,8);
             Row(21,6);
         }

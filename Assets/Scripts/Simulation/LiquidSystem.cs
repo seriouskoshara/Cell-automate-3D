@@ -455,8 +455,43 @@ public class LiquidSystem
         }
     }
 
-    // Завершение шага (серийно): заявки, буферы граней, просьбы к соседям, остатки, возврат массы
-    public void EndFlow()
+    // Только чтение между ApplyPending и первым слиянием. В однородном
+    // объёме без остатков нужны лишь кандидаты на открытую поверхность.
+    System.Collections.Generic.List<int>[] candidates;
+    bool[] simple;
+    readonly System.Threading.Tasks.ParallelOptions residueOptions=new();
+
+    void GatherSurface(int k)
+    {
+        var w=c.w;
+        int ch=w.flowSet[k];
+        simple[ch]=false;
+        var ops=c.ops;
+        if (!w.chunkLoaded[ch] || !w.chunkActive[ch] || !ops.chunkLiquid[ch] || NeedsDiffusion(ch)) return;
+        var volumes=w.newMass.Page(ch);
+        if (volumes==null) return;
+        var list=candidates[ch]??=new System.Collections.Generic.List<int>();
+        list.Clear();
+        int b=w.ChunkBase(ch), limit=b+VoxelWorld.ChunkVolume;
+        bool masked=ops.flowCellsReady[ch];
+        for (int word=b>>5; word<(limit>>5); word++)
+        {
+            uint bits=masked ? ops.phaseCells[word] : uint.MaxValue;
+            while (bits!=0)
+            {
+                int i=(word<<5)+CellOperations.PopFirst(ref bits);
+                byte m=w.g[i];
+                if (m==0 || m>=c.reg.n || c.reg.kind[m]!=MatKind.Liquid) continue;
+                float v=volumes[i-b], minimum=c.reg.minMassOf[m];
+                if (v<=EmptyEps || v<(minimum>0 ? minimum : c.minMass)) return;
+                if (v>=Unit-EmptyEps && (i>=limit-YS || w.g[i+YS]==0)) list.Add(i);
+            }
+        }
+        simple[ch]=true;
+    }
+
+    // Конфликтующие операции по-прежнему идут в порядке flowSet.
+    public void EndFlow(int threads=1)
     {
         var w = c.w;
         var ops = c.ops;
@@ -483,6 +518,14 @@ public class LiquidSystem
         int[] set = w.flowSet;
         int setCount = w.flowSetCount;
         surface ??= new LiquidSurface(c);
+        bool gather=threads>1 && setCount>=12;
+        if (gather)
+        {
+            candidates??=new System.Collections.Generic.List<int>[w.chunkCount];
+            simple??=new bool[w.chunkCount];
+            residueOptions.MaxDegreeOfParallelism=threads;
+            System.Threading.Tasks.Parallel.For(0,setCount,residueOptions,GatherSurface);
+        }
         for (int k = 0; k < setCount; k++)
         {
             int ch = set[k];
@@ -493,6 +536,21 @@ public class LiquidSystem
             var previous = w.mass.Page(ch);
             int b = ch << VoxelWorld.ChunkShift;
             int e = b + VoxelWorld.ChunkVolume;
+            if (gather && simple[ch] && !diffuse)
+            {
+                foreach (int i in candidates[ch])
+                    if (volumes[i-b]>=Unit-EmptyEps && (i>=e-YS || g[i+YS]==0))
+                        surface.Seed(i,previous==null ? w.mass[i]!=nm[i] : previous[i-b]!=volumes[i-b]);
+                continue;
+            }
+            // Диффузия способна поменять материал и массу у соседей до их
+            // прохода. В таком случае заново читаем исходную маску кандидатов.
+            if (gather && diffuse)
+                for (int f=0;f<6;f++)
+                {
+                    int neighbor=w.Neighbor(ch,f);
+                    if (neighbor>=0) simple[neighbor]=false;
+                }
             // Сосед вне FlowChunk может содержать старую воду. Для него нужен
             // полный обход. Младшие биты первыми сохраняют порядок слияний.
             bool masked = ops.flowCellsReady[ch];
@@ -527,7 +585,11 @@ public class LiquidSystem
                     }
 
                     int j = FindMerge(i, m);
-                    if (j >= 0) ops.MergeResidue(i, j);
+                    if (j >= 0)
+                    {
+                        if (gather) simple[j>>VoxelWorld.ChunkShift]=false;
+                        ops.MergeResidue(i,j);
+                    }
                 }
             } while (masked);
         }

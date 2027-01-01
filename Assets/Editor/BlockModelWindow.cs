@@ -5,6 +5,8 @@ using System.Collections.Generic;
 public partial class BlockModelWindow : EditorWindow
 {
     [SerializeField] BlockModel model;
+    [SerializeField] Finish propColor;
+    byte PropColor=>model&&model.houseRole!=BlockModel.HouseRole.None?(byte)propColor:(byte)0;
     [SerializeField] int brush = 2, manualGrid = 8, tool, materialId = 1;
     [SerializeField] float layerY, layerX, layerZ;
     [SerializeField] int mirror;
@@ -242,6 +244,12 @@ public partial class BlockModelWindow : EditorWindow
             colors.Clear();
             if (tool != 2)
             {
+                if(model.houseRole!=BlockModel.HouseRole.None){
+                    using var line=new EditorGUILayout.HorizontalScope();
+                    propColor=(Finish)EditorGUILayout.EnumPopup("Отделка",propColor);
+                    var swatch=GUILayoutUtility.GetRect(22,18,GUILayout.Width(22));
+                    if(propColor!=Finish.Raw)EditorGUI.DrawRect(swatch,VillagePalette.Color(propColor));
+                }
                 GUILayout.Label("Материалы мира", EditorStyles.boldLabel);
                 library = (MaterialLibrary)EditorGUILayout.ObjectField(library, typeof(MaterialLibrary), false);
                 if (library != model.library)
@@ -352,6 +360,7 @@ public partial class BlockModelWindow : EditorWindow
         bool surface = hit >= 0 && (tool != 0 || (!e.shift && !planeOnly && !anchor.HasValue));
         var next = BlockModel.At(ray.GetPoint(surface ? nearest : dist), Grid, brush, materialId);
         next.partId = tool == 0 ? activePart : 0;
+        next.houseFinish=PropColor;
         next.slope = useWedge ? wedgeNormal : Vector3Int.zero;
         int faceAxis = planeAxis;
         if (surface)
@@ -463,11 +472,14 @@ public partial class BlockModelWindow : EditorWindow
                 DrawBlock(model.blocks[hit], tool == 2 ? Color.red : Color.cyan, Matrix4x4.identity);
         }
         bool clothPreview = tool == 5 && furniturePreview && model.furnitureKind == BlockModel.FurnitureKind.Cloth;
+        var sourceSize=FurnitureFinish.SourceSize(model);
         for (int i = 0; !merged && !clothPreview && i < model.blocks.Count; i++)
         {
             var b = model.blocks[i];
             if (!Visible(b)) continue;
             if (!colors.TryGetValue(b.materialId, out Color c)) c = Color.magenta;
+            var finish=FurnitureFinish.Source(model,b,sourceSize);
+            if(finish!=Finish.Raw)c=VillagePalette.Color(finish);
             if (tool == 4)
             {
                 if (studio < 3 && b.partId == activePart) c = Color.Lerp(c, Color.cyan, .45f);

@@ -13,7 +13,7 @@ public static class PassportTests
         var c=new VillageCatalog();
         var copy=c.Snapshot();
         c.weapons[2].damage=100;
-        Require(copy.Weapon(ToolKind.Knife).damage==16,"С06 изменился снимок");
+        Require(copy.Weapon(ToolKind.Knife).damage==40,"С06 изменился снимок");
         c.activities[0].requires="place.missing";
         try { c.Snapshot(); } catch(ArgumentException) { return; }
         throw new InvalidOperationException("С06 пропущена ссылка");
@@ -299,7 +299,7 @@ public static class PassportTests
         var owner=b.resident;
         int ties=pop.ties.Count;
         pop.all.RemoveAll(c=>c!=b);
-        pop.Configure(new EvolutionSettings {division=1,perLevel=0});
+        pop.Configure(new EvolutionSettings {mutationChance=1,division=1,perLevel=0});
         b.Drink(1);
         pop.Mutate(1);
         pop.Mutate(2);

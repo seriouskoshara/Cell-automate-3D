@@ -48,7 +48,6 @@ public partial class Projectiles
                 fp.Eject(cell,mouth,back*(12*p.round.impulse)))
             {
                 fp.IlluminateLast(p.look.Impact,false);
-                fx.Cell(Center(q),p.look.Impact);
                 e.p.lastFree=p.pos;
                 e.p.pos+=Axis(p.vel);
                 mouth=p.pos;
@@ -124,8 +123,14 @@ public partial class Projectiles
         {
             Generate(ref e);
             fx.Flash(Outlet(e.p),e.p.look.Impact,.8f,4);
+            Pulse(e.p,Outlet(e.p),GunCard.Generator,-e.p.vel);
         }
-        else Replicate(ref e);
+        else
+        {
+            int before=e.active.Count;
+            Replicate(ref e);
+            if(e.active.Count>before)Pulse(e.p,Center(e.active[before]),GunCard.Replicator,-e.p.vel);
+        }
         e.index++;
         e.left--;
     }
@@ -138,6 +143,7 @@ public partial class Projectiles
             e.time-=dt;
             while(e.time<=0 && e.left>0)
             {
+                using var light=ContactWave(e.p,Vector3Int.FloorToInt(e.p.pos));
                 Emit(ref e);
                 e.time+=e.interval;
             }
@@ -154,6 +160,7 @@ public partial class Projectiles
             case GunCard.Exchange: ExchangeAt(p,c);break;
             case GunCard.Convert:
                 ConvertCells(c,p.body,p.round.radius,p.look.core);
+                Pulse(p,p.lastFree??p.pos,GunCard.Convert,-p.vel);
                 Release(p,false);
                 break;
             case GunCard.Spray: Release(p,false,true);break;
@@ -169,9 +176,12 @@ public partial class Projectiles
                 break;
             case GunCard.Compressor:
                 var manager=BodyManager.ForCompression(w,ops,reg);
-                if(manager && manager.Compress(c,p.round,p.body,fp,fx,p.look.Impact) &&
-                   fp.combat?.Compress(Center(c),p.round,p.body,p.effect,p.source)==true)
-                    hitActor?.Invoke();
+                if(manager && manager.Compress(c,p.round,p.body,fp,fx,p.look.Impact))
+                {
+                    Pulse(p,Center(c),GunCard.Compressor,-p.vel);
+                    if(fp.combat?.Compress(Center(c),p.round,p.body,p.effect,p.source)==true)
+                        hitActor?.Invoke();
+                }
                 break;
             case GunCard.Displacer:
             case GunCard.Absorber: WorkArea(p,c);break;
@@ -220,8 +230,11 @@ public partial class Projectiles
             {
                 r.pierces--;
                 r.toughness-=cost;
+                using var impact=ContactWave(p,cell);
+                if(reg.kind[w.g[i]]==MatKind.Solid)
+                    fp.BreakVoxel(Center(cell),w.g[i],DebrisKind.Pierce,default,p.vel,r.ContactEnergy,1,
+                        default,default);
                 ops.Clear(i);
-                fx.Cell(Center(cell),p.look.Impact);
                 w.TouchAwake(i);
                 p.vel*=.85f;
                 return true;
@@ -235,12 +248,13 @@ public partial class Projectiles
         if(shell && surface!=0) bounce=Mathf.Sqrt(bounce*library.materials[surface].Elasticity);
         var velocity=Vector3.Reflect(p.vel,normal)*bounce;
         if(velocity.sqrMagnitude<4) return false;
+        using var bounceLight=ContactWave(p,cell);
         if(shell)
         {
             float cost=Mathf.Max(.5f,p.vel.magnitude*.025f);
             if(r.toughness<=cost) return false;
             r.toughness-=cost;
-            fp.Explode(cell.x,cell.y,cell.z,r.radius,r.power,.6f,p.vel,fx,p.look.Impact);
+            fp.Explode(cell.x,cell.y,cell.z,r.radius,r.power,.6f,p.vel,fx,default);
             r.power*=bounce;
             r.damage*=bounce;
             float amount=ops.IsLiquid(p.body) ? r.volume*.5f : Mathf.Floor(r.volume*.5f);
@@ -249,6 +263,9 @@ public partial class Projectiles
         }
         else {r.bounces--;r.toughness-=p.vel.magnitude*.025f;}
         fx.Flash(before,p.look.Impact,1.12f,8);
+        Pulse(p,before,GunCard.Reflector,velocity);
+        if(p.Neon && p.distance>0)EndTrail(p,before);
+        p.trailStart=before;
         p.nextLight=p.distance+.35f;
         p.lastFree=null;
         p.pos=before;
@@ -258,9 +275,11 @@ public partial class Projectiles
     }
 
     // Вторая стадия получает снимок входа. Ограничение относится ко всему выстрелу.
-    bool ContactStage(P p,Vector3 before)
+    bool ContactStage(P p,Vector3 before,bool actor=false)
     {
         if(p.round.onImpact==null) return false;
+        using var contact=actor?default:ContactWave(p,Vector3Int.FloorToInt(p.pos));
+        if(p.Neon && p.distance>0)EndTrail(p,before);
         var deferred=p.round.onImpact;
         p.round.onImpact=null;
         contactProgram.limit=Mathf.Max(1,p.round.impactLimit);
@@ -274,6 +293,7 @@ public partial class Projectiles
             var dir=Quaternion.LookRotation(p.vel)*new Vector3(offset.x,offset.y,1).normalized;
             var child=p;
             child.pos=before;
+            child.trailStart=before;
             child.vel=dir*p.vel.magnitude;
             child.round=r;
             child.look=Appearance(child);

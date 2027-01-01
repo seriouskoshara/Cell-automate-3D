@@ -44,6 +44,15 @@ public enum PlantAnchor
     [InspectorName("Связь с древесиной")] Wood
 }
 
+public enum StainMode
+{
+    [InspectorName("Авто")] Auto,
+    [InspectorName("Выключены")] Off,
+    [InspectorName("Мокрость")] Wet,
+    [InspectorName("Цвет жидкости")] Liquid,
+    [InspectorName("Свой цвет")] Custom
+}
+
 [Serializable]
 public class MatDef
 {
@@ -74,8 +83,10 @@ public class MatDef
     public float Elasticity=>customElasticity ? Mathf.Clamp01(elasticity) : .3f;
     public bool customShotDamage;
     [Min(0)] public float shotDamage;
+    internal const float StoneImpact=100;
     public float ShotDamage=>customShotDamage ? Mathf.Max(0,shotDamage) : name switch
     {
+        "Stone"=>StoneImpact,
         "Steel"=>40, "Glass" or "Ice" or "FrozenWater"=>20, "Wood" or "BurningWood"=>15,
         _=>kind switch
         {
@@ -96,6 +107,14 @@ public class MatDef
     [Range(.25f, 1)] public float brushVolume = 1f;
     public float BrushVolume => brushVolume > 0 ? Mathf.Clamp(Mathf.RoundToInt(brushVolume * 4f), 1, 4) * .25f : 1f;
     [Range(0, 1)] public float viscosity = 0f;
+    [Tooltip("Следы на стенах и полу. В режиме «Авто» вода не оставляет следов.")]
+    public StainMode stainMode;
+    [Range(.05f, 1)] public float wetness = .65f;
+    [ColorUsage(false)] public Color stainColor = Color.white;
+    // В старых сценах и JSON этих полей нет. Авто сохраняет окраску остальных жидкостей.
+    public StainMode Stains => stainMode != StainMode.Auto ? stainMode :
+        name is "Water" or "LeafWater" ? StainMode.Off : StainMode.Liquid;
+    public float Wetness => wetness > 0 ? Mathf.Clamp(wetness,.05f,1) : .65f;
     [Range(0, 1)] public float buoyancy = 0.6f;
     [Range(1, 8)] public int flowRange = 3;
     public float lifetime = 0f;
@@ -104,10 +123,11 @@ public class MatDef
     [Range(0, 3)] public float glow = 0f;
     [Range(0, 1)] public float transmission;
     [Range(0, .2f)] public float bevel;
-    public FragmentStyle fragmentStyle;
-    [Range(.2f, 1.5f)] public float fragmentSize = .8f;
+    // Сохраняем старые поля в сериализованных библиотеках. Обломки всегда кубические.
+    [HideInInspector] public FragmentStyle fragmentStyle;
+    [HideInInspector] public float fragmentSize = .8f;
+    [HideInInspector] public float fragmentStretch = .35f;
     [Range(0, 1080)] public float fragmentSpin = 360f;
-    [Range(0, 1)] public float fragmentStretch = .35f;
     [Range(0, 5)] public int fragmentExtras = 2;
 
 
@@ -133,6 +153,11 @@ public class MaterialLibrary : ScriptableObject
 {
     public List<MatDef> materials = new List<MatDef>();
     public List<Rule> rules = new List<Rule>();
+    // У мирового ассета хранятся только правки. Палитры моделей получают
+    // готовую таблицу без копирования настроек на каждого жителя.
+    [SerializeField] internal List<BodyMaterials.Setting> bodyMaterials = new();
+    [NonSerialized] internal BodyMaterials bodyPalette;
+    internal BodyMaterials BodySnapshot()=>bodyMaterials.Count==0?BodyMaterials.Default:new BodyMaterials(bodyMaterials);
 
     [Serializable]
     class Data
@@ -140,9 +165,11 @@ public class MaterialLibrary : ScriptableObject
         public int version;
         public List<MatDef> materials;
         public List<Rule> rules;
+        public List<BodyMaterials.Setting> bodyMaterials;
     }
 
-    public string ExportJson() => JsonUtility.ToJson(new Data { version = 1, materials = materials, rules = rules }, true);
+    public string ExportJson() => JsonUtility.ToJson(new Data { version = 1, materials = materials, rules = rules,
+        bodyMaterials = bodyMaterials }, true);
 
     public void ImportJson(string json)
     {
@@ -190,8 +217,9 @@ public class MaterialLibrary : ScriptableObject
             glass.id=data.materials.Count;
             data.materials.Add(glass);
         }
-        foreach(var name in new[]{"Acid","Hull","Steel"})
+        foreach(var name in new[]{"Acid","Hull","Steel","Blood"})
         {
+            if(data.materials.Count>=255)break;
             var extra=materials.Find(m=>m.name==name);
             if(extra==null || data.materials.Count<28 || data.materials.Exists(m=>m?.name==name)) continue;
             var copy=extra.Copy();
@@ -218,6 +246,7 @@ public class MaterialLibrary : ScriptableObject
                   e.reloadLoss >= 0 && e.reloadLoss <= 1 && e.transfer >= 0 && e.transfer <= 2)))
                 throw new FormatException("Ошибка воздействия на персонажа #" + i);
             if ((uint)m.kind > (uint)MatKind.Cloth || (uint)m.pattern > (uint)SurfacePattern.Ember ||
+                (uint)m.stainMode > (uint)StainMode.Custom || !(m.wetness >= 0 && m.wetness <= 1) ||
                 (uint)m.anchor > (uint)PlantAnchor.Wood || !(m.parting >= 0 && m.parting <= 1))
                 throw new FormatException("Ошибка визуала #" + i);
         }
@@ -232,6 +261,8 @@ public class MaterialLibrary : ScriptableObject
                 if (set?.results == null || set.results.Contains(null))
                     throw new FormatException("Повреждён набор");
         }
+        BodyMaterials.Validate(data.bodyMaterials);
+        bodyMaterials = data.bodyMaterials ?? new();
         materials = data.materials;
         rules = data.rules;
     }
@@ -288,6 +319,7 @@ public class MaterialLibrary : ScriptableObject
     [ContextMenu("Fill Defaults")]
     public void FillDefaults()
     {
+        bodyMaterials.Clear();
         materials.Clear();
         rules.Clear();
 
@@ -416,6 +448,14 @@ public class MaterialLibrary : ScriptableObject
         materials[30].roughness=.46f;
         materials[30].strength=36;
         materials[30].flammability=0;
+        M("Blood",MatKind.Liquid,new Color(.57f,.018f,.035f),2.1f,visc:.18f,vari:.16f,flow:2);
+        var blood=materials[31];
+        blood.roughness=.24f;
+        blood.transmission=.16f;
+        blood.fragmentSize=1;
+        blood.fragmentStretch=1;
+        blood.fragmentExtras=0;
+        blood.customShotDamage=true;
         foreach(var target in new[]{"Wood","Stone","Clay"})
             Card("Acid",target,14,Change("Water"),Change("Air",ResultTarget.Y,MassMode.Destroy));
         Card("Хлопок", "Fire", 100, Change("Fire"));

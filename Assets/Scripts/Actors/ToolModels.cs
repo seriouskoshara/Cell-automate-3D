@@ -3,12 +3,12 @@ using UnityEngine;
 
 internal sealed partial class VillagePopulation
 {
-    readonly Dictionary<ToolKind,BlockModel> toolModels=new();
+    readonly Dictionary<(ToolKind kind,bool graft),BlockModel> toolModels=new();
     readonly Dictionary<Implement,GameObject> looseModels=new();
 
-    internal BlockModel ToolModel(ToolKind kind)
+    internal BlockModel ToolModel(ToolKind kind,bool graft=false)
     {
-        if(toolModels.TryGetValue(kind,out var model)) return model;
+        if(toolModels.TryGetValue((kind,graft),out var model)) return model;
         model=ScriptableObject.CreateInstance<BlockModel>();
         model.library=library;
         model.name=village.data.Weapon(kind).title;
@@ -23,7 +23,13 @@ internal sealed partial class VillagePopulation
             model.attachments.Add(new BlockModel.Attachment {name="Цевьё",key="front",position=Vector3.forward*1.35f});
         void Block(int x,int y,int z,int material)
         {
-            model.blocks.Add(new BlockModel.Block {materialId=material,divisions=2,
+            var finish=material switch
+            {
+                8=>kind==ToolKind.Knife || z== -3?Finish.Walnut:Finish.Boards,
+                14=>kind==ToolKind.Knife && z==1?Finish.Brass:Finish.CastIron,
+                _=>Finish.Zinc
+            };
+            model.blocks.Add(new BlockModel.Block {materialId=material,houseFinish=(byte)finish,divisions=2,
                 min=new Vector3(x*.5f-.25f,y*.5f-.25f,z*.5f)});
         }
         int end=kind switch { ToolKind.Knife=>1,ToolKind.Axe=>6,ToolKind.Shovel=>8,_=>10 };
@@ -83,19 +89,79 @@ internal sealed partial class VillagePopulation
             _=>new Vector3(-8,0,end-3)
         };
         model.attachments.Add(new BlockModel.Attachment {name="Кромка",key="edge",position=edge*.5f});
-        toolModels.Add(kind,model);
+        if(graft)
+        {
+            model.name+=" · живая рукоять";
+            // Two contrasting tendons wind around the half-cell wooden core.
+            int length=kind==ToolKind.Knife?4:10;
+            for(int z=-2;z<length;z++)
+            for(int side=0;side<2;side++)
+            {
+                int phase=(z+2+side*6)%12;
+                int x=phase<4?phase-2:phase<7?1:phase<10?7-phase:-2;
+                int y=phase<4?-2:phase<7?phase-5:phase<10?1:10-phase;
+                model.blocks.Add(new BlockModel.Block {materialId=8,divisions=4,
+                    houseFinish=(byte)(side==0?Finish.Wine:Finish.Blush),min=new Vector3(x,y,z)*.25f});
+            }
+        }
+        toolModels.Add((kind,graft),model);
         return model;
     }
 
-    void ChangeModel(Creature c)
+    void ChangeEquipment(Creature c)
     {
-        if(c.body==null || !c.body.Actor || c.life.Dead) return;
+        if(c.body==null || !c.body.Actor || c.life.Dead)return;
+        long start=PerfStats.Now();
         var actor=c.body.Actor;
-        if(c.altered) Object.Destroy(c.altered);
-        actor.model=Appearance(c);
-        actor.Rebuild();
+        // A severed limb, a split in progress or a different body still
+        // needs the normal rebuild. Tool pickup alone never changes anatomy.
+        if(c.Person && c.resident!=null && c.dressed && c.CanGrip && c.growing<=0 &&
+            (c.HasGrowth ? c.anatomy!=null && c.motor!=null && actor.model==c.altered :
+                c.side==0 && actor.model==c.dressed))
+        {
+            var original=FacingModel(c,updateGrip:true);
+            if(c.HasGrowth)SetGrowthGrip(c,actor.model,original,true);
+            var grip=actor.model.rig?.MainPoint(actor.model);
+            if(grip!=null && actor.Remount(grip,sharedSurfaces))
+            {
+                if(c.anatomy!=null)c.RefreshEffects(vs);
+                c.refreshGrip=false;
+                c.mount=new WeaponMount(actor);
+                c.mount.SetVisible(c.Weapon!=ToolKind.Fists);
+                PerfStats.crowd.remounts++;
+                PerfStats.crowd.swaps++;
+                PerfStats.crowd.model+=PerfStats.Now()-start;
+                return;
+            }
+        }
+        ChangeModel(c);
+    }
+
+    void ChangeModel(Creature c,Dictionary<int,Mesh> prepared=null)
+    {
+        if(c.body==null || !c.body.Actor || c.life.Dead)return;
+        long time=PerfStats.Now();
+        var actor=c.body.Actor;
+        FreeAltered(c);
+        var model=Appearance(c);
+        float unit=c.Person && model && model.residentGrid ? vs*ResidentLook.WorldScale*c.sizeFactor : vs*c.height/12;
+        bool enlarging=c.sizeFactor>1 && actor.cellSize!=unit;
+        if(enlarging)
+        {
+            c.burialSize=new Vector2(c.body.radius,c.body.height);
+            actor.cellSize=unit;
+            c.body.radius=c.diameter*.5f*vs;
+            c.body.height=c.height*vs;
+            c.ClearPath();
+        }
+        actor.ChangeAppearance(model,prepared);
+        BindGrowth(c,c.body);
+        BindWounds(c,c.body);
+        if(enlarging)FitGrowth(c,c.body,measure:true);
         c.mount=new WeaponMount(actor);
         c.mount.SetVisible(c.Weapon!=ToolKind.Fists);
+        PerfStats.crowd.swaps++;
+        PerfStats.crowd.model+=PerfStats.Now()-time;
     }
 
     readonly Dictionary<Company,(GameObject view,BlockModel model)> tabletop=new();
@@ -118,9 +184,9 @@ internal sealed partial class VillagePopulation
         if(!visible || g.confirmed<0) return;
         var model=ScriptableObject.CreateInstance<BlockModel>();
         model.library=library;
-        void Piece(int x,int y,int z,int material)
+        void Piece(int x,int y,int z,int material,Finish finish)
         {
-            model.blocks.Add(new BlockModel.Block {materialId=material,divisions=4,
+            model.blocks.Add(new BlockModel.Block {materialId=material,houseFinish=(byte)finish,divisions=4,
                 min=new Vector3(x,y,z)*.25f});
         }
         // Четверти клетки вдоль длинной стороны стола. Кости лежат в центре,
@@ -131,7 +197,10 @@ internal sealed partial class VillagePopulation
             {
                 for(int i=0;i<4;i++)
                 for(int j=0;j<2;j++)
-                    Piece(x+(cross?j:i),0,z+(cross?i:j),i==1 && j==0?14:23);
+                {
+                    bool pip=i==1 && j==0;
+                    Piece(x+(cross?j:i),0,z+(cross?i:j),pip?14:23,pip?Finish.Tar:Finish.Cream);
+                }
             }
             Tile(-10,-4,false); Tile(-5,-4,true); Tile(-2,-2,false);
             Tile(3,-2,false); Tile(8,-2,true); Tile(3,3,false); Tile(-2,3,false);
@@ -142,16 +211,19 @@ internal sealed partial class VillagePopulation
             for(int y=0;y<height;y++)
             for(int i=0;i<3;i++)
             for(int j=0;j<3;j++)
-                Piece(x+i,y,z+j,i==1 && j==1?8:23);
+            {
+                bool tea=i==1 && j==1;
+                Piece(x+i,y,z+j,tea?8:23,tea?Finish.Umber:y==height-1?Finish.Teal:Finish.Enamel);
+            }
         }
-        if(g.tea) { Cup(-17,-9,3);Piece(-14,1,-8,23); }
+        if(g.tea) { Cup(-17,-9,3);Piece(-14,1,-8,23,Finish.Enamel); }
         if(g.bottle)
         {
             for(int y=0;y<6;y++)
             for(int x=14;x<=16;x++)
             for(int z=5;z<=7;z++)
-                Piece(x,y,z,y==3?23:18);
-            for(int y=6;y<9;y++) Piece(15,y,6,y==8?23:18);
+                Piece(x,y,z,y==3?23:18,y==3?Finish.Paper:Finish.Pine);
+            for(int y=6;y<9;y++) Piece(15,y,6,y==8?23:18,y==8?Finish.Brass:Finish.Pine);
             Cup(9,8,2);Cup(-9,-12,2);
         }
         var obj=new GameObject(g.title+" • "+g.place.id);

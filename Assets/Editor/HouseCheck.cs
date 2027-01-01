@@ -53,7 +53,9 @@ public static class HouseCheck
         world.randomSeed=false;
         world.seed=777;
         world.villageEnemies=mode==SettlementMode.Village;
-        world.windowRadius=world.villageEnemies ? 9 : 6;
+        // В проверке улицы одновременно наблюдаем столбы, вход и мебель.
+        // Выгрузка дома при радиусе 6 проверяется отдельно в EstatePlayCheck.
+        world.windowRadius=world.villageEnemies||mode==SettlementMode.Impact&&world.estates.enabled ? 9 : 6;
         world.playerDiameterCells=6;
         if(StreetReview.Enabled) StreetReview.Prepare(world);
         SessionState.SetBool(Key,true);
@@ -80,7 +82,7 @@ public static class HouseCheck
             SessionState.SetBool(Key+".fight",false);
             RunScenario scenario=SessionState.GetBool(Key+".campaign",false) ? new RunScenario() : null;
             SessionState.SetBool(Key+".campaign",false);
-            float openedAt=0, pushedAt=-1;
+            float openedAt=0, pushedAt=-1, atGate=-1;
             int frame=-1;
             EditorApplication.update+=Tick;
             void Tick()
@@ -118,6 +120,17 @@ public static class HouseCheck
                         EditorApplication.Exit(0);
                         return;
                     }
+                    if(atGate>=0)
+                    {
+                        // Ускоренная ходьба прошла весь участок за один кадр. Дождёмся
+                        // колонок со столбами и запаса для физической створки.
+                        var a=controller.TestVillage.HomeLeaf.anchor;
+                        var grid=controller.Grid;
+                        if(Time.time-atGate>6)throw new TimeoutException($"Калитка вне окна {a}, начало {grid.MinX}, {grid.MinZ}");
+                        if(controller.Window.Busy||!grid.ContainsXZ(a.x-19,a.z-19)||!grid.ContainsXZ(a.x+19,a.z+19))return;
+                        route=new VillageRoute(controller,door);
+                        return;
+                    }
                     if (pushedAt>=0)
                     {
                         if (Time.time-pushedAt<2) return;
@@ -134,7 +147,7 @@ public static class HouseCheck
                         var doors=Object.FindObjectsByType<HingeJoint>();
                         int count=doors.Length;
                         Debug.Log($"Створок на стенде {count}");
-                        if (count==0 || controller.settlement==SettlementMode.House && count!=1)
+                        if (count==0 || controller.settlement==SettlementMode.House && count!=1+controller.TestHouse.otherDoors.Count)
                             throw new InvalidOperationException("Проверьте установку дверей");
                         door=HouseTests.Entrance(controller,doors);
                         if (!BodyManager.Instance.TrySetDoorLocked(door.gameObject,true)) throw new InvalidOperationException("Засов");
@@ -161,7 +174,7 @@ public static class HouseCheck
                     HouseTests.Walk(controller,true);
                     if (controller.settlement==SettlementMode.Impact)
                     {
-                        route=new VillageRoute(controller,door);
+                        atGate=Time.time;
                         return;
                     }
                     HouseTests.StandInDoorway(controller,door);

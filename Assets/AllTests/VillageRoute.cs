@@ -24,10 +24,12 @@ public sealed class VillageRoute
     {
         this.entrance=entrance;
         var item=owner.TestHouse.items.Find(i=>i.room==HousePlan.Room.Hall && i.role==BlockModel.HouseRole.Cupboard);
+        if(owner.TestHouse.estate!=null&&item.model==null)
+            item=owner.TestHouse.items.Find(i=>i.role==BlockModel.HouseRole.Cupboard);
         cupboardPosition=item.bounds.center*owner.voxelSize;
         cupboard=Array.Find(UnityEngine.Object.FindObjectsByType<Rigidbody>(),b=>!b.isKinematic &&
             Vector3.Distance(b.position,cupboardPosition)<owner.voxelSize);
-        if (!cupboard) throw new InvalidOperationException("Нет отдельного шкафа в сенях");
+        if (!cupboard) throw new InvalidOperationException($"Нет отдельного шкафа · {owner.TestHouse.estate?.Title} · {item.room} · {cupboardPosition/owner.voxelSize}");
         opened=entrance.transform.rotation;
         position=entrance.transform.position;
         street=owner.TestVillage.StreetPoint(owner.TestHouse);
@@ -86,7 +88,7 @@ public sealed class VillageRoute
         if(!assembled && run.RouteAssembly())
         {
             assembled=true;
-            Debug.Log($"PASS Программа 144 из уличных деталей. После калитки {walkSteps*.01f:F1} с ускоренной ходьбы");
+            Debug.Log($"PASS Прорыв из найденных деталей. После калитки {walkSteps*.01f:F1} с ускоренной ходьбы");
         }
         if (!returning && x>street.x+1850)
         {
@@ -139,7 +141,9 @@ public sealed class VillageRoute
             walkSteps++;
         }
         if (returning && player.pos.x/vs<=street.x+1) return false;
-        if (Math.Abs(x-player.pos.x/vs)<.1f || Math.Abs(player.pos.y/vs-(VillagePlan.Ground+1))>4)
+        var cell=Vector3Int.FloorToInt(player.pos/vs);
+        if (Math.Abs(x-player.pos.x/vs)<.1f || !owner.Grid.ContainsXZ(cell.x,cell.z) ||
+            Math.Abs(player.pos.y/vs-(owner.TestVillage.WalkHeight(cell.x,cell.z)+1))>4)
             throw new InvalidOperationException("Выход перекрыт "+player.pos/vs);
         return false;
     }
@@ -149,14 +153,22 @@ internal sealed partial class VillagePopulation
 {
     internal bool RouteAssembly()
     {
-        if(bag.Exists(item=>item.component))
+        if(shooter?.RunGun.nodes is NodeWeapon nodes)
+        {
+            if(!shooter.CanBreach && nodes.Finds>=3)
+            {
+                RemasterTests.BuyBreach(nodes);
+                Debug.Log($"РО · находок {nodes.Finds}, наград за врагов {nodes.earned-nodes.Finds}, потрачено {nodes.paid}");
+            }
+            return shooter.CanBreach;
+        }
+        if(parts.CanBreach)
         {
             var draft=new Draft(this);
             draft.BreachPair();
             draft.Commit(shooter.RunGun);
         }
-        var round=shooter.RunGun.Build(1).round;
-        return round.payload==GunCard.Blast && round.power*2>=100;
+        return parts.CanBreach && shooter.CanBreach;
     }
 }
 #endif

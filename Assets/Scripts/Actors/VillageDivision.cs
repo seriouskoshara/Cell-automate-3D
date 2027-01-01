@@ -14,7 +14,26 @@ internal sealed partial class VillagePopulation
         internal readonly List<int> ancestors=new();
     }
 
-    readonly List<Creature> dividing=new();
+    readonly List<(Creature parent,GrowthJob growth)> dividing=new();
+
+    // The mutation and the split may be part of the very same pulse.
+    // Assess the result before the new half loses control of its joints.
+    static bool GraftedOnLeft(GrowthBody result,int graftHand=0,GrowthMotor baked=null)
+    {
+        if(result.Function("ToolGraft")<=0)return false;
+        var motor=baked??GrowthMotor.Assess(result,graftHand:graftHand);
+        return motor.graftGrip && result.nodes[motor.hand].side<0;
+    }
+
+    static void InheritTool(Creature parent,Creature child,GrowthJob growth)
+    {
+        if(parent.tool==null || child.side!=(growth?.leftTool==true?-1:1))return;
+        child.tool=parent.tool;
+        child.tool.holder=child.id;
+        child.tool.position=child.position;
+        parent.tool=null;
+    }
+
     internal float Chance(Creature c,List<StatStep> steps=null) =>
         StatValue.Start(Stat.Division,config.division,steps,StatSource.Run)
             .Trait(Mutation.Proliferation,c.Level(Mutation.Proliferation),config.perLevel,StatOp.Add)
@@ -22,8 +41,8 @@ internal sealed partial class VillagePopulation
 
     void Divide()
     {
-        dividing.Sort((a,b)=>a.id.CompareTo(b.id));
-        foreach(var c in dividing)
+        dividing.Sort((a,b)=>a.parent.id.CompareTo(b.parent.id));
+        foreach(var (c,growth) in dividing)
         {
             c.retired=true;
             archive.Add(c);
@@ -47,11 +66,18 @@ internal sealed partial class VillagePopulation
                 child.ancestors.AddRange(c.ancestors);
                 child.ancestors.Add(c.id);
                 child.traits.AddRange(c.traits);
+                ChildGrowth(c,child,growth);
                 child.rights.AddRange(c.rights);
                 child.waypoint=child.position;
                 // Сначала передать физический предмет, затем рассчитать характеристики с ним.
                 if(side==1)
                 {
+                    if(c.carriedFind!=null)
+                    {
+                        child.carriedFind=c.carriedFind;
+                        child.carriedFind.carrier=child.id;
+                        c.carriedFind=null;
+                    }
                     if(c.rifle!=null)
                     {
                         child.rifle=c.rifle;
@@ -59,16 +85,12 @@ internal sealed partial class VillagePopulation
                         child.rifle.position=child.position;
                         c.rifle=null;
                     }
-                    if(c.tool!=null)
-                    {
-                        child.tool=c.tool;
-                        child.tool.holder=child.id;
-                        child.tool.position=child.position;
-                        c.tool=null;
-                    }
                 }
-                Size(child,c.life.HP/c.life.Max);
-                UpdateShape(child);
+                InheritTool(c,child,growth);
+                child.scars=c.scars?.Copy();
+                child.storedPace=c.storedPace;child.gripHand=c.gripHand;
+                Size(child,c.life.UsesTissue?1:c.life.HP/c.life.Max);
+                if(!child.HasGrowth)UpdateShape(child);
                 child.life.breath=c.life.breath;
                 for(int i=1;i<256;i++)
                     if(c.life.surface[i]>0) child.life.surface.Coat((byte)i,c.life.surface[i]);
@@ -88,6 +110,7 @@ internal sealed partial class VillagePopulation
     BlockModel Appearance(Creature c)
     {
         var original=FacingModel(c);
+        if(c.HasGrowth && original)return GrownModel(c,original);
         if(c.side==0 || !original) return original;
         // Копируем только для активной модели. Исходный ассет не меняется.
         var model=c.altered=UnityEngine.Object.Instantiate(original);
@@ -101,6 +124,7 @@ internal sealed partial class VillagePopulation
         var bounds=BlockModelActor.ModelBounds(original);
         float plane=bounds.center.x;
         c.growthStage=Mathf.FloorToInt(4*(1-c.growing/1.25f));
+        TissueBody.Invalidate(model);
         model.blocks.Clear();
         if(original.residentGrid)
         {

@@ -28,8 +28,47 @@ public static class LiquidStateTests
             Check(serial.g[i] == parallel.g[i] && serial.mass[i] == parallel.mass[i] &&
                   serial.state[i] == parallel.state[i], "Расхождение режимов в клетке " + i);
 
+        CompareSurfacePass();
         NormalizeAndRefill();
         Streaming();
+    }
+
+    static void CompareSurfacePass()
+    {
+        SimContext Basin()
+        {
+            var c=Make(C*5,C,C*4);
+            c.minMass=.1f;
+            for (int z=0;z<c.w.sz;z++)
+            for (int x=0;x<c.w.sx;x++)
+            for (int y=0;y<4;y++)
+            {
+                int i=c.w.Idx(x,y,z);
+                float volume=y<3 ? 1f : x==C && z%3==0 ? .02f : (x+z)%4==0 ? .5f : .75f;
+                c.ops.Create(i,Water,volume);
+                c.w.state[i]=(byte)(x+z);
+            }
+            return c;
+        }
+        var a=Basin();
+        var b=Basin();
+        var serial=new LiquidSystem(a);
+        var parallel=new LiquidSystem(b);
+        for (int tick=0;tick<5;tick++)
+        {
+            int salt=serial.BeginFlow(false);
+            parallel.BeginFlow(false);
+            for (int ch=0;ch<a.w.chunkCount;ch++)
+            {
+                serial.FlowChunk(ch,salt);
+                parallel.FlowChunk(ch,salt);
+            }
+            serial.EndFlow();
+            parallel.EndFlow(4);
+            for (int i=0;i<a.w.Length;i++)
+                if (a.w.g[i]!=b.w.g[i] || a.w.mass[i]!=b.w.mass[i] || a.w.state[i]!=b.w.state[i])
+                    throw new InvalidOperationException($"Разный результат сбора поверхности на шаге {tick}, клетка {i}");
+        }
     }
 
     static void QuarterLevels()

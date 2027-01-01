@@ -2,22 +2,65 @@ using System;
 using UnityEngine;
 using Object=UnityEngine.Object;
 
-// All coordinates before emission are integer sixteenths. The scratch buffers are
-// reused synchronously on the Unity main thread, never retained by an actor.
+// All coordinates before emission are integer sixteenths. Each generator owns
+// its scratch buffers. No actor retains the dense grid.
 public static class ResidentModel
 {
-    const int Width=128, Depth=80, Layer=Width*Depth, MaxHeight=272;
-    static readonly ushort[] input=new ushort[96*96*208];
-    static readonly ushort[] grid=new ushort[Layer*MaxHeight];
-    public enum View { Внешность, Органы, Скелет, Срез }
+    internal const int Width=128, Depth=80, Layer=Width*Depth, MaxHeight=272;
+    static readonly Generator main=new();
+
+    internal sealed class Draft
+    {
+        internal ResidentLook look;
+        internal ResidentMorph morph;
+        internal Fit fit;
+        internal readonly Vector3[] joints=new Vector3[16];
+        internal Vector3 scale;
+        internal readonly System.Collections.Generic.List<BlockModel.Block> blocks;
+        // The reference adult alone has over 125k blocks. Reserve the old
+        // final capacity up front instead of discarding the 36k and 72k arrays.
+        internal Draft(int capacity=144000)=>blocks=new(capacity);
+    }
+
+    // Only the managed kit data travels to workers. Resources, palettes and
+    // Unity objects are loaded or created by the caller on the main thread.
+    static readonly System.Collections.Concurrent.ConcurrentBag<Generator> idle=new();
+    internal static Draft PrepareDetached(ResidentKit kit,ResidentLook look,ResidentMorph morph)
+    {
+        if(!idle.TryTake(out var generator))generator=new Generator();
+        try { return generator.Prepare(kit,look,morph); }
+        finally { idle.Add(generator); }
+    }
+
+    sealed class Generator
+    {
+        readonly ushort[] input=new ushort[96*96*208];
+        readonly ushort[] grid=new ushort[Layer*MaxHeight];
+
+        internal Draft Prepare(ResidentKit kit,ResidentLook look,ResidentMorph morph)
+        {
+            var fit=new Fit(look,morph);
+            kit.Head(look,input);
+            var anatomy=new ResidentAnatomy(look,morph,fit,kit,grid);
+            anatomy.Build(input);
+            var result=new Draft{look=look,morph=morph,fit=fit,scale=anatomy.TissueScale};
+            for(int i=1;i<16;i++)result.joints[i]=anatomy.Joint(i);
+            for(int y=0;y<fit.top;y+=8)
+            for(int z=0;z<Depth;z+=8)
+            for(int x=0;x<Width;x+=8)Cube(result.blocks,grid,Width,Depth,x,y,z,8);
+            return result;
+        }
+    }
+    public enum View { Внешность, Органы, Скелет, Срез, Мышцы, Жир, Кожа }
     public static bool Organ(int m)=>m>=57 && m<=63;
     public static bool Bone(int m)=>m==56 || m==64 || m==65;
     public static bool Garment(int m)=>m>=19 && m<=54;
-    public static bool OriginalTissue(int m)=>m>=55 && m<=65;
+    public static bool Soft(int m)=>m is 55 or GrowthBody.Muscle or GrowthBody.Fat or GrowthBody.Tendon;
+    public static bool OriginalTissue(int m)=>Soft(m) || Bone(m) || Organ(m);
 
     // Y displacement is absorbed below the neck. Boots and facial landmarks keep
     // their shape. Limb growth changes the distance from the ankles to the hips.
-    readonly struct Fit
+    internal readonly struct Fit
     {
         public readonly int top,baseTop;
         readonly int ankle,hip,neck,hipOut,neckOut;
@@ -52,11 +95,6 @@ public static class ResidentModel
             float v=y*192/baseTop;
             return 1+.001f*morph.torso*Mathf.Clamp01((v-84)/14)*Mathf.Clamp01((154-v)/12);
         }
-        public float Leg(float y)
-        {
-            float v=y*192/baseTop;
-            return 1+.001f*morph.legs*Mathf.Clamp01((v-9)/15)*Mathf.Clamp01((89-v)/17);
-        }
         public Vector3 Joint(Vector3Int p)
         {
             float g=Girth(p.y);
@@ -64,89 +102,51 @@ public static class ResidentModel
         }
     }
 
-    static void Fill(Fit fit,ResidentMorph morph,ResidentLook look,View view)
-    {
-        int n=(fit.top+7)&~7;
-        Array.Clear(grid,0,n*Layer);
-        float air=Mathf.Pow(1+morph.lungs*.001f,1f/3);
-        float ratio=((int)look.build%3) switch {0=>.83f,1=>1f,_=>1.164f};
-        for(int y=0;y<fit.top;y++)
-        {
-            int sy=fit.FromY(y), row=sy*9216;
-            float body=fit.Girth(sy), leg=fit.Leg(sy), v=(sy+.5f)*192/fit.baseTop;
-            float g=body*leg;
-            bool torso=body!=1, lung=morph.lungs>0 && v>114 && v<151;
-            int dest=y*Layer;
-            if(g==1 && !lung && view==View.Внешность)
-            {
-                for(int z=-32;z<32;z++) Array.Copy(input,row+(z+48)*96,grid,dest+(z+40)*Width+16,96);
-                continue;
-            }
-            float mid=11*ratio;
-            int reach=Math.Min(63,Mathf.CeilToInt(48*body));
-            int depth=Math.Min(39,Mathf.CeilToInt(30*g));
-            for(int z=-depth;z<depth;z++)
-            {
-                int iz=Mathf.FloorToInt((z+.5f)/g)+48;
-                for(int x=-reach;x<reach;x++)
-                {
-                    float cx=x<0?-mid:mid;
-                    int ix=Mathf.FloorToInt(leg==1 ? (x+.5f)/body : cx+(x+.5f-cx)/leg)+48;
-                    if((uint)ix>=96)continue;
-                    ushort cell=input[row+iz*96+ix];
-                    if(cell==0)continue;
-                    int mat=cell&255;
-                    // The muscle envelope moves around the central organs.
-                    if(torso && (cell>>8)==14 && mat>=55)
-                    {
-                        int old=Math.Abs(x)<48 ? input[row+(z+48)*96+x+48]&255 : 0;
-                        mat=OriginalTissue(old)?old:55;
-                    }
-                    if(lung && mat==55 && (cell>>8)==14)
-                    {
-                        float a=(Mathf.Abs(x+.5f)/ratio-8.9f)/(7.3f*air);
-                        float b=(v-133)/(12.7f*air);
-                        float c=((z+.5f)/(1+.9f*(ratio-1))-1)/(10.6f*air);
-                        if(a*a+b*b+c*c<=1)mat=x<0?58:59;
-                    }
-                    if(view==View.Органы && !Organ(mat) || view==View.Скелет && !Bone(mat))continue;
-                    grid[dest+(z+40)*Width+x+64]=(ushort)((cell&0xff00)|mat);
-                }
-            }
-        }
-    }
 
     // One large cube can replace its children only if part and tissue both agree.
-    static void Emit(BlockModel model,int x,int y,int z,int d)
+    internal static void Emit(BlockModel model,ushort[] cells,int width,int depth,int height)
     {
-        int i=x+z*Width+y*Layer;
-        ushort label=grid[i];
+        for(int y=0;y<height;y+=8)
+        for(int z=0;z<depth;z+=8)
+        for(int x=0;x<width;x+=8)Cube(model.blocks,cells,width,depth,x,y,z,8);
+    }
+
+    internal static void Cube(System.Collections.Generic.List<BlockModel.Block> blocks,ushort[] cells,int width,int depth,int x,int y,int z,int d)
+    {
+        int layer=width*depth,i=x+z*width+y*layer;
+        ushort label=cells[i];
         if(d>1)
         {
             for(int v=0;v<d;v++)
             for(int k=0;k<d;k++)
             {
-                int j=i+v*Layer+k*Width;
-                for(int u=0;u<d;u++)if(grid[j+u]!=label)
+                int j=i+v*layer+k*width;
+                for(int u=0;u<d;u++)if(cells[j+u]!=label)
                 {
                     int h=d/2;
-                    for(int t=0;t<8;t++)Emit(model,x+(t&1)*h,y+((t>>1)&1)*h,z+(t>>2)*h,h);
+                    for(int t=0;t<8;t++)Cube(blocks,cells,width,depth,x+(t&1)*h,y+((t>>1)&1)*h,z+(t>>2)*h,h);
                     return;
                 }
             }
         }
-        if(label!=0)model.blocks.Add(new BlockModel.Block {partId=label>>8,materialId=label&255,
-            min=new Vector3(x-64,y,z-40)/16,divisions=16/d});
+        if(label!=0)blocks.Add(new BlockModel.Block {partId=label>>8,materialId=label&255,
+            min=new Vector3(x-width/2,y,z-depth/2)/16,divisions=16/d});
     }
 
     public static BlockModel Create(ResidentLook look,ResidentMorph morph=default,BlockModel template=null,
         View view=View.Внешность,int plane=4,int axis=2,ResidentSection section=null,bool reverse=false)
     {
-        var kit=ResidentKit.For(look);
-        var fit=new Fit(look,morph);
-        kit.Assemble(look,input);
-        Fill(fit,morph,look,view==View.Срез ? View.Внешность : view);
-        var library=kit.Palette(look);
+        var draft=main.Prepare(ResidentKit.For(look),look,morph);
+        return Materialize(draft,template,view,plane,axis,section,reverse);
+    }
+
+    internal static BlockModel Materialize(Draft draft,BlockModel template,
+        View view=View.Внешность,int plane=4,int axis=2,ResidentSection section=null,bool reverse=false)
+    {
+        var look=draft.look;
+        var morph=draft.morph;
+        var fit=draft.fit;
+        var library=ResidentKit.For(look).Palette(look);
         bool rig=template && template.rig!=null && template.GetPart(14)!=null;
         var model=rig?Object.Instantiate(template):BlockModelExample.Create(library);
         if(!rig)
@@ -157,14 +157,22 @@ public static class ResidentModel
         model.library=library;
         model.name="Житель "+look.build;
         model.residentGrid=true;
-        model.blocks.Clear();
-        model.blocks.Capacity=Math.Max(model.blocks.Capacity,36000);
-        for(int y=0;y<fit.top;y+=8)
-        for(int z=0;z<Depth;z+=8)
-        for(int x=0;x<Width;x+=8)Emit(model,x,y,z,8);
-        foreach(var p in model.parts)if(p.id>=1 && p.id<=14)p.pivot=fit.Joint(kit.pivots[p.id]);
+        model.anatomyShell=view==View.Внешность;
+        model.checkShirt=look.top==ResidentLook.Top.Рубашка;
+        model.tissueScale=draft.scale;
+        model.blocks=draft.blocks;
+        if(view==View.Скелет)model.blocks.RemoveAll(b=>!Bone(b.materialId));
+        if(view==View.Органы)model.blocks.RemoveAll(b=>!Organ(b.materialId));
+        if(view==View.Мышцы)model.blocks.RemoveAll(b=>b.materialId is not (GrowthBody.Muscle or GrowthBody.Tendon));
+        if(view==View.Жир)model.blocks.RemoveAll(b=>b.materialId!=GrowthBody.Fat);
+        if(view==View.Кожа)model.blocks.RemoveAll(b=>b.materialId>8);
+        foreach(var p in model.parts)if(p.id>=1 && p.id<=14)
+        {
+            p.pivot=draft.joints[p.id];
+            p.flexibleJoint=p.id is >=6 and <=13;
+        }
         var grip=model.rig.MainPoint(model);
-        if(grip!=null)grip.position=fit.Joint(kit.pivots[15]);
+        if(grip!=null)grip.position=draft.joints[15];
         model.rig.stride*=1+morph.extra/(fit.baseTop*.42f);
         if(view==View.Срез)(section??new ResidentSection()).Cut(model,axis,plane,reverse);
         return model;

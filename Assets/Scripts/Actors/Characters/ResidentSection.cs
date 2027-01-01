@@ -13,6 +13,7 @@ public sealed class ResidentSection
     public void Cut(BlockModel model,int axis,int plane,bool reverse=false,int part=0)
     {
         if(!model || !model.residentGrid || (uint)axis>2)throw new ArgumentException("Сетка среза");
+        model.anatomyShell=false;
         Array.Clear(total,0,total.Length);
         Array.Clear(retained,0,retained.Length);
         removed.Clear();

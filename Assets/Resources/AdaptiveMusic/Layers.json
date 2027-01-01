@@ -1,0 +1,79 @@
+{
+  "title": "Cubic Rot",
+  "sample_rate": 48000,
+  "bar_frames": 117551,
+  "layers": [
+    {
+      "clip": "01 Rot Haze",
+      "bars": 20
+    },
+    {
+      "clip": "02 Rot Motif",
+      "bars": 24
+    },
+    {
+      "clip": "03 Rot Ticks",
+      "bars": 12
+    },
+    {
+      "clip": "04 Rot Bass",
+      "bars": 32
+    },
+    {
+      "clip": "05 Rot Pulse",
+      "bars": 32
+    },
+    {
+      "clip": "06 Rot Tops",
+      "bars": 32
+    },
+    {
+      "clip": "07 Rot Lead",
+      "bars": 16
+    }
+  ],
+  "gains_linear": {
+    "Still": [
+      1,
+      0.76,
+      0.1,
+      0,
+      0,
+      0,
+      0
+    ],
+    "Growth": [
+      1,
+      0.93,
+      0.76,
+      0.58,
+      0.12,
+      0,
+      0
+    ],
+    "Pressure": [
+      0.8,
+      0.7,
+      0.44,
+      0.91,
+      0.7,
+      0.56,
+      0.26
+    ],
+    "Peak": [
+      0.5,
+      0.28,
+      0.12,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  "mix_db": [
+    -5.1,
+    -4.85,
+    -3.33,
+    -3.32
+  ]
+}

@@ -4,7 +4,7 @@ using UnityEngine;
 
 // Короткие русские окрики. Гласные задаются тремя резонансами речевого тракта,
 // у согласных есть отдельный шум, у смычных — пауза перед выбросом воздуха.
-internal static class VillageSynth
+internal static partial class VillageSynth
 {
     internal const int Rate=24000;
     const double Tau=2*Math.PI;
@@ -132,6 +132,32 @@ internal static class VillageSynth
         return samples;
     }
 
+    // Вдох и более низкий, длинный выдох. Клип создаётся один раз на мир.
+    internal static float[] Breath()
+    {
+        var samples=new float[Rate*12/10];
+        var random=new System.Random(368);
+        Resonator throat=default,mouth=default;
+        float peak=.001f;
+        for(int i=0;i<samples.Length;i++)
+        {
+            double t=(double)i/Rate;
+            bool inhale=t<.42;
+            double phase=inhale?t/.42:Math.Clamp((t-.53)/.67,0,1);
+            if(i%48==0)
+            {
+                throat.Tune(inhale?680+170*phase:590-190*phase,210);
+                mouth.Tune(inhale?1850:1310,450);
+            }
+            double air=random.NextDouble()*2-1;
+            double envelope=Math.Sin(Math.PI*phase)*(inhale?.72:1.15-.6*phase);
+            samples[i]=(float)(envelope*(throat.Tick(air)+.36*mouth.Tick(air)));
+            peak=Math.Max(peak,Math.Abs(samples[i]));
+        }
+        for(int i=0;i<samples.Length;i++) samples[i]*=.74f/peak;
+        return samples;
+    }
+
     internal static float[] Effect(string key,float seconds)
     {
         var result=new float[(int)(Rate*seconds)];
@@ -192,11 +218,23 @@ internal sealed partial class WorldAudio
     {
         for(int i=0;i<CallKeys.Length;i++) Generate(CallKeys[i],VillageSynth.Speak(Phones[i]));
         Generate("Ай",VillageSynth.Speak("ай"));
+        Generate("Breath",VillageSynth.Breath());
+        BuildGrowthVoices();
         Generate("Pulse",VillageSynth.Effect("Pulse",1.3f));
         Generate("Arc",VillageSynth.Effect("Arc",.38f));
         Generate("Whoosh",VillageSynth.Effect("Whoosh",.21f));
         Generate("Ricochet",VillageSynth.Effect("Ricochet",.42f));
         Generate("Squeak",VillageSynth.Effect("Squeak",.19f));
         Generate("Pickup",VillageSynth.Effect("Pickup",.18f));
+        Generate("Report",WeaponSynth.Report(false));
+        Generate("DoubleReport",WeaponSynth.Report(true));
+        Generate("Scatter",WeaponSynth.Impact(GunCard.Buckshot));
+        Generate("Rupture",WeaponSynth.Impact(GunCard.Blast));
+        Generate("Vacuum",WeaponSynth.Impact(GunCard.Absorber));
+        Generate("Crush",WeaponSynth.Impact(GunCard.Compressor));
+        Generate("Deflect",WeaponSynth.Impact(GunCard.Reflector));
+        Generate("Jet",WeaponSynth.Impact(GunCard.Spray));
+        Generate("Shift",WeaponSynth.Impact(GunCard.Exchange));
+        Generate("ShellTap",WeaponSynth.Impact(GunCard.Deposit));
     }
 }

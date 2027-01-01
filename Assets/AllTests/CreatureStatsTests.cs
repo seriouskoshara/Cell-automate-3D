@@ -6,7 +6,7 @@ using UnityEngine;
 
 internal sealed partial class VillagePopulation
 {
-    // Контрольные значения С01 сняты до выделения общих параметров видов.
+    // Контрольные значения С01 с учётом текущего темпа движения.
     // Не выводить ожидания из каталога или из расчёта модификаторов.
     static void Same(float actual,float expected,string parameter)
     {
@@ -49,13 +49,33 @@ internal sealed partial class VillagePopulation
             c.life.Hit(new ActorHit(5000,DamageType.Physical,"С01"));
             if(!c.life.Dead || deaths!=1) throw new InvalidOperationException(key+" повторная смерть");
         }
-        Sample(Species.Human,3,150,4.8f,13.2f,.5866667f,2.6f,12);
-        Sample(Species.Human,1,210,6,14.4f,1,2.4f,14);
-        Sample(Species.Human,2,330,6.8f,15.6f,1.56f,2.1f,18);
-        Sample(Species.Dog,1,90,3,4,.12f,4.3f,12);
-        Sample(Species.Dog,2,140,3,5,.15f,4,16);
-        Sample(Species.Dog,3,55,2,3,.12f,4.6f,9);
-        Sample(Species.Bull,1,1100,7,11,4,3,40);
+        Sample(Species.Human,3,80,4.8f,13.2f,.5866667f,2.08f,8);
+        Sample(Species.Human,1,100,6,14.4f,1,1.92f,10);
+        Sample(Species.Human,2,150,6.8f,15.6f,1.56f,1.68f,12);
+        var catalog=new VillageCatalog().Snapshot();
+        foreach(int root in new[]{3,1,2})
+        {
+            var c=new Creature {kind=Species.Human,id=root,root=root,resident=new Resident {settings=catalog}};
+            Size(c);
+            Same(c.speed,root==3?4.16f:root==1?3.76f:3.36f,"Скорость заражённого "+root);
+            Same(ContactDamage(c),c.profile.force,"Удар кулаком");
+            foreach(var (kind,hits) in new[]{(ToolKind.Knife,3),(ToolKind.Rake,3),(ToolKind.Shovel,2),
+                (ToolKind.Axe,1),(ToolKind.Fork,1),(ToolKind.Scythe,1)})
+            {
+                c.tool=new Implement(1,kind,default);
+                var target=new ActorLife();
+                for(int i=1;i<=hits;i++)
+                {
+                    target.Hit(new ActorHit(ContactDamage(c),DamageType.Physical,kind.ToString()));
+                    if(target.Dead!=(i==hits)) throw new InvalidOperationException($"Порог урона {kind}, комплекция {root}, удар {i}");
+                }
+            }
+        }
+        report.AppendLine("PASS Ближний бой против 100 HP • три комплекции, нож и грабли 3, лопата 2, топор, вилы и коса 1");
+        Sample(Species.Dog,1,90,3,4,.12f,3.44f,12);
+        Sample(Species.Dog,2,140,3,5,.15f,3.2f,16);
+        Sample(Species.Dog,3,55,2,3,.12f,3.68f,9);
+        Sample(Species.Bull,1,1100,7,11,4,2.4f,40);
         Sample(Species.Crow,1,8,2,2,.12f,5,4);
         report.AppendLine("PASS С01 База трёх жителей, трёх собак, быка и вороны, наследование, доля HP, смерть");
     }
@@ -107,7 +127,7 @@ internal sealed partial class VillagePopulation
                 const float dt=.02f;
                 for(int i=0;i<50;i++) b.Step(dt,0,vs,1,0,false);
                 float travelled=Flat(b.pos-origin).magnitude;
-                Same(travelled,kind==Species.Human?2.4f:kind==Species.Dog?4.3f:3,"С01 движение "+kind);
+                Same(travelled,kind==Species.Human?1.92f:kind==Species.Dog?3.44f:2.4f,"С01 движение "+kind);
                 report.AppendLine(FormattableString.Invariant($"С01 {kind} 50 x 20 ms = {travelled:F5} m"));
                 if(kind==Species.Bull)
                 {
@@ -162,12 +182,12 @@ internal sealed partial class VillagePopulation
         {
             float hp=c.life.HP;
             Explain(c,steps);
-            Value(Stat.Speed,2.4f*1.1f*1.4f*1.6f*.42f);
-            Value(Stat.ContactDamage,14*.8f*1.3f*1.8f*1.7f);
+            Value(Stat.Speed,1.92f*1.1f*1.4f*1.6f*.42f);
+            Value(Stat.ContactDamage,10*.8f*1.3f*1.8f*1.7f);
             Value(Stat.Period,.96f);
             Value(Stat.Sight,34);
             Value(Stat.Recovery,1);
-            Value(Stat.Division,.1f);
+            Value(Stat.Division,.015f);
             Value(Stat.Spread,1.5f);
             Value(Stat.Memory,16);
             Check(steps.Single(s=>s.stat==Stat.Speed && s.source==StatSource.Trait).level==2 &&
@@ -186,7 +206,7 @@ internal sealed partial class VillagePopulation
             c.traits.Remove(Mutation.Haste);
             Stats(c);
             Explain(c,steps);
-            Value(Stat.Speed,2.4f*1.1f*1.2f*1.6f*.42f);
+            Value(Stat.Speed,1.92f*1.1f*1.2f*1.6f*.42f);
             Check(initial.Where(s=>s.stat!=Stat.Speed).SequenceEqual(steps.Where(s=>s.stat!=Stat.Speed)),
                 "снятие уровня затронуло другие характеристики");
             c.traits.Remove(Mutation.Haste);
@@ -197,8 +217,8 @@ internal sealed partial class VillagePopulation
             c.intent=Intent.Pursue;
             Explain(c,steps);
             Value(Stat.Recovery,0);
-            Value(Stat.Speed,2.4f*1.1f*1.12f);
-            Value(Stat.ContactDamage,14*.8f*1.3f*1.7f);
+            Value(Stat.Speed,1.92f*1.1f*1.12f);
+            Value(Stat.ContactDamage,10*.8f*1.3f*1.7f);
             Same(c.life.HP/c.life.Max,.375f,"С03 снятие живучести");
             Check(!steps.Any(s=>s.source==StatSource.Anger ||
                 s.stat==Stat.Speed && s.source==StatSource.Trait),"снятый источник");
@@ -213,13 +233,13 @@ internal sealed partial class VillagePopulation
             layer.Touch(catalog.water);
             for(int i=0;i<30;i++) layer.Tick(c.life,catalog,1f/30,default);
             Explain(c,steps);
-            Same(c.speed,10.56f,"С03 ускорение XV");
+            Same(c.speed,8.448f,"С03 ускорение XV");
             Check(layer.Walk<1 && steps.Any(s=>s.stat==Stat.WalkFactor &&
                 s.source==StatSource.Coating && s.key==catalog.water),"материал покрытия");
             Value(Stat.WalkFactor,layer.Walk);
-            Value(Stat.Speed,16.896f*layer.Walk);
+            Value(Stat.Speed,13.5168f*layer.Walk);
             Value(Stat.Physical,2.24f);
-            Value(Stat.Division,1.10f);
+            Value(Stat.Division,.115f);
             Value(Stat.Fire,3.75f);
             Value(Stat.Blast,3);
             Value(Stat.Electric,3);
@@ -235,13 +255,13 @@ internal sealed partial class VillagePopulation
             Value(Stat.Windup,c.attackDelay*.55f);
             layer.Clear();
             Explain(c,steps);
-            Value(Stat.Speed,16.896f);
+            Value(Stat.Speed,13.5168f);
             Check(!steps.Any(s=>s.source==StatSource.Coating),"смытое покрытие");
             var start=c.body.pos=new Vector3(24.5f,5,44.5f)*vs;
             c.body.walkSpeed=WalkSpeed(c);
             for(int i=0;i<25;i++) c.body.Step(.02f,0,vs,1,0,false);
             float distance=Flat(c.body.pos-start).magnitude;
-            Same(distance,8.448f,"С03 быстрое перемещение");
+            Same(distance,6.7584f,"С03 быстрое перемещение");
             report.AppendLine(FormattableString.Invariant(
                 $"С03 Haste XV {c.speed:G6} m/s, Anger {c.body.walkSpeed:G6} m/s, 25 x 20 ms = {distance:F5} m"));
         }
@@ -264,14 +284,26 @@ internal sealed partial class VillagePopulation
         }
         finally { bull.body.Dispose(); }
 
-        var dog=new Creature {kind=Species.Dog,root=2,id=4};
+        var dog=new Creature {kind=Species.Dog,root=2,id=4,legacyDamage=true};
         Size(dog);
         Explain(dog,steps);
         var build=steps.Single(s=>s.stat==Stat.Speed && s.source==StatSource.Build);
-        Check(build.key==2 && build.before==4.3f && build.after==4 && dog.speed==build.after,
+        Check(build.key==2 && build.before==3.44f && build.after==3.2f && dog.speed==build.after,
             "комплекция унаследована по корню");
         Value(Stat.Sight,18);
         Check(!steps.Any(s=>s.source==StatSource.Skill),"навык стрелка у собаки");
+
+        dog.body=CreateBody(dog);
+        try
+        {
+            dog.missing=1<<8;
+            Explain(dog,steps);
+            Value(Stat.Speed,3.2f*.53f);
+            Same(WalkSpeed(dog),3.2f*.53f,"С03 опора на конечности");
+        }
+        finally { dog.body.Dispose();dog.body=null; }
+        dog.storedPace=.53f;
+        Same(WalkSpeed(dog),3.2f*.53f,"С03 прежняя скорость после выгрузки");
 
         var crow=new Creature {kind=Species.Crow,root=1,anger=3,friends=2};
         crow.traits.AddRange(new[]{Mutation.Haste,Mutation.Haste});

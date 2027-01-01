@@ -80,6 +80,7 @@ public partial class FreeParticles
             vx[i] = velocity.x;
             vy[i] = velocity.y;
             vz[i] = velocity.z;
+            if(visuals[i].represented)details[visuals[i].detail-1].velocity=velocity;
         }
     }
     byte[] pmat, pbounce, pstate;
@@ -108,12 +109,16 @@ public partial class FreeParticles
         dmg = new CellPages<byte>(w.chunkCount);
         dmgMat = new CellPages<byte>(w.chunkCount);
         charred = new CellPages<byte>(w.chunkCount);
+        w.stains ??= new SurfaceStains(w,reg);
 
     }
 
     public void Dispose()
     {
+        visualBuffer?.Dispose();
+        visualBuffer=null;
         if (particleMaterial != null) UnityEngine.Object.Destroy(particleMaterial);
+        if (dropMesh) UnityEngine.Object.Destroy(dropMesh);
     }
 
     // Пересчитать таблицу прочности по библиотеке материалов (вызывать при смене таблиц)
@@ -145,9 +150,12 @@ public partial class FreeParticles
     public void Clear()
     {
         breaks=blastCount=0;
+        Array.Clear(visuals,0,count);
+        Array.Clear(details,0,detailCount);
         count = 0;
         mixtures.Clear();
         detailCount = 0;
+        debrisClock=0;
         visualImpact=default;
         weaponImpact=false;
         ops.weaponResidue=null;
@@ -196,7 +204,29 @@ public partial class FreeParticles
         vx[k] = v.x; vy[k] = v.y; vz[k] = v.z;
         pmat[k] = m; pm[k] = w.mass[i]; pstate[k] = w.state[i];
         page[k] = 0f; pbounce[k] = 0;
+        visuals[k].broken=true;
+        visuals[k].origin=new Vector3(px[k],py[k],pz[k]);
         if (w.IsMixed(i)) mixtures[k] = w.Mixture(i);
+        return true;
+    }
+
+    // У отделившейся щепки нет клетки-источника в мире. Таймер горения
+    // и переносимая масса возвращаются в сетку при обычной посадке.
+    internal void AddBodyFragment(Vector3 position, Vector3 velocity, byte material, byte state, float mass)
+    {
+        int k=NewSlot();
+        px[k]=position.x; py[k]=position.y; pz[k]=position.z;
+        vx[k]=velocity.x; vy[k]=velocity.y; vz[k]=velocity.z;
+        visuals[k].broken=true;
+        visuals[k].origin=position;
+        pmat[k]=material; pm[k]=mass; pstate[k]=state;
+        page[k]=0; pbounce[k]=0;
+    }
+
+    internal bool Crumble(int i,Vector3 velocity)
+    {
+        if(!Emit(i,velocity))return false;
+        visuals[count-1].collapse=true;
         return true;
     }
 
@@ -239,6 +269,7 @@ public partial class FreeParticles
     // Масса перешла в частицу, поэтому не списываем её как уничтоженную.
     void ClearSource(int i)
     {
+        w.stains.Forget(i);
         ops.weaponResidue?.Forget(i);
         if (!ops.previewOnly && reg.kind[w.g[i]] == MatKind.Solid) SupportEvents.Lost(i);
         w.ClearMixture(i);
@@ -251,6 +282,7 @@ public partial class FreeParticles
     void Remove(int k)
     {
         int last = count - 1;
+        if(visuals[k].represented)details[visuals[k].detail-1].particle=0;
         mixtures.Remove(k);
         if (k != last)
         {
@@ -260,11 +292,13 @@ public partial class FreeParticles
                 mixtures.Remove(last);
             }
             visuals[k] = visuals[last];
+            if(visuals[k].represented)details[visuals[k].detail-1].particle=k+1;
             px[k] = px[last]; py[k] = py[last]; pz[k] = pz[last];
             vx[k] = vx[last]; vy[k] = vy[last]; vz[k] = vz[last];
             pm[k] = pm[last]; pmat[k] = pmat[last]; pstate[k] = pstate[last];
             page[k] = page[last]; pbounce[k] = pbounce[last];
         }
+        visuals[last]=default;
         count = last;
     }
 
@@ -295,7 +329,7 @@ public partial class FreeParticles
 
     static int DamageUnits(float s,float e) => Mathf.Max(1,Mathf.CeilToInt(e / s * 255f));
 
-    internal bool Breach(Vector3Int at,Vector3 direction,float power)
+    internal bool Breach(Vector3Int at,Vector3 direction,float power,Color32 light=default)
     {
         if(hull==0 || !w.In(at.x,at.y,at.z) || w.g[w.Idx(at.x,at.y,at.z)]!=hull) return false;
         if(HullDamage(power)==0) return true;
@@ -315,6 +349,9 @@ public partial class FreeParticles
                 int index=w.Idx(cell.x,cell.y,cell.z);
                 if(w.g[index]!=hull || !ApplyDamage(index,hull,strength[hull],power)) continue;
                 RecordBreak(index);
+                var offset=(Vector3)(cell-at);
+                BreakVoxel((Vector3)cell+Vector3.one*.5f,hull,DebrisKind.Pierce,offset,axis,power,
+                    Mathf.Clamp01(1-offset.magnitude*.095f),default,light);
                 ClearSource(index);
                 broken=true;
             }
@@ -400,19 +437,18 @@ public partial class FreeParticles
         });
     }
 
-    // Удалённый на предыдущей итерации сосед ещё не был пустотой в момент удара.
-    // Ограничиваем и выборку поверхности, и память независимо от размера взрыва.
-    readonly HashSet<int> imprintRemoved=new(512);
-
     public int Explode(int cx, int cy, int cz, float radius, float power, float debris, Vector3 impactDir)
         => Explode(cx,cy,cz,radius,power,debris,impactDir,null,default);
 
     internal int Explode(int cx,int cy,int cz,float radius,float power,float debris,Vector3 impactDir,
-        ShotEffects effects,Color light)
+        ShotEffects effects,Color light,DebrisKind kind=DebrisKind.Blast)
     {
         // [тела] Взрыв ломает воксели тел и толкает их
+        var wave=effects?.waves;
+        using var impact=wave!=null && wave.Current==null ?
+            wave.Begin(new Vector3Int(cx,cy,cz),Vector3Int.RoundToInt(-impactDir.normalized),area:true) : default;
         RecordImpact(cx,cy,cz,radius,effects!=null);
-        int first=count,firstDetail=detailCount,marks=0;
+        int first=count,firstDetail=detailCount;
         BodyManager.Blast(w, this, cx, cy, cz, radius, power, impactDir);
 
         int r = Mathf.CeilToInt(radius);
@@ -420,9 +456,6 @@ public partial class FreeParticles
         float r2 = radius * radius;
         Vector3 nrm = SurfaceNormal(cx, cy, cz);
         Vector3 dirN = impactDir.sqrMagnitude > 1e-6f ? impactDir.normalized : Vector3.zero;
-        var back=Vector3Int.RoundToInt(dirN);
-        bool imprint=effects!=null && animateFragments && Budget>0;
-        if(imprint)imprintRemoved.Clear();
 
         int low = Math.Max(0, cy - r), high = Math.Min(w.sy, cy + r + 1);
         bool scanned = r >= 16 && high > low && SimulationManager.ParallelEnabled && SimulationManager.ThreadCount() > 1;
@@ -498,18 +531,11 @@ public partial class FreeParticles
                         continue; // клетка с массой, не ставшая частицей, остаётся
                     }
 
-                    if(imprint && marks<96 && imprintRemoved.Count<512 && effects.cellCount<Budget)
+                    if(k==MatKind.Solid)
                     {
-                        // Сохраняем видимые со стороны прилёта клетки до очистки. Внутренность
-                        // сплошной стены не заполняем дополнительными кубами.
-                        int bx=x-back.x,by=y-back.y,bz=z-back.z;
-                        int neighbor=w.In(bx,by,bz)?w.Idx(bx,by,bz):-1;
-                        if(!liquid && neighbor>=0 && w.g[neighbor]==0 && !imprintRemoved.Contains(neighbor))
-                        {
-                            effects.Cell(new Vector3(x+.5f,y+.5f,z+.5f),light,.08f+.07f*t);
-                            marks++;
-                        }
-                        imprintRemoved.Add(i);
+                        bool visible=BreakVoxel(new Vector3(x+.5f,y+.5f,z+.5f),m,kind,new Vector3(dx,dy,dz),
+                            dirN,power,t,default,light);
+                        if(toParticle && visible)LinkDebris(count-1);
                     }
                     if (!liquid) RecordBreak(i);
                     ClearSource(i);
@@ -561,19 +587,48 @@ public partial class FreeParticles
         });
     }
 
-    public void Step(float dt)
+    public void Step(float dt) => Step(dt,false);
+
+    // На экране гибели продолжается падение героя. Остальной мир на паузе.
+    internal void Step(float dt,bool onlyBlood)
+    {
+        // Один пространственный индекс на шаг, независимо от залпа оружия.
+        // Урон наносится сразу. В списках чанков сохраняется порядок населения.
+        stepBodies=BodyManager.InWorld(w);
+        try { StepParticles(dt,onlyBlood); }
+        finally
+        {
+            stepBodies=null;
+            fragmentTargets.Reset();
+        }
+    }
+
+    readonly TissueBuckets fragmentTargets=new();
+    BodyManager stepBodies;
+
+    void StepParticles(float dt,bool onlyBlood)
     {
         dt = Mathf.Min(dt, 0.05f);
-        StepDetails(dt);
-        int workers = SimulationManager.ParallelEnabled ? Math.Min(count / 2048, SimulationManager.ThreadCount()) : 0;
+        if(!onlyBlood)
+        {
+            for(int i=0;i<count;i++)
+                if(visuals[i].broken || visuals[i].shard)OnFirstFlight(i);
+            StepDetails(dt);
+        }
+        int workers = !onlyBlood && SimulationManager.ParallelEnabled ? Math.Min(count / 2048, SimulationManager.ThreadCount()) : 0;
         if (workers > 1) PrepareBatch(dt, workers);
         int k = 0;
         while (k < count)
         {
             // Частица остаётся в пуле со своей массой и скоростью до возврата участка.
-            if (w.Windowed && !w.ContainsXZ((int)px[k],(int)pz[k])) { k++; continue; }
+            if (onlyBlood && !visuals[k].bleeding || w.Windowed && !w.ContainsXZ((int)px[k],(int)pz[k])) { k++; continue; }
             OnFirstFlight(k);
-            if (Advance(k, dt, workers > 1 ? flights[k] : PrepareFlight(k, dt)))
+            int before=count;
+            bool landed=visuals[k].represented ? AdvanceDebris(k) :
+                Advance(k, dt, workers > 1 ? flights[k] : PrepareFlight(k, dt));
+            // Попадание осколка может добавить капли в конец пула уже после PrepareBatch.
+            if(count!=before)workers=0;
+            if (landed)
             {
                 Remove(k);
                 if (workers > 1 && k < count) flights[k] = flights[count];
@@ -600,7 +655,9 @@ public partial class FreeParticles
             if (MoveAxis(k, 2, h)) return true;
             if (combat != null && !visuals[k].touchedActor)
                 visuals[k].touchedActor = combat.Fragment(new Vector3(px[k],py[k],pz[k]),new Vector3(vx[k],vy[k],vz[k]),
-                    pmat[k],visuals[k].shotDamage,visuals[k].fromMuzzle,pm[k],visuals[k].coating);
+                    pmat[k],visuals[k].shotDamage,visuals[k].fromMuzzle,pm[k],visuals[k].coating,fragmentTargets,
+                    visuals[k].shotPower);
+            if(visuals[k].touchedActor)visuals[k].contact=false;
         }
         return false;
     }
@@ -636,11 +693,18 @@ public partial class FreeParticles
         byte g = w.g[hit];
 
         // [тела] Воксель тела твёрдый для частицы
-        if ((Passable(g) || (IsLiquidId(g) && reg.kind[pmat[k]] == MatKind.Solid)) &&
-            !w.PaneAt(hit) && !BodyManager.IsBodyCell(w,cx, cy, cz))
+        bool open=!w.PaneAt(hit) && stepBodies?.Occupies(hit,0)!=true;
+        if (open && (Passable(g) || (IsLiquidId(g) && reg.kind[pmat[k]] == MatKind.Solid)))
         {
             px[k] = x; py[k] = y; pz[k] = z;
             return false;
+        }
+
+        if(visuals[k].contact)
+        {
+            Vector3Int normal=default;
+            normal[axis]=v>0?-1:1;
+            ParticleHit(k,new Vector3Int(cx,cy,cz),normal);
         }
 
         // Поток из дула расходует силу один раз на первом твёрдом препятствии.
@@ -651,6 +715,9 @@ public partial class FreeParticles
             visuals[k].shotPower=0;
             if(BreakLayer(hit,ref power))
             {
+                if(BreakVoxel(new Vector3(cx+.5f,cy+.5f,cz+.5f),g,DebrisKind.Pierce,default,
+                    new Vector3(vx[k],vy[k],vz[k]),power,1,default,visuals[k].light))
+                    details[detailCount-1].group=visuals[k].group;
                 ops.Clear(hit);
                 ForgetDamage(hit);
                 w.TouchAwake(hit);
@@ -659,10 +726,13 @@ public partial class FreeParticles
             }
         }
 
-        // Жидкость поглощает частицу
-        if (IsLiquidId(g))
+        if(open && IsLiquidId(pmat[k]) && g!=0 && reg.kind[g]==MatKind.Solid)
+            w.stains.Splash(hit,pmat[k],axis,v,new Vector3(x,y,z));
+
+        // Жидкость поглощает частицу. Капля из раны оседает при первом контакте.
+        if (IsLiquidId(g) || visuals[k].bleeding)
         {
-            LandCurrent(k, hit);
+            LandCurrent(k, open && IsLiquidId(g) ? hit : -1);
             return true;
         }
 
@@ -693,10 +763,20 @@ public partial class FreeParticles
 
     void LandCurrent(int k, int hit = -1)
     {
-        Scatter(k, true);
+        // Кровь остаётся в балансе и при удалении 100% строительного мусора.
+        if(visuals[k].bleeding)
+        {
+            var drop=LiquidMix.Pure(pmat[k],pm[k]);
+            if(hit>=0 && ops.TryDeposit(hit,drop,0,w.ChunkOf(hit)) ||
+                DepositBlood(new Vector3(px[k],py[k],pz[k]),drop,false))
+                landedCount++;
+            else { lostMass+=pm[k]; lostCount++; }
+            return;
+        }
         var kind = reg.kind[pmat[k]];
         if (visuals[k].shard || !returnDebrisToWorld && (kind == MatKind.Solid || kind == MatKind.Powder))
         {
+            Scatter(k,true);
             if (pm[k] > 0) ops.AddDestroyed(w.ChunkOf(w.Idx(
                 Mathf.Clamp((int)px[k], w.MinX, w.MaxX - 1), Mathf.Clamp((int)py[k], 0, w.sy - 1),
                 Mathf.Clamp((int)pz[k], w.MinZ, w.MaxZ - 1))), pm[k]);
@@ -705,6 +785,7 @@ public partial class FreeParticles
         }
         if (removalPercent >= 100 || (removalPercent > 0 && UnityEngine.Random.Range(0, 100) < removalPercent))
         {
+            Scatter(k,true);
             int cell = w.Idx(Mathf.Clamp((int)px[k], w.MinX, w.MaxX - 1),
                 Mathf.Clamp((int)py[k], 0, w.sy - 1), Mathf.Clamp((int)pz[k], w.MinZ, w.MaxZ - 1));
             if (pm[k] > 0) ops.AddDestroyed(w.ChunkOf(cell), pm[k]);
@@ -755,6 +836,7 @@ public partial class FreeParticles
             ops.Create(i, pmat[k], pm[k]);
             w.state[i] = pstate[k];
             if (ops.Carries(pmat[k])) w.mass[i] = pm[k];
+            if(visuals[k].represented)RemoveDetail(visuals[k].detail-1);
         }
         if(liquid)MarkLanding(k,i);
         landedCount++;

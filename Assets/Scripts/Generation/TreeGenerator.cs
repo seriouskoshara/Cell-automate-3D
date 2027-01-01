@@ -9,6 +9,7 @@ internal sealed class TreeGenerator
     readonly int seed, x0, z0, x1, z1;
     readonly byte wood, leaves, grass;
     readonly WorldColumn column;
+    readonly byte[] protectedHeight;
     readonly VoxelWorld world;
     readonly CellOperations ops;
     readonly SimRandom rnd;
@@ -26,10 +27,11 @@ internal sealed class TreeGenerator
         rnd=new SimRandom((uint)seed);
     }
 
-    internal TreeGenerator(int seed,byte wood,byte leaves,byte grass,WorldColumn column)
+    internal TreeGenerator(int seed,byte wood,byte leaves,byte grass,WorldColumn column,byte[] protectedHeight=null)
         : this(seed,wood,leaves,grass)
     {
         this.column=column;
+        this.protectedHeight=protectedHeight;
         x0=column.x*16; x1=x0+15;
         z0=column.z*16; z1=z0+15;
     }
@@ -49,6 +51,7 @@ internal sealed class TreeGenerator
     {
         if (x<x0 || x>x1 || z<z0 || z>z1) return;
         int i=column!=null ? (y<<8)+(z-z0)*16+x-x0 : world.Idx(x,y,z);
+        if(protectedHeight!=null&&y<=protectedHeight[i&255])return;
         byte old=column!=null ? column.ids[i] : world.g[i];
         if (old!=0 && old!=grass && !(id==wood && old==leaves)) return;
         if (column!=null)
@@ -165,6 +168,23 @@ internal sealed class TreeGenerator
     {
         shrub=true;
         rnd.Seed(root.x,root.z);
+        // Молодая поросль на гребне и кромках колеи. Короткий побег
+        // держит листья, вся крона помещается в две клетки от корня.
+        if (height<=4)
+        {
+            var top=root+Vector3Int.up*(height-1);
+            Line(root,top);
+            Cluster(top,1,1,1);
+            int direction=rnd.Ri(4);
+            for (int i=0;i<height-2;i++)
+            {
+                var shoot=top+Offset((direction+2*i)*Mathf.PI*.5f,1,0);
+                Line(top,shoot);
+                Cluster(shoot,1,1,1);
+            }
+            shrub=false;
+            return;
+        }
         int r=height>=8 ? 3 : 2;
         var basePoint=root+Vector3Int.up;
         var tip=root+Vector3Int.up*(height-r);

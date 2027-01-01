@@ -6,17 +6,20 @@ using Object = UnityEngine.Object;
 [Serializable]
 public class SoundSettings
 {
+    [Range(0,1)] public float music=.38f;
     [Range(0,1)] public float master=.8f, weapons=.85f, steps=.78f, impacts=.75f, animals=.78f, speech=.9f, ambience=.55f, effects=.7f;
+    [Range(0,1)] public float mutants=.78f, heartbeat=.65f;
     public bool occlusion=true;
     internal float Gain(SoundBus bus) => master * (bus switch
     {
         SoundBus.Weapon=>weapons, SoundBus.Step=>steps, SoundBus.Impact=>impacts,
         SoundBus.Animal=>animals, SoundBus.Speech=>speech, SoundBus.Ambient=>ambience,
+        SoundBus.Mutant=>mutants, SoundBus.Heart=>heartbeat,
         _=>effects
     });
 }
 
-internal enum SoundBus { Weapon, Step, Impact, Animal, Speech, Ambient, Effect }
+internal enum SoundBus { Weapon, Step, Impact, Animal, Speech, Ambient, Effect, Mutant, Heart }
 
 public partial class VoxelWorld
 {
@@ -34,7 +37,7 @@ internal sealed partial class WorldAudio : IDisposable
         internal Vector3 position;
         internal SoundBus bus;
         internal float gain, radius, delay, left, priority, obstruction;
-        internal bool started, preview, local;
+        internal bool started, preview, local, growthCue;
         internal string key;
     }
 
@@ -45,8 +48,17 @@ internal sealed partial class WorldAudio : IDisposable
     readonly float vs;
     internal float Scale=>vs;
     readonly GameObject root;
+    internal AdaptiveMusic Music { get; private set; }
+
+    internal void EnableMusic()
+    {
+        var catalog=MusicLibrary.Load();
+        if(catalog==null) Debug.LogWarning("Не найден каталог адаптивной музыки AdaptiveMusic/Layers");
+        else Music??=new AdaptiveMusic(root.transform,settings,catalog);
+    }
     readonly Voice[] voices=new Voice[Capacity];
     readonly Dictionary<string,List<AudioClip>> clips=new();
+    readonly Dictionary<AudioClip,float> trims=new();
     readonly Dictionary<string,int> last=new();
     readonly List<AudioClip> generated=new();
     readonly System.Random random=new(739);
@@ -62,7 +74,21 @@ internal sealed partial class WorldAudio : IDisposable
         root=new GameObject("Звуки мира");
         root.transform.SetParent(parent,false);
         foreach(var clip in Resources.LoadAll<AudioClip>("VillageAudio"))
-            Add(clip.name.Split('_')[0],clip);
+        {
+            string name=clip.name;
+            Add(name.Split('_')[0],clip);
+            // Сопоставляем самые громкие 100 мс, сохраняя различия в атаке.
+            // Имя читается один раз при загрузке, а не при каждом шаге.
+            float trim=name switch
+            {
+                "Hard_03"=>.59f, "Hard_02"=>.82f, "Hard_04"=>1.35f,
+                "GrassSlow_03"=>1.36f, "GrassSlow_04" or "Grass_05"=>.82f,
+                "Wood_03" or "Gravel_05"=>1.25f, "Wood_01" or "Gravel_04"=>.84f,
+                "Shotgun_06"=>.72f,
+                _=>1
+            };
+            if(trim!=1) trims.Add(clip,trim);
+        }
         BuildSynth();
         for(int i=0;i<voices.Length;i++)
         {
@@ -104,9 +130,13 @@ internal sealed partial class WorldAudio : IDisposable
 
     internal void Reset()
     {
+        StopGrowthCues();
+        Music?.Reset();
         foreach(var v in voices) Stop(v);
-        time=nextSpeech=nextCall=nextBlast=nextImpact=nextScan=0;
+        time=nextSpeech=nextCall=nextBlast=nextImpact=nextScan=nextWound=nextSever=0;
         nextFragment=nextEmitter=nextShield=nextBreak=0;
+        ResetNight();
+        Array.Clear(nextShell,0,nextShell.Length);
         foreach(var v in ambient) if(v?.source) v.gain=v.source.volume=0;
     }
 
@@ -114,6 +144,7 @@ internal sealed partial class WorldAudio : IDisposable
     {
         if(v.source) { v.source.Stop(); v.source.clip=null; }
         v.key=null;
+        v.growthCue=false;
     }
 
     public void Dispose()
@@ -135,7 +166,7 @@ internal sealed partial class WorldAudio : IDisposable
     // Запросы из FixedUpdate и Update хранят координаты в метрах. Стены проверяются
     // только в Update контроллера до запуска фонового тика, включая отложенные звуки.
     internal void Play(string key,SoundBus bus,Vector3 position,float gain,float radius,
-        float pitch=1,float delay=0,bool local=false,bool preview=false)
+        float pitch=1,float delay=0,bool local=false,bool preview=false,bool growthCue=false)
     {
         if((paused && !preview) || settings.Gain(bus)<=0 || (!local && !Near(position,radius))) return;
         float priority=(local?1:Attenuate(Vector3.Distance(ears,position),radius))*gain;
@@ -144,7 +175,7 @@ internal sealed partial class WorldAudio : IDisposable
         Voice best=null;
         foreach(var v in voices)
         {
-            if(v.key==null) { best=v; break; }
+            if(v.key==null || growthCue && v.growthCue && !v.source.isPlaying) { best=v; break; }
             if(v.priority<priority && (best==null || best.priority>v.priority)) best=v;
         }
         if(best==null) return;
@@ -158,13 +189,21 @@ internal sealed partial class WorldAudio : IDisposable
         best.priority=priority;
         best.position=position;
         best.radius=radius;
-        best.gain=gain;
+        best.gain=trims.TryGetValue(clip,out float trim) ? gain*trim : gain;
         best.obstruction=0;
         best.started=false;
         best.delay=delay;
         best.source.clip=clip;
         best.source.pitch=Mathf.Clamp(pitch,.35f,2.4f);
         best.left=clip.length/best.source.pitch;
+        // The simulation's audio update is suspended during the cycle.
+        if(growthCue)
+        {
+            best.growthCue=true;
+            Mix(best,false);
+            best.source.Play();
+            best.started=true;
+        }
     }
 
     void Mix(Voice v,bool check)
@@ -197,13 +236,16 @@ internal sealed partial class WorldAudio : IDisposable
         }
     }
 
-    internal void Update(float dt)
+    internal void Update(float dt,float night=0,float health=1,float warning=0)
     {
         if(!paused)
         {
             time+=dt;
             submerged=Liquid(Cell(ears));
-            Environment(dt);
+            nightLevel=night;
+            if(changed) AfterMutation();
+            Tension(dt,health,warning);
+            Environment(dt,night);
         }
         for(int i=0;i<voices.Length;i++)
         {
@@ -228,15 +270,15 @@ internal sealed partial class WorldAudio : IDisposable
         if(key!=null) Play(key,SoundBus.Animal,ears,.68f,1,pitch,local:true,preview:true);
     }
 
-    internal void Preview(SoundBus bus)
+    internal void Preview(SoundBus bus,string clip=null)
     {
         foreach(var v in voices) if(v.preview) Stop(v);
-        string key=bus switch
+        string key=clip ?? (bus switch
         {
             SoundBus.Weapon=>"Shotgun", SoundBus.Step=>"Gravel", SoundBus.Impact=>"Heavy",
             SoundBus.Animal=>"Dog", SoundBus.Speech=>CallKeys[previewLine++%CallKeys.Length],
-            SoundBus.Ambient=>"Wings", _=>"Pulse"
-        };
-        Play(key,bus,ears,.76f,1,local:true,preview:true);
+            SoundBus.Ambient=>"Howl", SoundBus.Mutant=>"Snarl", SoundBus.Heart=>"Heart", _=>"Pulse"
+        });
+        Play(key,bus,ears,bus==SoundBus.Ambient?.45f:.76f,1,local:true,preview:true);
     }
 }

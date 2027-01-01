@@ -23,6 +23,53 @@ public partial class BodyManager
     }
 
     readonly Dictionary<int, CellRef> cellMap = new Dictionary<int, CellRef>();
+    // A row of 16 bits covers one chunk row. Only chunks with actual body
+    // voxels allocate a page. The dictionary remains authoritative on hits.
+    ushort[][] bodyRows;
+    readonly List<int> mappedChunks=new();
+    readonly Stack<ushort[]> rowPool=new();
+
+    void ClearCellMap()
+    {
+        cellMap.Clear();
+        foreach(int chunk in mappedChunks)
+        {
+            var rows=bodyRows[chunk];
+            System.Array.Clear(rows,0,rows.Length);
+            rowPool.Push(rows);
+            bodyRows[chunk]=null;
+        }
+        mappedChunks.Clear();
+    }
+
+    void MapCell(int i,Body b,int k)
+    {
+        int chunk=i>>VoxelWorld.ChunkShift;
+        if(bodyRows==null || bodyRows.Length<=chunk)System.Array.Resize(ref bodyRows,w.chunkCount);
+        var rows=bodyRows[chunk];
+        if(rows==null)
+        {
+            rows=bodyRows[chunk]=rowPool.Count>0?rowPool.Pop():new ushort[VoxelWorld.ChunkVolume/VoxelWorld.ChunkSize];
+            mappedChunks.Add(chunk);
+        }
+        rows[(i&(VoxelWorld.ChunkVolume-1))>>VoxelWorld.ChunkBits]|=(ushort)(1<<(i&VoxelWorld.ChunkMask));
+        cellMap[i]=new CellRef{b=b,k=k};
+    }
+
+    void UnmapCell(int i)
+    {
+        if(!cellMap.Remove(i))return;
+        var rows=bodyRows[i>>VoxelWorld.ChunkShift];
+        rows[(i&(VoxelWorld.ChunkVolume-1))>>VoxelWorld.ChunkBits]&=(ushort)~(1<<(i&VoxelWorld.ChunkMask));
+    }
+
+    internal ushort[] BodyRows(int chunk)=>bodyRows!=null && (uint)chunk<bodyRows.Length?bodyRows[chunk]:null;
+
+    bool Mapped(int i)
+    {
+        var rows=BodyRows(i>>VoxelWorld.ChunkShift);
+        return rows!=null && (rows[(i&(VoxelWorld.ChunkVolume-1))>>VoxelWorld.ChunkBits]&(1<<(i&VoxelWorld.ChunkMask)))!=0;
+    }
     readonly Dictionary<Body, byte[]> bodyDmg = new Dictionary<Body, byte[]>();
     readonly List<Body> blastTmp = new List<Body>();
     readonly List<Body> deadTmp = new List<Body>();
@@ -34,7 +81,7 @@ public partial class BodyManager
         if (mapDirty)
         {
             mapDirty = false;
-            RebuildCellMap();
+            RebuildCellMap(appendFrom);
         }
 
         if (bodyDmg.Count > 0)
@@ -47,17 +94,18 @@ public partial class BodyManager
         }
     }
 
-    void RebuildCellMap()
+    void RebuildCellMap(int first=0)
     {
-        cellMap.Clear();
-        foreach (var b in bodies)
+        if(first==0) ClearCellMap();
+        for(int n=first;n<bodies.Count;n++)
         {
+            var b=bodies[n];
             if (b.go == null) continue;
-            for (int k = 0; k < b.pts.Length; k++)
+            for (int k = 0; k < b.pointCount; k++)
             {
                 int i = b.cellIdx[k];
                 if (i < 0) continue;
-                cellMap[i] = new CellRef { b = b, k = k };
+                MapCell(i,b,k);
             }
         }
     }
@@ -66,8 +114,32 @@ public partial class BodyManager
     internal static bool IsBodyCell(VoxelWorld world,int x,int y,int z,PlayerController moving=null)
     {
         var manager=InWorld(world);
-        if(!manager || manager.cellMap.Count==0 || !world.In(x,y,z) ||
-            !manager.cellMap.TryGetValue(world.Idx(x,y,z),out var hit)) return false;
+        return manager && world.In(x,y,z) && manager.Occupies(world.Idx(x,y,z),0,moving);
+    }
+
+    // Только предметы BodyManager. Геометрия персонажей (в том числе отделённые
+    // конечности) не участвует в поиске поверхности для ударной волны.
+    internal static bool WaveGrid(VoxelWorld world,int index,out ImpactWaves.Grid grid,
+        out Vector3Int local,out Quaternion rotation)
+    {
+        grid=default;
+        local=default;
+        rotation=Quaternion.identity;
+        var m=InWorld(world);
+        if(!m || !m.cellMap.TryGetValue(index,out var hit) || !hit.b.go)return false;
+        var b=hit.b;
+        int i=b.ptsVox[hit.k];
+        grid=new ImpactWaves.Grid(b.vox,b.nx,b.ny,b.nz);
+        local=new Vector3Int(i%b.nx,i/(b.nx*b.nz),i/b.nx%b.nz);
+        rotation=b.go.transform.rotation;
+        return true;
+    }
+
+    // У луча уже есть проверенный индекс. Не ищем менеджер и чанк на каждом шаге.
+    internal bool Occupies(int index,byte ignoreMaterial,PlayerController moving=null)
+    {
+        if(!Mapped(index) || !cellMap.TryGetValue(index,out var hit)) return false;
+        if(ignoreMaterial!=0 && hit.b.ptsMat[hit.k]==ignoreMaterial) return false;
         return moving==null || hit.b.insideAtCreation==null || !hit.b.insideAtCreation.Contains(moving);
     }
 
@@ -85,7 +157,7 @@ public partial class BodyManager
         {
             b.vox[vi]=b.ptsMat[k]=0;
             b.vm[vi]=0;
-            m.cellMap.Remove(cell);
+            m.UnmapCell(cell);
             if(!m.blastTmp.Contains(b)) m.blastTmp.Add(b);
         }
         b.cellState[vi]=0;
@@ -110,16 +182,41 @@ public partial class BodyManager
         return m.cellMap.ContainsKey(m.w.Idx(x, y, z));
     }
 
+    internal static bool AimFace(VoxelWorld world,int cell,Ray ray,out AimSurface face)
+    {
+        face=default;
+        var manager=InWorld(world);
+        if(!manager || !manager.cellMap.TryGetValue(cell,out var hit) || !hit.b.go)return false;
+        var b=hit.b;
+        face=AimSurface.Box(ray,new Bounds(b.pts[hit.k],Vector3.one*b.vs),b.go.transform);
+        return face.normal!=Vector3.zero;
+    }
+
     internal static bool ContactMaterial(VoxelWorld world,int cell,out byte id,out Vector3 velocity) =>
         ContactMaterial(world,cell,out id,out velocity,out _);
 
     internal static bool ContactMaterial(VoxelWorld world,int cell,out byte id,out Vector3 velocity,out float mass)
     {
-        id = 0;
-        mass = 0;
-        velocity = default;
-        var m = InWorld(world);
-        if (!m || m.w != world || !m.cellMap.TryGetValue(cell,out var hit) || !hit.b.go) return false;
+        var m=InWorld(world);
+        if(m && m.w==world)return m.ContactAt(cell,out id,out velocity,out mass);
+        id=0;mass=0;velocity=default;
+        return false;
+    }
+
+    internal bool HasContacts(VoxelWorld world)=>w==world && cellMap.Count!=0;
+
+    internal bool ContactId(int cell,out byte id)
+    {
+        id=0;
+        if(!cellMap.TryGetValue(cell,out var hit) || !hit.b.go)return false;
+        id=hit.b.ptsMat[hit.k];
+        return true;
+    }
+
+    internal bool ContactAt(int cell,out byte id,out Vector3 velocity,out float mass)
+    {
+        id=0;mass=0;velocity=default;
+        if(!Mapped(cell) || !cellMap.TryGetValue(cell,out var hit) || !hit.b.go)return false;
         id = hit.b.ptsMat[hit.k];
         if (hit.b.rb && !hit.b.rb.IsSleeping())
         {
@@ -248,7 +345,8 @@ public partial class BodyManager
             bool broke = false;
             Vector3 hitSum = Vector3.zero;
             int hitN = 0;
-            for (int k = 0; k < b.pts.Length; k++)
+            var pixelBasis=t.rotation;
+            for (int k = 0; k < b.pointCount; k++)
             {
                 Vector3 p = t.TransformPoint(b.pts[k]);
                 float d = (p - c).magnitude;
@@ -278,7 +376,9 @@ public partial class BodyManager
                 {
                     Vector3 outward = (p - c).normalized - dn * .85f + Vector3.up * .32f;
                     particles.RecordBreak(p / vs,b.vox[vi]);
-                    particles.BodyDebris(p / vs, b.vox[vi], outward, e);
+                    var key=b.shadeOrigin+new Vector3Int(vi%b.nx,vi/(b.nx*b.nz),vi/b.nx%b.nz);
+                    particles.BodyDebris(p / vs, b.vox[vi], outward, e, pixelKey:key,
+                        pixelBasis:pixelBasis,pixelStep:b.vs/vs,finish:b.paint==null?0:-b.paint[vi]);
                     b.vox[vi] = 0;
                     b.vm[vi] = 0f;
                     broke = true;
@@ -286,6 +386,7 @@ public partial class BodyManager
                 }
             }
             if (hitN == 0) continue;
+            b.surfaceRevision++;
 
             // Импульс: часть от центра взрыва, часть по направлению снаряда
             Vector3 hp = hitSum / hitN;

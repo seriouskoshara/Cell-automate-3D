@@ -66,8 +66,11 @@ public sealed class MassField
     internal void Restore(int ch, float[] source, int offset)
     {
         if (MemoryMarshal.AsBytes(source.AsSpan(offset,N)).SequenceEqual(zero)) Forget(ch);
-        else Array.Copy(source,offset,pages[ch] ??= new float[N],0,N);
+        else RestorePage(ch,source,offset);
     }
+
+    internal void RestorePage(int ch, float[] source, int offset) =>
+        Array.Copy(source,offset,pages[ch] ??= new float[N],0,N);
 
     public float[] ToArray()
     {

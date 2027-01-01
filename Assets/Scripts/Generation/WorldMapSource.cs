@@ -9,7 +9,7 @@ internal static class MapColors
         Lowland=new(61,106,82,255), Highland=new(221,199,147,255),
         Meadow=new(142,162,112,255), Field=new(196,172,105,255), Road=new(226,209,165,255),
         Asphalt=new(79,83,91,255), Yard=new(165,156,111,255), Wall=new(48,47,56,255), Roof=new(181,90,57,255),
-        Empty=new(197,152,112,255), Ruin=new(110,97,81,255), Timber=new(118,81,57,255),
+        Empty=new(197,152,112,255), Abandoned=new(112,105,126,255), Ruin=new(110,97,81,255), Timber=new(118,81,57,255),
         Rock=new(140,138,129,255), Soil=new(165,138,99,255), Sand=new(214,191,136,255),
         Trail=new(150,148,88,255);
 
@@ -20,6 +20,7 @@ internal static class MapColors
     {
         HousePlan.Condition.InUse=>Roof,
         HousePlan.Condition.Empty=>Empty,
+        HousePlan.Condition.Abandoned=>Abandoned,
         _=>Ruin
     };
 }
@@ -39,7 +40,15 @@ internal sealed partial class VillagePlan
         if (site.asphalt) return MapColors.Asphalt;
         if (OnBridge(x,z)) return MapColors.Rock;
         if (Pier(x,z)) return MapColors.Timber;
-        if (site.DirtRoad) return MapColors.Road;
+        if (FarmDrive(x-FarmX,z-FarmZ)) return MapColors.Rock;
+        if (site.DirtRoad) return site.unpaved.tracks==null ? MapColors.Trail : MapColors.Road;
+        if (site.place is Common place)
+        {
+            var sample=YardColumn.Overview();
+            CommonColumn(place,x,z,ref sample);
+            if (sample.finish!=Finish.Raw) return VillagePalette.Color(sample.finish);
+            return place.abandoned ? MapColors.Tint(MapColors.Meadow,-15) : MapColors.Meadow;
+        }
         int front=site.plot?.lane.front ?? 0;
         if (site.plot!=null && site.plot.AtSill(x,z)) return MapColors.Timber;
         if (site.plot!=null && site.street<front &&
@@ -55,6 +64,7 @@ internal sealed partial class VillagePlan
             var footing=site.plot.SurfaceAt(u,v);
             if (site.plot.PathAt(u,v)==YardPath.Shore)
                 return footing==Footing.Grass ? MapColors.Meadow : MapColors.Trail;
+            if(site.plot.Gap(u,v))return MapColors.Trail;
             if (u<3 || v==0 && !site.plot.Opening(s) || v>=site.plot.Back(s)-2)
                 return VillagePalette.Color(site.plot.fencePaint);
             var local=site.plot.Local(x,z);
@@ -68,6 +78,7 @@ internal sealed partial class VillagePlan
                 if (footing==Footing.Board) return MapColors.Timber;
                 if (footing!=Footing.Grass) return MapColors.Trail;
             }
+            if(site.plot.ServiceNear(local.x,local.y,0))return MapColors.Timber;
             if (site.plot.StockClear(local.x,local.y)) return MapColors.Timber;
             if (site.plot.Garden(s,v))
             {

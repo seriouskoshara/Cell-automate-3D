@@ -6,19 +6,15 @@ internal sealed class GraphicsPanel
     static readonly string[] tabs = { "Графика", "Свет", "Эффекты", "Мир", "Вода", "Физика", "Звук" };
     readonly Vector2[] scroll = new Vector2[tabs.Length];
     int tab;
-    GUIStyle heading, note, number, label;
+    GUIStyle note, number;
     float labelWidth;
 
     void Section(string title)
     {
         GUILayout.Space(7);
-        GUILayout.Label(title, heading);
-        var line = GUILayoutUtility.GetRect(1, 1, GUILayout.ExpandWidth(true));
-        var color = GUI.color;
-        GUI.color = GunPaint.Edge;
-        GUI.DrawTexture(line, Texture2D.whiteTexture);
-        GUI.color = color;
-        GUILayout.Space(3);
+        var row=GUILayoutUtility.GetRect(1,34,GUILayout.ExpandWidth(true));
+        XenoMenu.Section(row,title,GunPaint.Gold);
+        GUILayout.Space(4);
     }
 
     float Slider(string title, float value, float min, float max, bool integer = false)
@@ -28,7 +24,7 @@ internal sealed class GraphicsPanel
         GUILayout.Label(title, GUILayout.Width(labelWidth));
         bool changed = GUI.changed;
         GUI.changed = false;
-        float result = GUILayout.HorizontalSlider(Mathf.Clamp(value, min, max), min, max);
+        float result = MenuControls.Slider(Mathf.Clamp(value, min, max), min, max);
         if (!GUI.changed) result = value;
         else if (integer) result = Mathf.Round(result);
         GUI.changed |= changed;
@@ -55,7 +51,6 @@ internal sealed class GraphicsPanel
         o.softShadows = tier==2;
         o.shadowDistance = tier==2 ? 54 : 26;
         w.materialLights = tier==0 ? 4 : tier==1 ? 12 : 24;
-        o.volumeSamples = 3 + 2*tier;
         o.dustLimit = tier==0 ? 32 : tier==1 ? 128 : 320;
         w.detailBudget = tier==0 ? 512 : tier==1 ? 2048 : 4096;
         w.animateFragments = true;
@@ -64,32 +59,41 @@ internal sealed class GraphicsPanel
     public void Draw(WorldController w, SandboxUI ui, PowerLineSettings lines,Rect area)
     {
         var old=GUI.matrix;
-        var skin=GUI.skin;
-        var oldLabel=skin.label;
-        label??=new GUIStyle(oldLabel){fontSize=15,wordWrap=true,normal={textColor=GunPaint.Text}};
-        heading??=new GUIStyle(label){fontStyle=FontStyle.Bold,fontSize=17,normal={textColor=GunPaint.Gold}};
-        note??=new GUIStyle(label){fontSize=14,normal={textColor=GunPaint.Soft}};
-        number??=new GUIStyle(label){alignment=TextAnchor.MiddleRight,normal={textColor=GunPaint.Mint}};
-        GunPaint.Box(area.x,area.y,area.width,area.height,new Color(0,0,0,.54f));
-        const int width=744;
-        float scale=Mathf.Min(area.width/(width+20),Mathf.Clamp(area.height/800,1,1.75f));
-        float height=Mathf.Min(808,area.height/scale-16);
+        note??=new GUIStyle(GUI.skin.label){fontSize=14,normal={textColor=GunPaint.Soft}};
+        number??=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleRight,normal={textColor=GunPaint.Mint}};
+        XenoMenu.Backdrop(area);
+        bool rail=area.width>=930 && area.height>=480;
+        int width=rail?940:744;
+        float scale=Mathf.Min(area.width/(width+24),Mathf.Clamp(area.height/806,1,1.75f));
+        float height=Mathf.Min(780,area.height/scale-24);
         labelWidth=298;
         GUI.matrix=Matrix4x4.TRS(new Vector3(area.center.x-width*scale/2,area.center.y-height*scale/2,0),Quaternion.identity,Vector3.one*scale);
         try
         {
-            GunPaint.Box(0,0,width,height,GunPaint.Ink);
-            GunPaint.Box(0,0,width,62,GunPaint.Panel);
-            GunPaint.Label(20,0,350,62,"Настройки сеанса",GunPaint.Text,22,true);
-            GunPaint.Label(384,0,340,62,"Изменения действуют в текущей игре",GunPaint.Soft,14,false,TextAnchor.MiddleRight);
-            for(int i=0;i<tabs.Length;i++)
+            XenoMenu.Frame(new Rect(0,0,width,height),GunPaint.Ice,68);
+            XenoMenu.Title(22,10,360,"Настройки сеанса",XenoMenu.Words.settings,GunPaint.Ice);
+            GunPaint.Label(width-380,0,354,68,"Изменения действуют в текущей игре",GunPaint.Soft,14,false,TextAnchor.MiddleRight);
+            if(rail)
             {
-                var cell=new Rect(16+i*102,76,98,34);
-                if(MenuControls.Key(cell,tabs[i],i==tab,15))tab=i;
+                GunPaint.Box(196,86,1,height-104,GunPaint.Edge);
+                for(int i=0;i<tabs.Length;i++)
+                {
+                    var r=new Rect(16,87+i*49,164,42);
+                    bool active=i==tab;
+                    if(MenuControls.Key(r,"",active))tab=i;
+                    GunPaint.Label(r.x+14,r.y,34,r.height,"0"+(i+1),active?GunPaint.Gold:GunPaint.Ice,13,true);
+                    GunPaint.Label(r.x+48,r.y,110,r.height,tabs[i],active?GunPaint.Gold:GunPaint.Text,16,true);
+                }
             }
-            skin.label=label;
-            GUILayout.BeginArea(new Rect(16,119,width-32,height-131));
-            scroll[tab]=GUILayout.BeginScrollView(scroll[tab],GUILayout.Height(height-131));
+            else
+            {
+                for(int i=0;i<tabs.Length;i++)
+                    if(MenuControls.Key(new Rect(16+i*102,80,98,34),tabs[i],i==tab,15))tab=i;
+            }
+            float top=rail?76:120, left=rail?216:16;
+            GUILayout.BeginArea(new Rect(left,top,width-left-18,height-top-16));
+            scroll[tab]=GUILayout.BeginScrollView(scroll[tab],GUILayout.Height(height-top-16));
+            if(tab!=6 && w.Sound?.Music is AdaptiveMusic music) music.Preview=-1;
             switch(tab)
             {
                 case 0: Graphics(w); break;
@@ -105,7 +109,6 @@ internal sealed class GraphicsPanel
         }
         finally
         {
-            skin.label=oldLabel;
             GUI.matrix=old;
         }
     }
@@ -114,6 +117,7 @@ internal sealed class GraphicsPanel
         "Свинья","Поросёнок","Коза","Козёл","Козлёнок","Овца","Баран","Ягнёнок","Корова","Телёнок",
         "Бык","Лошадь","Волк","Кабан","Лиса","Ворона"};
     int animal;
+    static readonly string[] musicStates={"Покой","Рост","Напряжение","Пик"};
     string phrase="Эй, сюда!";
     bool phraseError;
     void Sound(WorldController w)
@@ -121,18 +125,31 @@ internal sealed class GraphicsPanel
         var s=w.sounds;
         Section("Громкость");
         s.master=Slider("Общая",s.master,0,1);
+        s.music=Slider("Музыка",s.music,0,1);
+        if(w.Sound?.Music is AdaptiveMusic music)
+        {
+            Section("Адаптивная музыка");
+            GUILayout.Label(music.Title+"  ·  "+musicStates[(int)music.State],note);
+            GUILayout.Label("Прослушать слои на паузе",note);
+            music.Preview=MenuControls.Grid(music.Preview,musicStates,4);
+            if(MenuControls.Button("Остановить прослушивание")) music.Preview=-1;
+            GUILayout.Label("Шаги добавляют бас и ритм. В бою вступают ударные и соло. После боя музыка стихает по тактам.",note);
+            Section("Звуки мира");
+        }
         s.weapons=Slider("Оружие",s.weapons,0,1);
         s.steps=Slider("Шаги",s.steps,0,1);
         s.impacts=Slider("Удары и взрывы",s.impacts,0,1);
         s.animals=Slider("Животные",s.animals,0,1);
         s.speech=Slider("Речь жителей",s.speech,0,1);
         s.ambience=Slider("Окружение",s.ambience,0,1);
+        s.mutants=Slider("Голоса мутантов",s.mutants,0,1);
+        s.heartbeat=Slider("Сердцебиение",s.heartbeat,0,1);
         s.effects=Slider("Сигналы",s.effects,0,1);
         s.occlusion=MenuControls.Toggle(s.occlusion,"Приглушать звуки за стенами");
         Section("Прослушать");
-        void Test(string title,SoundBus bus)
+        void Test(string title,SoundBus bus,string clip=null)
         {
-            if(MenuControls.Button(title)) w.Sound?.Preview(bus);
+            if(MenuControls.Button(title)) w.Sound?.Preview(bus,clip);
         }
         GUILayout.BeginHorizontal();
         Test("Выстрел",SoundBus.Weapon);
@@ -143,6 +160,17 @@ internal sealed class GraphicsPanel
         Test("Лай",SoundBus.Animal);
         Test("Окрик",SoundBus.Speech);
         Test("Импульс",SoundBus.Effect);
+        GUILayout.EndHorizontal();
+        GUILayout.BeginHorizontal();
+        Test("Вой",SoundBus.Ambient);
+        Test("Сова",SoundBus.Ambient,"Owl");
+        Test("Скрип",SoundBus.Ambient,"Timber");
+        GUILayout.EndHorizontal();
+        GUILayout.BeginHorizontal();
+        Test("Хрип",SoundBus.Mutant,"Rattle");
+        Test("Рык",SoundBus.Mutant);
+        Test("Крик",SoundBus.Mutant,"Bellow");
+        Test("Пульс",SoundBus.Heart);
         GUILayout.EndHorizontal();
         GUILayout.Label("«Окрик» переключает реплики. Проба звука не тревожит жителей.",note);
         GUILayout.BeginHorizontal();
@@ -172,14 +200,28 @@ internal sealed class GraphicsPanel
         if (MenuControls.Button("Высокое")) Preset(w, 2);
         GUILayout.EndHorizontal();
         GUILayout.Label("Профиль меняет графику, освещение и эффекты.", note);
-        o.counters = MenuControls.Toggle(o.counters, "Показатели кадра    ·    F10 — замер");
+        o.counters = MenuControls.Toggle(o.counters, "Показатели кадра    ·    F11 — кадр, F10 — рендер");
         o.renderScale = Slider("Масштаб рендера", o.renderScale, .5f, 1.25f);
         o.frustumCulling = MenuControls.Toggle(o.frustumCulling, "Отсекать чанки вне камеры");
+        o.gpuInstances = MenuControls.Toggle(o.gpuInstances, "Отбор кубов и эффекты на GPU");
+        Section("Проекция Xeno    ·    Tab");
+        o.panelReach = Slider("Дальность от дула, м", o.panelReach,
+            RenderOptions.MinPanelReach, RenderOptions.MaxPanelReach);
+        o.panelDistance = Slider("Отступ от оси ствола, м", o.panelDistance,
+            RenderOptions.MinPanelDistance, RenderOptions.MaxPanelDistance);
+        o.panelTransparency=Count("Прозрачность в мире, %",o.panelTransparency,0,100);
+        o.tabTransparency=Count("Прозрачность по Tab, %",o.tabTransparency,0,100);
+        GUILayout.Label("Луч останавливается на первой преграде. Tab разворачивает окна. При 100% они невидимы.", note);
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("Язык Xeno", GUILayout.Width(labelWidth));
+        if (MenuControls.Choice(!o.xenoEstonian,"Баскский")) o.xenoEstonian=false;
+        if (MenuControls.Choice(o.xenoEstonian,"Эстонский")) o.xenoEstonian=true;
+        GUILayout.EndHorizontal();
         Section("Поверхности");
         o.surfaceDetail = MenuControls.Toggle(o.surfaceDetail, "Рисунок поверхностей");
+        if(o.surfaceDetail) o.pixelVoxels=MenuControls.Toggle(o.pixelVoxels,"Шум 4×4 и сколы при разрушении");
         o.grassRecovery = Slider("Подъём травы, с",o.grassRecovery,0,4);
         o.refraction = MenuControls.Toggle(o.refraction, "Преломление света");
-        o.volumeSamples = Count("Шагов для дыма и пара", o.volumeSamples, 2, 8);
         o.rounded = MenuControls.Toggle(o.rounded, "Скруглять рёбра");
         if (o.rounded)
         {
@@ -191,6 +233,27 @@ internal sealed class GraphicsPanel
     void Lighting(WorldController w)
     {
         var o = w.graphics;
+        Section("Ночь и нагрудный фонарь");
+        o.nightAmbient = Count("Яркость окружения ночью, %", o.nightAmbient, 0, 100);
+        o.nightPalette = Count("Холодная палитра вида сверху, %", o.nightPalette, 0, 100);
+        if (w.Player != null)
+        {
+            o.chestLight = MenuControls.Toggle(o.chestLight, "Фонарь на груди    ·    L");
+            o.beamBrightness = Count("Яркость луча, %", o.beamBrightness, 0, 100);
+            o.beamAngle = Count("Угол луча, °", o.beamAngle, 20, 140);
+            o.sightMargin = Count("Запас обзора с каждой стороны, °", o.sightMargin, 0, 15);
+            o.sightRadius = Slider("Круговой обзор, м", o.sightRadius, 0, RenderOptions.MaxSightRadius);
+            o.showSightRadius = MenuControls.Toggle(o.showSightRadius, "Показывать границу круга вокруг игрока");
+            GUILayout.Label(w.FirstPerson
+                ? "Из глаз видно и дальше луча. Преграды закрывают обзор. Сектор и круг задают обзор в виде сверху."
+                : $"Впереди сектор {o.beamAngle+2*o.sightMargin}°. Внутри круга видно и за спиной. Преграды закрывают обзор. Радиус 0 отключает круг.", note);
+            o.beamRange = Slider(w.FirstPerson ? "Дальность луча, м" : "Дальность луча и обзора, м", o.beamRange, 2, 30);
+            o.lampNoticeRange = Count("Обнаружение света врагами, м", o.lampNoticeRange, 0, 80);
+            GUILayout.Label("Максимум ночью при яркости 100%. Днём и при тусклом свете дальность меньше.",note);
+            o.beamTilt = Count("Наклон без цели, ° вниз", o.beamTilt, -60, 60);
+            o.beamScatter = Count("Свет в воздухе, %", o.beamScatter, 0, 100);
+            o.groundShadowColor = Count("Цвет теней на грунте, %", o.groundShadowColor, 0, 100);
+        }
         Section("Источники света");
         w.materialLights = Count("Локальных источников", w.materialLights, 0, 32);
         o.cellLight = MenuControls.Toggle(o.cellLight, "Свет по клеткам и затемнение пещер");
@@ -202,10 +265,9 @@ internal sealed class GraphicsPanel
             o.bounce = Slider("Свет от материалов", o.bounce, 0, 3);
         }
         Section("Тени");
-        w.shadows = MenuControls.Toggle(w.shadows, "Показывать тени");
+        w.shadows = MenuControls.Toggle(w.shadows, "Тени от нагрудного фонаря");
         if (w.shadows)
         {
-            o.softShadows = MenuControls.Toggle(o.softShadows, "Мягкие тени");
             o.shadowDistance = Slider("Дальность теней, м", o.shadowDistance, 3, 120);
             if (o.rounded) o.simpleRoundedShadows = MenuControls.Toggle(o.simpleRoundedShadows, "Простые тени скруглённых кубов");
             if (!o.rounded || o.simpleRoundedShadows)
@@ -217,21 +279,44 @@ internal sealed class GraphicsPanel
         o.freezeTime = MenuControls.Toggle(o.freezeTime, "Остановить часы");
         o.hour = Slider("Время, ч", o.hour, 0, 24);
         if (!o.freezeTime) o.daySeconds = Slider("Длина суток, с", o.daySeconds, 1, Mathf.Max(3600, o.daySeconds));
-        o.azimuth = Slider("Азимут, °", o.azimuth, 0, 360);
-        o.daylight = Slider("Яркость солнца", o.daylight, 0, 3);
-        o.moonlight = Slider("Яркость луны", o.moonlight, 0, 1);
+        o.daylight = Slider("Дневное освещение", o.daylight, 0, 3);
+        o.moonlight = Slider("Ночное освещение", o.moonlight, 0, 1);
     }
 
     void Effects(WorldController w)
     {
         var o = w.graphics;
+        var b = w.blood;
+        Section("Попадания");
+        o.impactWaveStrength = Count("Сила ударной волны, %", o.impactWaveStrength, 0, 200);
+        GUILayout.Label("0% отключает волну на поверхности. 100% — обычная сила. Урон и разлёт обломков не меняются.", note);
+        Section("Кровь");
+        b.enabled=MenuControls.Toggle(b.enabled,"Включить кровотечение");
+        if(b.enabled)
+        {
+            b.impact=Slider("Брызги при попадании, ×",b.impact,0,4);
+            b.fatal=Slider("При смертельном попадании, ×",b.fatal,0,4);
+            b.sever=Slider("При отрыве конечности, ×",b.sever,0,4);
+            b.severVolume=Slider("Кровь при отрыве, кл.",b.severVolume,0,4);
+            GUILayout.Label("При воксельном уроне объём задаёт разрушенная ткань. Отрыв добавляет ⅔ на рану и ⅓ на отделённую часть.",note);
+            b.splashVolume=Slider("Объём одной брызги, кл.",b.splashVolume,0,.5f);
+            b.dripVolume=Slider("Объём одной капли, кл.",b.dripVolume,0,.5f);
+            b.woundRate=Count("Из раны, капель/с",b.woundRate,0,50);
+            b.limbRate=Count("С отделённой части, капель/с",b.limbRate,0,50);
+            b.woundSeconds=Slider("Кровотечение при отрыве, с",b.woundSeconds,0,20);
+            GUILayout.Label("Следующие три настройки действуют на тела без воксельной анатомии.",note);
+            b.corpseRate=Count("Из тела после смерти, капель/с",b.corpseRate,0,50);
+            b.corpseSeconds=Slider("Кровотечение после смерти, с",b.corpseSeconds,0,30);
+            b.poolVolume=Slider("Дополнительно из лежащего тела, кл.",b.poolVolume,0,24);
+            GUILayout.Label("Поток постепенно слабеет. Объём указан в долях полной клетки. Кровь растекается по рельефу и остаётся в мире после отключения.",note);
+        }
         Section("Фильтры и туман");
         w.visualFilters = MenuControls.Toggle(w.visualFilters, "Включить фильтры");
         if (w.visualFilters)
         {
             w.smoothEdges = MenuControls.Toggle(w.smoothEdges, "Сглаживание SMAA");
             o.depthOutline = Slider("Обводка по глубине",o.depthOutline,0,1);
-            w.hazeDensity = Slider("Плотность тумана", w.hazeDensity, 0, .1f);
+            w.hazeDensity = Slider("Туман при виде сверху", w.hazeDensity, 0, .1f);
             w.bloomIntensity = Slider("Свечение", w.bloomIntensity, 0, 1);
             w.contrast = Slider("Контраст", w.contrast, -30, 30);
             w.saturation = Slider("Насыщенность", w.saturation, -30, 30);
@@ -257,6 +342,7 @@ internal sealed class GraphicsPanel
         w.uiScale = Slider("Масштаб боковой панели", w.uiScale, .5f, 2);
         w.cameraPitch = Slider("Наклон, °", w.cameraPitch, 15, 90);
         w.mouseSensitivity = Slider("Чувствительность мыши", w.mouseSensitivity, .02f, .6f);
+        w.eyeMotion = Slider("Покачивание при ходьбе от первого лица", w.eyeMotion, 0, 1);
         w.playerScreenY = Slider("Игрок от низа экрана", w.playerScreenY, .18f, .5f);
         w.aimPan = Slider("Сдвиг при прицеливании", w.aimPan, 0, .15f);
         w.dodgeDistance = Slider("Дальность рывка, м", w.dodgeDistance, .5f, 8f);
@@ -321,8 +407,8 @@ internal sealed class GraphicsPanel
         Section("Частицы и обломки");
         w.returnDebrisToWorld = MenuControls.Toggle(w.returnDebrisToWorld, "Возвращать обломки в мир");
         w.particleRemovalPercent = Count("Шанс удаления, %", w.particleRemovalPercent, 0, 100);
-        GUILayout.Label(w.returnDebrisToWorld ? "Шанс действует на все частицы при посадке." :
-            "Обломки исчезают при посадке. Шанс удаления действует на жидкости.", note);
+        GUILayout.Label(w.returnDebrisToWorld ? "Шанс действует на обломки и жидкости при посадке. Капли из ран сохраняются." :
+            "Обломки исчезают при посадке. Шанс удаления действует на жидкости, кроме капель из ран.", note);
         var manager = BodyManager.Instance;
         if (!manager) return;
         Section("Ткань и сетка");

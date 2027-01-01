@@ -33,6 +33,9 @@ internal sealed partial class HousePlan
 
     internal const int Ceiling=26, Height=51, EntryDistance=17;
     internal readonly HouseLayout layout;
+    internal readonly EstatePlan estate;
+    internal int Layers=>estate?.height??Height;
+    internal readonly List<(Vector3Int anchor,Vector3Int across,BlockModel door)> otherDoors=new();
     internal readonly int X,Z;
     internal float Area => (2*X+1)*(2*Z+1)*HouseLayout.CellArea;
     internal Vector3Int WallSample => World(12-X,4,-Z);
@@ -63,8 +66,14 @@ internal sealed partial class HousePlan
     internal Vector3Int Local(Vector3Int p) => Rotate(p-center,-turns);
     int WallDepth(int x,int z) => Math.Min(X-Math.Abs(x),Z-Math.Abs(z));
 
-    internal bool Contains(int x,int z) => Math.Abs(x-center.x)<=halfX && Math.Abs(z-center.z)<=halfZ;
-    int Index(int x,int y,int z) => ((z+Z)*(2*X+1)+x+X)*Height+y;
+    internal bool Contains(int x,int z)
+    {
+        if(Math.Abs(x-center.x)>halfX||Math.Abs(z-center.z)>halfZ)return false;
+        if(estate==null)return true;
+        var p=Local(new Vector3Int(x,center.y,z));
+        return estate.Inside(p.x+X,p.z+Z);
+    }
+    int Index(int x,int y,int z) => ((z+Z)*(2*X+1)+x+X)*Layers+y;
     internal byte At(int x,int y,int z) => cells[Index(x,y,z)];
     internal bool Occupied(int x,int y,int z)
     {
@@ -96,6 +105,8 @@ internal sealed partial class HousePlan
         byte wood=catalog.wood, stone=catalog.stone, wall=masonry ? stone : wood;
         void Set(int x,int y,int z,byte id) => cells[Index(x,y,z)]=id;
         if (condition==Condition.Vacant) return;
+        int leakX=EstatePlan.Roll(seed,171,X)-X/2,leakZ=EstatePlan.Roll(seed,172,Z)-Z/2;
+        int leakRadius=6+EstatePlan.Roll(seed,173,9);
 
         for (int z=-Z;z<=Z;z++)
         for (int x=-X;x<=X;x++)
@@ -103,7 +114,11 @@ internal sealed partial class HousePlan
             int layer=WallDepth(x,z);
             bool outer=layer<layout.shell;
             Set(x,0,z,outer || !HasRoof ? stone : wood);
-            if (!HasRoof) continue;
+            if (!HasRoof)
+            {
+                RuinColumn(catalog,x,z,Index(x,0,z),outer,doorX);
+                continue;
+            }
             int u=layout.U(x),v=layout.V(z);
             // У петли за наружным косяком даём торцу створки место на поворот.
             bool frontDoor=v<0 && Math.Abs(x-doorX)<=HouseLayout.DoorHalf;
@@ -148,13 +163,15 @@ internal sealed partial class HousePlan
             int roof=Roof(z);
             if (X-Math.Abs(x)<layout.shell)
                 for (int y=29;y<roof;y++) Set(x,y,z,wall);
-            if (condition!=Condition.Abandoned || x<9 || x>20 || z<5 || z>16)
+            if (condition!=Condition.Abandoned ||
+                Math.Abs(x-leakX)*2+Math.Abs(z-leakZ)>leakRadius*2+(x+X)%4)
             {
                 Set(x,roof,z,wood);
                 Set(x,roof+1,z,stone);
             }
         }
 
+        if (!HasRoof) return;
         // Координаты отсчитываются от ближнего угла помещения. При отражении
         // сохраняем целые модели, меняются место и поворот фасада.
         Vector3Int Put(Room room,Role role,int u,int v,int facing=0,int y=1,int variantSlot=0)
@@ -211,7 +228,6 @@ internal sealed partial class HousePlan
         pipeBase=pipe;
         for (int y=pipe;y<Height;y++)
             for (int i=0;i<9;i++) Set(stove.x+3+i%3,y,stove.z+3+i/3,stone);
-        if (!HasRoof) return;
         door=catalog.Pick(Role.Door,seed,0);
         items.Add(new Item(Room.Hall,door,anchor+across,turns));
         Put(Room.Hall,Role.Cupboard,0,0,1);
@@ -318,6 +334,18 @@ internal sealed partial class HousePlan
         crown=0;
         if (!HasRoof || Math.Abs(x-center.x)>halfX+1 || Math.Abs(z-center.z)>halfZ+1) return false;
         var p=Local(new Vector3Int(x,center.y,z));
+        if(estate!=null){
+            foreach(var op in estate.openings){
+                if(!op.window||op.a.floor!=0||op.boarded)continue;
+                int dx=p.x+X-op.at.x,dz=p.z+Z-op.at.y;
+                if(dx*op.normal.x+dz*op.normal.y!=2)continue;
+                int distance=Math.Abs(dx*op.Across.x+dz*op.Across.y);
+                if(distance>7)continue;
+                crown=!estate.masonry&&distance<=3?23:22;
+                return true;
+            }
+            return false;
+        }
         if (Math.Abs(p.z)!=Z+1 || Math.Abs(p.x)>=X) return false;
         int w=Math.Abs(layout.WindowOffset(layout.U(p.x),layout.V(p.z)));
         if (w>8) return false;
@@ -332,6 +360,18 @@ internal sealed partial class HousePlan
         roof=0;
         if (!HasRoof || Math.Abs(x-center.x)>halfX+11 || Math.Abs(z-center.z)>halfZ+11) return false;
         var p=Local(new Vector3Int(x,center.y,z));
+        if(estate!=null){
+            if(condition==Condition.Abandoned&&estate.cause==EstatePlan.Loss.Porch)return false;
+            foreach(var o in estate.openings){
+                if(o.window||o.b!=null||o.boarded)continue;
+                int along=p.x+X-o.at.x;
+                int away=(p.z+Z-o.at.y)*o.normal.y-1;
+                if(Math.Abs(along)>10 || away<1 || away>11)continue;
+                if(condition!=Condition.Abandoned)roof=28-away/4;
+                return true;
+            }
+            return false;
+        }
         int distance=-Z-p.z;
         if (distance<1 || distance>11 || Math.Abs(p.x-layout.X(layout.axis))>11) return false;
         if (condition!=Condition.Abandoned) roof=29-(distance-1)/3;
@@ -349,7 +389,8 @@ internal sealed partial class HousePlan
         {
             var p=Local(new Vector3Int(x,center.y,z));
             int offset=Index(p.x,0,p.z), dst=(center.y<<8)+(z-z0)*16+x-x0;
-            for (int y=0;y<Height;y++,dst+=256) column.ids[dst]=cells[offset+y];
+            if(estate!=null&&!estate.Inside(p.x+X,p.z+Z))continue;
+            for (int y=0;y<Layers;y++,dst+=256) column.ids[dst]=cells[offset+y];
         }
     }
 }

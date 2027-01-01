@@ -49,6 +49,7 @@ internal sealed partial class VillagePlan
                 while(pair && random.Rf()<.30f) wanted++;
                 if(data.controlStreet && i<=12) wanted=i is 5 or 11 ? 2 : 1;
                 if(garageTrial && i is >=14 and <=17) wanted=1;
+                if(h.estate!=null) wanted=h.estate.people;
                 var first=i==0 ? HousePlan.Room.Bedroom : HousePlan.Room.Kitchen;
                 h.FillPlaces(f.homeCells,1,first,h.layout.Target(first));
                 h.FillPlaces(f.homeCells,wanted,HousePlan.Room.Living,h.layout.Target(HousePlan.Room.Living));

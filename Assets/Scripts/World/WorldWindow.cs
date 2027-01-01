@@ -21,6 +21,9 @@ internal sealed class WorldWindow : IDisposable
     Task io;
     int targetX, targetZ, sourceVersion;
     bool keepOutgoing;
+    int reserveColumns;
+    readonly Action<int> capture, install;
+    readonly ParallelOptions copies = new ParallelOptions();
     internal const int MaxSide=4, MaxPrefetch=4, MaxBatch=16;
     int settledDepth = -1, settledSide;
     int x0,z0,x1,z1,side;
@@ -28,6 +31,7 @@ internal sealed class WorldWindow : IDisposable
     internal int Prepared => ready.Count;
     internal bool PreparedAt(int x,int z) => ready.ContainsKey((x,z));
     internal MaterialRegistry Lifetimes;
+    internal DistantCover Cover;
     internal int Allocated { get; private set; }
     internal int Shifts { get; private set; }
     internal int Discarded { get; private set; }
@@ -43,6 +47,8 @@ internal sealed class WorldWindow : IDisposable
         this.ops=ops;
         this.particles=particles;
         this.archive=archive;
+        capture=CaptureSlot;
+        install=InstallSlot;
     }
 
     WorldColumn Take()
@@ -89,6 +95,13 @@ internal sealed class WorldWindow : IDisposable
             var (x,z)=readColumns[i];
             column.Reset(x,z);
             archive.Load(column);
+        }
+        // Буферы выходящей полосы нужны при публикации. Выделяем их
+        // во время фонового чтения, пока пул принадлежит только этой задаче.
+        while (pool.Count<reserveColumns)
+        {
+            pool.Push(new WorldColumn(w.ncy));
+            Allocated++;
         }
     }
 
@@ -195,6 +208,7 @@ internal sealed class WorldWindow : IDisposable
             }
         }
         sourceVersion=w.WindowVersion;
+        reserveColumns=depth>0 ? Math.Max(w.ncx,w.ncz) : 0;
         io=Task.Run(ReadTiles);
     }
 
@@ -252,23 +266,39 @@ internal sealed class WorldWindow : IDisposable
         return false;
     }
 
+    // Снимки и слоты однозначно соответствуют друг другу даже на диагонали.
+    void CaptureSlot(int i)
+    {
+        var column=incoming[i];
+        int x=column.x, z=column.z;
+        if (x<X) x+=w.ncx;
+        if (x>=X+w.ncx) x-=w.ncx;
+        if (z<Z) z+=w.ncz;
+        if (z>=Z+w.ncz) z-=w.ncz;
+        outgoing[i].Capture(w,particles,x,z);
+        Cover?.Capture(i,outgoing[i]);
+    }
+
+    void InstallSlot(int i) => incoming[i].Install(w,ops,particles);
+
     void Commit(int ring)
     {
-        // У входящей и выходящей колонок один физический слот по модулю ширины окна.
-        foreach (var column in incoming)
-        {
-            int x=column.x, z=column.z;
-            if (x<X) x+=w.ncx;
-            if (x>=X+w.ncx) x-=w.ncx;
-            if (z<Z) z+=w.ncz;
-            if (z>=Z+w.ncz) z-=w.ncz;
-            var old=Take();
-            old.Capture(w,particles,x,z);
-            outgoing.Add(old);
-        }
+        // Перенос между тиками. Таблицу соседей меняем только после
+        // завершения всех снимков. Пул и списки меняет главный поток.
+        int count=incoming.Count;
+        for (int i=0;i<count;i++) outgoing.Add(Take());
+        Cover?.Begin(count,w.ncy);
+        copies.MaxDegreeOfParallelism=Math.Min(4,SimulationManager.ThreadCount());
+        bool parallel=SimulationManager.ParallelEnabled && copies.MaxDegreeOfParallelism>1 && count>=6;
+        if (parallel) Parallel.For(0,count,copies,capture);
+        else for (int i=0;i<count;i++) CaptureSlot(i);
+        Cover?.Publish(outgoing,incoming);
+
         int dx=targetX-X, dz=targetZ-Z;
         w.SetWindow(targetX,targetZ);
-        foreach (var column in incoming) column.Install(w,ops,particles);
+        // Эрозия и следы оружия при выгрузке удаляют записи из общих словарей.
+        if (parallel && !w.current.HasDamage && ops.weaponResidue==null) Parallel.For(0,count,copies,install);
+        else for (int i=0;i<count;i++) InstallSlot(i);
         if (Lifetimes!=null)
         {
             w.materials.Prepare(Lifetimes);
@@ -288,7 +318,8 @@ internal sealed class WorldWindow : IDisposable
             for (int y=0;y<w.ncy;y++)
             {
                 int ch=w.Slot(X+x,y,Z+z);
-                if (w.materials.Flags(ch)!=0) w.WakeSeam(ch);
+                // Оттаивание само по себе не меняет ни клетки, ни видимые грани.
+                if (w.materials.Flags(ch)!=0) w.WakeSeam(ch,redraw:seam);
             }
         }
         LastInstalled=incoming.Count;

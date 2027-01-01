@@ -24,6 +24,8 @@ public partial class BodyManager
     public int supportEventsPerFrame = 3000;
     [Min(1), Tooltip("После скольких новых тел от потери опоры отложить следующие события до нового кадра. Соседи одной клетки проверяются вместе")]
     public int supportBodiesPerFrame = 2;
+    [Min(0), Tooltip("Горящие куски до этого размера осыпаются частицами. 0 оставляет обычный порог.")]
+    public int burningPieceCells = 32;
 
     struct SupReq
     {
@@ -36,6 +38,7 @@ public partial class BodyManager
     {
         public List<int> cells;
         public int req;
+        public bool body;
     }
 
     struct Crumble
@@ -191,12 +194,27 @@ public partial class BodyManager
             return;
         }
 
-        supGroups.Add(new SupGroup { cells = new List<int>(supComp), req = reqIndex });
+        supGroups.Add(new SupGroup { cells = new List<int>(supComp), req = reqIndex, body=FitsBody(supComp) });
     }
 
-    bool FitsBody(int n) => n > wc.tinyPieceCells && n <= maxCutCells;
+    bool FitsBody(List<int> cells)
+    {
+        int n=cells.Count;
+        if (n>maxCutCells || n<=(wc ? wc.tinyPieceCells : 0)) return false;
+        if (n<=burningPieceCells && reg!=null)
+            foreach (int i in cells)
+                if (reg.tickRules[w.g[i]]?.pulse!=null) return false;
+        return true;
+    }
 
     void ProcessSupport()
+    {
+        long start=PerfStats.Now();
+        try {ProcessSupportQueue(start);}
+        finally {PerfStats.supportTicks+=PerfStats.Now()-start;}
+    }
+
+    void ProcessSupportQueue(long start)
     {
         RunCrumble();
         if (supportEnabled && w.Windowed) ResumeSupport();
@@ -257,6 +275,9 @@ public partial class BodyManager
 
             for (int e = 0; e < events && suspects <= maxSupportSuspects && candidates < budget; e++)
             {
+                // Bound bursts of support searches. Never split the six faces
+                // of a loss, consume at least one group, leave other events queued.
+                if(e>0 && (e&15)==0 && PerfStats.ToMs(PerfStats.Now()-start)>=2)break;
                 if (!SupportEvents.TryTake(out int ci)) break;
                 if (ci < 0 || ci >= w.Length) continue;
                 if (!w.chunkLoaded[ci >> VoxelWorld.ChunkShift]) continue;
@@ -275,8 +296,8 @@ public partial class BodyManager
                     suspects++;
                     CheckComponent(j, y + DY[d], evtIdx);
                 }
-                for (int g = firstGroup; g < supGroups.Count && BudgetedBodies + candidates < maxBodies; g++)
-                    if (FitsBody(supGroups[g].cells.Count)) candidates++;
+                for (int g = firstGroup; g < supGroups.Count; g++)
+                    if (supGroups[g].body) candidates++;
             }
         }
 
@@ -287,13 +308,13 @@ public partial class BodyManager
             int n = grp.cells.Count;
             bool done = false;
 
-            if (FitsBody(n) && BudgetedBodies < maxBodies)
+            if (grp.body)
             {
                 if (Detach(grp.cells, wholeComponent: true))
                 {
                     var nb = bodies[bodies.Count - 1];
                     ApplySupportImpulse(nb, rq);
-                    if(w.sound!=null && nb.ptsMat.Length>0)
+                    if(w.sound!=null && nb.pointCount>0)
                         w.sound.Fragment(nb.rb.worldCenterOfMass,nb.ptsMat[0],Mathf.Sqrt(n)*.055f);
                     supDetached++;
                     done = true;
@@ -320,7 +341,7 @@ public partial class BodyManager
 
         float best = float.MaxValue;
         Vector3 hp = t.position;
-        for (int k = 0; k < b.pts.Length; k++)
+        for (int k = 0; k < b.pointCount; k++)
         {
             Vector3 p = t.TransformPoint(b.pts[k]);
             float d2 = (p - c).sqrMagnitude;
@@ -393,7 +414,7 @@ public partial class BodyManager
                 v.x += Random.Range(-2f, 2f);
                 v.y += Random.Range(0f, 1f);
                 v.z += Random.Range(-2f, 2f);
-                if (!fpr.Emit(c.cell, v)) break;
+                if (!fpr.Crumble(c.cell, v)) break;
             }
             supVis[c.cell] = 0;
             crumbleQ.RemoveAt(crumbleQ.Count - 1);

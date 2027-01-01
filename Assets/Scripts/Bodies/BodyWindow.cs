@@ -4,7 +4,30 @@ using UnityEngine;
 public partial class BodyManager
 {
     // Вне локальной физики удерживаем сам объект, в том числе петлю, содержимое и скорости.
-    readonly List<(Body body, Vector3 velocity, Vector3 angular)> distantBodies = new();
+    readonly List<(Body body, Vector3 velocity, Vector3 angular, Vector3 center)> distantBodies = new();
+
+    // У спящей двери отключены коллайдеры. Сохраняются её реальный угол
+    // и прямоугольники формы в локальных координатах, включая пробоины.
+    internal bool DistantObstacle(Ray ray,float distance)
+    {
+        foreach(var item in distantBodies)
+        {
+            var b=item.body;
+            var d=item.center-ray.origin;
+            float t=Mathf.Clamp(Vector3.Dot(d,ray.direction),0,distance);
+            if((d-ray.direction*t).sqrMagnitude>b.radius*b.radius || !b.go)continue;
+            var m=b.go.transform.worldToLocalMatrix;
+            var dir=m.MultiplyVector(ray.direction);
+            var local=new Ray(m.MultiplyPoint3x4(ray.origin),dir);
+            float length=distance*dir.magnitude;
+            foreach(var part in b.shape)
+            {
+                var box=part.box;
+                if(box && new Bounds(box.center,box.size).IntersectRay(local,out float hit) && hit<=length)return true;
+            }
+        }
+        return false;
+    }
     readonly List<ClothSheet> distantCloth = new();
 
     readonly HashSet<long> postponed = new();
@@ -56,9 +79,31 @@ public partial class BodyManager
         if (sim.IsCable) return CableInWindow(sheet);
         if (sheet.Fixture && sheet.sleeping)
         {
+            // Пока полотно спит, крайние клетки и крепления неизменны.
+            // WakeCloth сбрасывает версию при контакте, разрыве и потере опоры.
             if (sheet.windowVersion==w.WindowVersion) return sheet.inWindow;
+            if (sheet.windowVersion<0)
+            {
+                var min=new Vector2Int(int.MaxValue,int.MaxValue);
+                var max=new Vector2Int(int.MinValue,int.MinValue);
+                void Include(Vector3Int p)
+                {
+                    min.x=Mathf.Min(min.x,p.x); min.y=Mathf.Min(min.y,p.z);
+                    max.x=Mathf.Max(max.x,p.x); max.y=Mathf.Max(max.y,p.z);
+                }
+                for(int i=0;i<sim.Count;i++)
+                {
+                    if(sim.Torn(i)) continue;
+                    Include(Vector3Int.FloorToInt(sim.Position(i)/wc.voxelSize));
+                    if(sim.IsPinned(i)) Include(sheet.anchors[i]);
+                }
+                sheet.sleepMin=min;
+                sheet.sleepMax=max;
+            }
             sheet.windowVersion=w.WindowVersion;
-            sheet.inWindow=false;
+            sheet.inWindow=sheet.sleepMin.x>sheet.sleepMax.x ||
+                (w.ContainsXZ(sheet.sleepMin.x,sheet.sleepMin.y) && w.ContainsXZ(sheet.sleepMax.x,sheet.sleepMax.y));
+            return sheet.inWindow;
         }
         for (int i=0;i<sim.Count;i++)
         {
@@ -77,13 +122,14 @@ public partial class BodyManager
         {
             var b=bodies[i];
             if (!b.go || InsideWindow(b)) continue;
-            distantBodies.Add((b,b.rb.linearVelocity,b.rb.angularVelocity));
+            distantBodies.Add((b,b.rb.linearVelocity,b.rb.angularVelocity,b.go.transform.position));
             b.go.SetActive(false);
             bodies.RemoveAt(i);
         }
         for (int i=clothSheets.Count-1;i>=0;i--)
         {
             var sheet=clothSheets[i];
+            SyncRigidCloth(sheet);
             if (!sheet.go || InsideWindow(sheet)) continue;
             // Нетронутую сетку или штору дешевле собрать заново. Повреждённая хранится как любая ткань.
             if (sheet.unloadIntact!=null)
@@ -93,6 +139,7 @@ public partial class BodyManager
             }
             else
             {
+                if(sheet.falling)sheet.storedSpeed=sheet.rigidBody.linearVelocity;
                 distantCloth.Add(sheet);
                 sheet.go.SetActive(false);
             }
@@ -122,6 +169,7 @@ public partial class BodyManager
             }
             b.rb.linearVelocity=record.velocity;
             b.rb.angularVelocity=record.angular;
+            b.footprintValid=false;
             System.Array.Fill(b.last,-1);
             bodies.Add(b);
         }
@@ -132,6 +180,7 @@ public partial class BodyManager
             distantCloth.RemoveAt(i);
             if (!sheet.go) continue;
             sheet.go.SetActive(true);
+            if(sheet.falling)sheet.rigidBody.linearVelocity=sheet.storedSpeed;
             clothSheets.Add(sheet);
             netsDirty |= sheet.net;
         }
@@ -153,7 +202,7 @@ public partial class BodyManager
         if (wc!=owner) return;
         ClearBodies();
         ClearCloth();
-        cellMap.Clear();
+        ClearCellMap();
         bodyDmg.Clear();
         ClearCrumble();
         supReqs.Clear();

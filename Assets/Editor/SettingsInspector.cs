@@ -142,6 +142,7 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
     {
         Group("Мир и материалы", "Режим, размеры и библиотека задаются до запуска. Семя и генерация применяются при пересоздании мира (R).");
         Startup("settlement", "Режим мира");
+        Field("remasteredWeapons", "Оружие · программы стволов", w=>w.settlement==SettlementMode.Impact);
         Startup("openWorld", "Открытый мир", Terrain);
         Field("randomSeed", "Случайное семя");
         Field("seed", "Семя мира", w => !w.randomSeed);
@@ -167,6 +168,7 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
         Field("unloadMargin", "Запас выгрузки, кол.", w => FixedTerrain(w) && w.streamColumns);
 
         Group("Дома и деревня", "Каталог используется для дома и деревни. ЛЭП и обжитые дворы доступны в обоих режимах деревни.");
+        Field("estates", "Генератор хозяйств", w => !Terrain(w));
         Field("houseModels", "Каталог моделей", w => !Terrain(w));
         Field("houseTurns", "Поворот дома × 90°", w => w.settlement == SettlementMode.House);
         Field("evolution","Циклы заражения",Village);
@@ -198,6 +200,9 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
         {
             string label = group == "playerVitals" ? "Игрок" : "Противник";
             Startup(group+".maxHP",label+" • здоровье", w => w.playerEnabled);
+            Startup(group+".walkSpeed",label+" • скорость, м/с", w => w.playerEnabled,
+                group == "playerVitals" ? "Ходьба при средней комплекции. Бег, присед и плавание зависят от неё." :
+                "Учебный противник. Скорости заражённых задаются в каталоге жителей.");
             Field(group+".physical",label+" • физическая защита");
             Field(group+".blast",label+" • взрыв");
             Field(group+".fire",label+" • огонь");
@@ -216,21 +221,25 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
 
         Group("Звук");
         Field("sounds.master","Общая громкость");
+        Field("sounds.music","Музыка");
         Field("sounds.weapons","Оружие");
         Field("sounds.steps","Шаги");
         Field("sounds.impacts","Взрывы и удары");
         Field("sounds.animals","Животные");
         Field("sounds.speech","Речь жителей");
         Field("sounds.ambience","Окружение");
+        Field("sounds.mutants","Голоса мутантов");
+        Field("sounds.heartbeat","Сердцебиение");
         Field("sounds.effects","Сигналы");
         Field("sounds.occlusion","Приглушать за стенами");
         Group("Камера");
         Field("cameraPitch", "Наклон, °");
         Field("mouseSensitivity", "Чувствительность мыши");
+        Field("eyeMotion", "Покачивание при ходьбе от первого лица");
         Field("playerScreenY", "Игрок от низа экрана", w => w.playerEnabled, "Доля высоты кадра. 0,5 — центр.");
         Field("aimPan", "Сдвиг при прицеливании", w => w.playerEnabled, "Максимальное смещение в долях высоты кадра. 0 отключает сдвиг.");
         Field("lockCameraDist", "Фикс. дистанция, кл.");
-        Field("maxCameraDist", "Предел зума, кл.", w => w.lockCameraDist <= 0);
+        Field("maxCameraDist", "Предел зума, кл.", w => w.lockCameraDist <= 0, "Отдаление также ограничено загруженной областью без замороженного кольца.");
         Field("cameraHeightMode", "Высота камеры", w => w.playerEnabled);
         Field("cameraBaseLevel", "Высота цели, кл.", w => w.playerEnabled && w.cameraHeightMode == CameraController.HeightMode.Fixed);
         Field("cameraSmoothTime", "Сглаживание, с", w => w.playerEnabled && w.cameraHeightMode == CameraController.HeightMode.Damped);
@@ -245,9 +254,9 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
         Field("reducedPeriod", "Период вдали, тиков", w => w.playerEnabled && w.simLevels);
         Field("simRadiusAuto", "Радиус по обзору", UsesRadius);
         Field("fullRadius", "Полный расчёт, чанков", w => UsesRadius(w) && !w.simRadiusAuto);
-        Field("autoRadiusScale", "Доля радиуса обзора", AutoRadius);
+        Field("autoRadiusScale", "Множитель радиуса обзора", AutoRadius, "1,125 добавляет 12,5% к расстоянию до дальнего угла кадра.");
         Field("minFullRadius", "Мин. радиус, чанков", AutoRadius);
-        Field("maxFullRadius", "Макс. радиус, чанков", AutoRadius);
+        Field("maxFullRadius", "Макс. радиус, чанков", AutoRadius, "Ограничивает запас. Весь кадр до дна мира всегда входит в полный расчёт.");
 
         Group("Жидкости и частота расчёта", "Скорость и порог слияния используются, когда у материала соответствующее значение равно нулю.");
         Field("flowDamping", "Скорость переноса");
@@ -284,22 +293,43 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
         Field("animateFragments", "Декоративные осколки");
         Field("detailBudget", "Лимит осколков", w => w.animateFragments);
 
+        Group("Кровь");
+        Field("blood.enabled","Включить кровотечение");
+        Field("blood.impact","Брызги при попадании, ×",w=>w.blood.enabled);
+        Field("blood.fatal","При смертельном попадании, ×",w=>w.blood.enabled);
+        Field("blood.sever","При отрыве конечности, ×",w=>w.blood.enabled);
+        Field("blood.splashVolume","Объём одной брызги, кл.",w=>w.blood.enabled);
+        Field("blood.dripVolume","Объём одной капли, кл.",w=>w.blood.enabled);
+        Field("blood.woundRate","Из раны, капель/с",w=>w.blood.enabled);
+        Field("blood.limbRate","С отделённой части, капель/с",w=>w.blood.enabled);
+        Field("blood.woundSeconds","Кровотечение при отрыве, с",w=>w.blood.enabled);
+        Field("blood.corpseRate","После смерти, капель/с",w=>w.blood.enabled);
+        Field("blood.corpseSeconds","После смерти, с",w=>w.blood.enabled);
+        Field("blood.poolVolume","Дополнительно из лежащего тела, кл.",w=>w.blood.enabled);
+
         Group("Графика и геометрия");
         Field("graphics.counters", "Показатели кадра");
         Field("graphics.renderScale", "Масштаб рендера");
         Field("graphics.frustumCulling", "Отсечение вне кадра");
+        Field("graphics.gpuInstances", "Отбор кубов и эффекты на GPU");
         Field("graphics.surfaceDetail", "Рисунок поверхностей");
         Field("graphics.grassRecovery", "Подъём травы, с");
         Field("graphics.depthOutline", "Обводка по глубине", w => w.visualFilters);
         Field("heightShade", "Оттенок по высоте");
         Field("graphics.refraction", "Преломление света");
-        Field("graphics.volumeSamples", "Шагов для дыма и пара");
         Field("graphics.rounded", "Скруглять рёбра");
         Field("graphics.radius", "Радиус, доля клетки", w => w.graphics.rounded);
         Field("graphics.roundDistance", "Дальность, м", w => w.graphics.rounded);
 
         Group("Освещение и тени");
         Field("materialLights", "Локальных источников");
+        Field("graphics.beamAngle", "Угол луча, °");
+        Field("graphics.sightMargin", "Запас обзора с каждой стороны, °");
+        Field("graphics.sightRadius", "Круговой обзор, м");
+        Field("graphics.showSightRadius", "Показывать границу круга");
+        Field("graphics.lampNoticeRange", "Обнаружение света врагами, м");
+        Field("graphics.beamRange", "Дальность луча и обзора, м");
+        Field("graphics.beamTilt", "Наклон без цели, ° вниз");
         Field("graphics.cellLight", "Свет по клеткам");
         Startup("graphics.maxLightCells", "Лимит клеток света", w => w.graphics.cellLight);
         Field("graphics.lightSteps", "Радиус света, кл.", w => w.graphics.cellLight);
@@ -323,6 +353,7 @@ internal sealed class WorldSettingsInspector : SettingsInspector<WorldController
         Field("graphics.moonColor", "Цвет лунного света", w => w.graphics.cycle);
 
         Group("Повреждения и пыль");
+        Field("graphics.impactWaveStrength", "Сила ударной волны, %");
         Field("graphics.cracks", "Видимость трещин");
         Field("graphics.scorch", "Обугливание");
         Field("graphics.dustLimit", "Лимит облаков пыли");
@@ -349,7 +380,6 @@ internal sealed class BodySettingsInspector : SettingsInspector<BodyManager>
     protected override void Describe()
     {
         Group("Тела и столкновения");
-        Field("maxBodies", "Лимит тел");
         Field("massScale", "Множитель массы");
         Field("killBelowY", "Удалять ниже Y, м");
         Field("haloMargin", "Запас коллайдеров, м");
@@ -374,6 +404,7 @@ internal sealed class BodySettingsInspector : SettingsInspector<BodyManager>
         Field("supportFromEvents", "При потере клетки", b => b.supportEnabled);
         Field("supportEventsPerFrame", "Событий за кадр", b => b.supportEnabled && b.supportFromEvents);
         Field("supportBodiesPerFrame", "Новых тел за кадр", b => b.supportEnabled && b.supportFromEvents);
+        Field("burningPieceCells", "Порог горящих обломков, кл.");
 
         Group("Удары и толчки");
         Field("blastImpulse", "Импульс взрыва");

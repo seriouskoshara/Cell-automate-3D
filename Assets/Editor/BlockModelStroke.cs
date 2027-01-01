@@ -105,6 +105,7 @@ public partial class BlockModelWindow
     void Stamp(BlockModel.Block b)
     {
         b.partId = activePart;
+        b.houseFinish=PropColor;
         b.slope = useWedge ? wedgeNormal : Vector3Int.zero;
         var twin = mirror == 0 ? b : b.Reflected(mirror - 1, mirrorPlane);
         if (!Visible(b) || !Visible(twin)) return;
@@ -141,6 +142,7 @@ public partial class BlockModelWindow
             {
                 if (tool == 2) continue;
                 b.materialId = materialId;
+                b.houseFinish=PropColor;
             }
             model.blocks.Add(b);
         }

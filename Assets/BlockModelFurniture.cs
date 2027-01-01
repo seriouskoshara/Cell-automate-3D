@@ -26,8 +26,104 @@ public partial class BlockModel
         [InspectorName("Кровать")] Bed,
         [InspectorName("Печь")] Heater,
         [InspectorName("Ящик")] Crate,
-        [InspectorName("Табурет")] Stool
+        [InspectorName("Табурет")] Stool,
+        [InspectorName("Кружка")] Cup, [InspectorName("Аптечка")] Medicine,
+        [InspectorName("Радиоприёмник")] Radio, [InspectorName("Ящик с инструментом")] Tools,
+        [InspectorName("Банка")] Jar, [InspectorName("Бутылка")] Bottle,
+        [InspectorName("Чайник")] Kettle,
+        [InspectorName("Кастрюля")] Pot,
+        [InspectorName("Тарелка или миска")] Plates,
+        [InspectorName("Буханка")] Bread,
+        [InspectorName("Бидон")] MilkCan,
+        [InspectorName("Настольная лампа")] Lamp,
+        [InspectorName("Будильник")] Clock,
+        [InspectorName("Книги")] Books,
+        [InspectorName("Швейная машинка")] Sewing,
+        [InspectorName("Фотография в рамке")] Photo,
+        [InspectorName("Герань")] Flower,
+        [InspectorName("Рыболовный ящик")] Tackle,
+        [InspectorName("Утюг")] Iron,
+        [InspectorName("Дисковый телефон")] Phone,
+        [InspectorName("Термос")] Thermos,
+        [InspectorName("Рукомойник")] Washstand,
+        [InspectorName("Кухонный буфет")] Dresser,
+        [InspectorName("Лавка")] Bench,
+        [InspectorName("Стиральная машина")] Washer,
+        [InspectorName("Ведро")] Bucket,
+        [InspectorName("Полено")] WoodBin,
+        [InspectorName("Мешок картошки")] Sack,
+        [InspectorName("Чемодан")] Suitcase,
+        [InspectorName("Стул")] Chair,
+        [InspectorName("Лейка")] WateringCan,
+        [InspectorName("Корзина")] Basket,
+        [InspectorName("Тачка")] Barrow,
+        [InspectorName("Колода")] ChoppingBlock,
+        [InspectorName("Канистра")] Jerrycan,
+        [InspectorName("Сапог")] Boots,
+        [InspectorName("Таз")] Basin,
+        [InspectorName("Тиски")] Vice,
+        [InspectorName("Рассада")] Seedlings,
+        [InspectorName("Точило")] Grinder,
+        // Номера ролей сериализованы в моделях. Новые группы добавляем в конец.
+        [InspectorName("Чаепитие")] TeaThings,
+        [InspectorName("Стряпня")] Cooking,
+        [InspectorName("Выпечка")] Baking,
+        [InspectorName("Урожай")] Harvest,
+        [InspectorName("Молочное")] Dairy,
+        [InspectorName("Заготовки")] Canning,
+        [InspectorName("Обед")] Supper,
+        [InspectorName("Здоровье")] Care,
+        [InspectorName("Умывание")] Grooming,
+        [InspectorName("Чтение")] Reading,
+        [InspectorName("Бумаги")] Paperwork,
+        [InspectorName("Рукоделие")] SewingKit,
+        [InspectorName("Бельё")] Linen,
+        [InspectorName("Досуг")] Leisure,
+        [InspectorName("Детское")] Children,
+        [InspectorName("Цветы")] IndoorPlants,
+        [InspectorName("Радиотехника")] Electronics,
+        [InspectorName("Дорога")] Travel,
+        [InspectorName("Столярка")] Carpentry,
+        [InspectorName("Слесарка")] Repair,
+        [InspectorName("Гараж")] Motor,
+        [InspectorName("Огород")] Garden,
+        [InspectorName("Промысел")] Fishing,
+        [InspectorName("Подворье")] Husbandry,
+        [InspectorName("Спальня")] BedroomStorage,
+        [InspectorName("Горница")] FrontStorage,
+        [InspectorName("Кухня")] KitchenStorage,
+        [InspectorName("Сиденья")] Seating,
+        [InspectorName("Лежанки")] DayFurniture,
+        [InspectorName("Столы")] WritingDesk,
+        [InspectorName("Разделка")] Preparation,
+        [InspectorName("Верстаки")] WorkshopBench,
+        [InspectorName("Кухонная мойка")] KitchenSink,
+        [InspectorName("Прихожая")] HallGear,
+        [InspectorName("Обувь")] FootGear,
+        [InspectorName("Поклажа")] HallBaggage,
+        [InspectorName("Запасы")] Pantry,
+        [InspectorName("Сарай")] Outbuilding,
+        [InspectorName("Хоздвор")] FarmStock,
+        [InspectorName("Варочная плита")] CookingRange,
+        [InspectorName("Холодильный шкаф")] Icebox,
+        [InspectorName("Стирка")] Laundry,
+        [InspectorName("Сенокос и огород")] FieldTools,
+        [InspectorName("Оснастка сарая")] ShedGear,
+        [InspectorName("Слесарный стеллаж")] ToolShelf
     }
+    [Serializable]
+    public sealed class Furnishing
+    {
+        public enum Support { Any, Floor, Surface }
+        [InspectorName("Размер в клетках мира")] public bool worldGrid;
+        [InspectorName("Масса целого предмета, кг"),Min(0)] public float mass;
+        [InspectorName("Опора")] public Support support;
+        [InspectorName("Период с"),Range(0,4)] public int since;
+        [InspectorName("Место для подхода"),Range(0,12)] public int clearance;
+        [InspectorName("Назначение")] public string purpose;
+        [InspectorName("Вместимость"),Min(0)] public int capacity;
+    }
+    public Furnishing furnishing=new();
     public HouseRole houseRole;
     [Min(0)] public int houseVariant;
 

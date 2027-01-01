@@ -98,7 +98,12 @@ internal sealed class WeaponResidue
     // Только между тиками, когда все воркеры завершены.
     internal void Drain(ShotEffects fx,float dt)
     {
-        for(int i=0;i<events;i++)fx.Cell(pending[i].pos,pending[i].tint,.19f,1.05f);
+        for(int i=0;i<events;i++)
+        {
+            var (pos,tint)=pending[i];
+            using var impact=fx.waves?.Begin(Vector3Int.FloorToInt(pos),Vector3Int.up);
+            fx.Cell(pos,tint,.19f,1.05f);
+        }
         events=0;
         int n=0;
         foreach(int key in tags.Keys)keys[n++]=key;

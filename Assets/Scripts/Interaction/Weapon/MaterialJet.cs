@@ -13,7 +13,11 @@ public partial class Projectiles
         bool gas=reg.kind[p.body] is MatKind.Effect or MatKind.Gas;
         int n=Mathf.Clamp(Mathf.CeilToInt(volume*(liquid && (burst || spray) ? 4 : 1)),1,256);
         Vector3 origin=Outlet(p);
-        if(spray || r.payload==GunCard.Open)fx.Flash(origin,p.look.core,1.2f);
+        if(spray || r.payload==GunCard.Open)
+        {
+            fx.Flash(origin,p.look.core,1.2f);
+            Pulse(p,origin,r.payload,p.vel);
+        }
         Vector3 forward=p.vel.sqrMagnitude>0 ? p.vel.normalized : Vector3.forward;
         Vector3 side=p.side.sqrMagnitude>.001f ? p.side : Vector3.right;
         Vector3 up=Vector3.Cross(forward,side).normalized;

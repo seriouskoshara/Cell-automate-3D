@@ -18,6 +18,15 @@ internal sealed class HouseLayout
     internal readonly int? diningDoor;
     readonly int bedside;
     internal readonly float insideArea;
+    readonly EstatePlan estate;
+    internal HouseLayout(EstatePlan plan)
+    {
+        estate=plan;sign=1;shell=EstatePlan.Wall;width=plan.width;depth=plan.depth;
+        axis=plan.Front.at.x;
+        hall=Bounds(Room.Hall);living=Bounds(Room.Living);bedroom=Bounds(Room.Bedroom);
+        store=Bounds(Room.Store);passage=Bounds(Room.Corridor);kitchen=Bounds(Room.Kitchen);
+        insideArea=plan.Area*CellArea;
+    }
 
     // Сохраняем выбор исходного плана по семени. Все габариты
     // округляем вверх до целой клетки при масштабе застройки 3:2.
@@ -75,6 +84,7 @@ internal sealed class HouseLayout
 
     internal float Area(Room room)
     {
+        if(estate!=null) return estate.First(room)?.Area??0;
         var r=Bounds(room);
         int extra=room==Room.Store ? storeBay.width*storeBay.height : 0;
         return (r.width*r.height+extra)*CellArea;
@@ -86,7 +96,15 @@ internal sealed class HouseLayout
     internal Vector2Int Point(int u,int v) => new(X(u),Z(v));
 
     // Оси свободных подходов к мебели, в локальных координатах дома.
-    internal Vector2Int Target(Room room) => room switch
+    internal Vector2Int Target(Room room)
+    {
+        if(estate!=null){
+            var t=(estate.First(room)??estate.Front.a).target;
+            return Point(t.x,t.y);
+        }
+        return LegacyTarget(room);
+    }
+    Vector2Int LegacyTarget(Room room) => room switch
     {
         Room.Store => Point(store.width/2,storeDoor),
         Room.Bedroom => Point(bedside,sideDoor),
@@ -96,7 +114,8 @@ internal sealed class HouseLayout
         _ => Point(axis,hall.height/2)
     };
 
-    internal RectInt Bounds(Room room) => room switch
+    internal RectInt Bounds(Room room) => estate==null ? LegacyBounds(room) : estate.First(room)?.rect??default;
+    RectInt LegacyBounds(Room room) => room switch
     {
         Room.Hall=>hall, Room.Corridor=>passage, Room.Bedroom=>bedroom,
         Room.Kitchen=>kitchen, Room.Living=>living, Room.Store=>store,
@@ -105,6 +124,7 @@ internal sealed class HouseLayout
 
     internal Room? At(int x,int z)
     {
+        if(estate!=null)return estate.At(U(x),V(z))?.role;
         var p=new Vector2Int(U(x),V(z));
         if (storeBay.Contains(p)) return Room.Store;
         for (Room r=Room.Hall;r<Room.Attic;r++)

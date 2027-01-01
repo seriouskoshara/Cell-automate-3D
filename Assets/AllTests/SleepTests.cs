@@ -6,6 +6,63 @@ public static class SleepTests
 {
     public static void Run(StringBuilder sb, TestFixture fix)
     {
+        // Все страницы одновременно подошли к проверке. После первого
+        // пакета правка должна отменить ещё не обработанную заявку на сон.
+        var wave=fix.Make(16*40,1,1);
+        var scheduler=new SimScheduler(wave.ctx);
+        for(int ch=0;ch<wave.w.chunkCount;ch++) wave.w.chunkActive[ch]=true;
+        scheduler.UpdateSleep(2);
+        scheduler.UpdateSleep(2);
+        int first=scheduler.SleepingCount();
+        int tail=wave.w.chunkCount-1;
+        wave.w.MarkDirty(wave.w.ChunkBase(tail));
+        scheduler.UpdateSleep(2);
+        bool deferred=!wave.w.chunkSleep[tail];
+        for(int t=0;t<6;t++)
+        {
+            for(int ch=0;ch<wave.w.chunkCount;ch++)
+            {
+                wave.w.chunkEvent[ch]=false;
+                wave.w.chunkActive[ch]=!wave.w.chunkSleep[ch];
+            }
+            scheduler.UpdateSleep(2);
+            if(t==0) deferred &= !wave.w.chunkSleep[tail];
+        }
+        bool fair=first>0 && first<wave.w.chunkCount && deferred && scheduler.SleepingCount()==wave.w.chunkCount;
+        sb.AppendLine("S0 Очередь сна, отмена после правки и повторная проверка => "+(fair ? "PASS" : "FAIL"));
+
+        // Дальний неподвижный чанк на физическом стыке кольцевого окна.
+        // Контакт с водой через стык должен исключить быстрый сон.
+        var area=fix.Make(128,16,128);
+        var map=area.w;
+        map.SetWindow(3,3);
+        var zones=new SimScheduler(area.ctx);
+        map.materials.Prepare(fix.reg);
+        int edge=map.Idx(127,3,68), far=map.ChunkOf(edge);
+        int next=map.Idx(128,3,68), near=map.Idx(68,3,68), middle=map.Idx(100,3,68);
+        byte reactive=fix.idStone;
+        for (int id=1; id<fix.reg.n; id++)
+            if (fix.reg.kind[id]==MatKind.Solid && fix.reg.contacts[id*fix.reg.n+fix.idWater]!=null)
+            { reactive=(byte)id; break; }
+        area.ops.Create(edge,reactive);
+        area.ops.Create(near,fix.idStone);
+        area.ops.Create(middle,fix.idStone);
+        for (int t=1;t<=4;t++) zones.Update(t,68,68,0,4,true,true);
+        bool passive=map.chunkSleep[far] && !map.chunkActive[far] && map.chunkActive[map.ChunkOf(near)] &&
+            map.chunkReduced[map.ChunkOf(middle)] && !map.chunkSleep[map.ChunkOf(middle)];
+        area.ops.Create(next,fix.idWater);
+        bool boundary=!map.chunkSleep[far];
+        for (int t=5;t<=8;t++) zones.Update(t,68,68,0,4,true,true);
+        bool pair=fix.reg.contacts[reactive*fix.reg.n+fix.idWater]!=null;
+        boundary &= !map.chunkSleep[map.ChunkOf(next)] && (!pair || !map.chunkSleep[far]);
+        area.ops.Create(map.Idx(126,5,68),fix.idSand);
+        for (int t=9;t<=12;t++) zones.Update(t,68,68,0,4,true,true);
+        boundary &= map.chunkReduced[far] && !map.chunkSleep[far];
+        zones.Update(13,127,68,0,4,true,true);
+        boundary &= map.chunkActive[far] && !map.chunkReduced[far];
+        sb.AppendLine("S7 Дальний сон, граница окна, вода, песок и выход в Full => "+
+            (passive && boundary ? "PASS" : "FAIL"));
+
         // S1: мир из одного камня засыпает целиком
         var e = fix.Make(64, 32, 64);
         e.sim.useSleep = true;

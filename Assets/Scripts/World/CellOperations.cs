@@ -509,6 +509,8 @@ public class CellOperations
     // Создать: материал + явная масса для жидкости
     public void Create(int i, byte m, float liquidMass = 1f)
     {
+        bool plume=w.plume[w.g[i]] && w.plume[m];
+        w.stains?.Forget(i);
         weaponResidue?.Forget(i);
         w.ClearMixture(i);
         w.g[i] = m;
@@ -516,7 +518,7 @@ public class CellOperations
         w.mass[i] = liq[m] ? liquidMass : 0f;
         w.state[i] = 0;
         if (liq[m]) chunkLiquid[i >> VoxelWorld.ChunkShift] = true;
-        w.MarkDirty(i);
+        if(plume)w.MarkPlume(i);else w.MarkDirty(i);
     }
 
     // Удалить: материал и масса (потерянная масса воды учитывается)
@@ -528,6 +530,8 @@ public class CellOperations
     // То же, когда клетку обрабатывает чанк owner (пометка и счётчик идут в owner)
     public void Clear(int i, int owner)
     {
+        bool plume=w.plume[w.g[i]];
+        w.stains?.Forget(i);
         weaponResidue?.Forget(i);
         if (!previewOnly && IsSolidMat(w.g[i])) SupportEvents.Lost(i);
         if (w.mass[i] > 0f && Holds(w.g[i])) cDestroyedMass[owner] += w.mass[i];
@@ -536,7 +540,7 @@ public class CellOperations
         w.mass[i] = 0f;
         w.state[i] = 0;
         w.newState[i] = 0;
-        w.MarkDirtyFrom(owner, i);
+        w.MarkDirtyFrom(owner, i,plume);
     }
 
     // Превратить: масса воды сохраняется при переходах жидкость <-> лёд/пар.
@@ -549,6 +553,7 @@ public class CellOperations
     // То же, когда клетку обрабатывает чанк owner (клетка i может лежать в соседнем чанке)
     public void Transform(int i, byte m, int owner)
     {
+        if(w.g[i]!=m)w.stains?.Forget(i);
         if(w.g[i]!=m)weaponResidue?.Forget(i);
         if (m == 0) { Clear(i, owner); return; }
 
@@ -577,7 +582,7 @@ public class CellOperations
         w.state[i] = 0;
         w.g[i] = m;
         w.materials.Add(i, m);
-        w.MarkDirtyFrom(owner, i);
+        w.MarkDirtyFrom(owner, i,w.plume[old] && w.plume[m]);
     }
 
     // Распад по времени жизни не должен превращать заодно все примеси.
@@ -613,6 +618,8 @@ public class CellOperations
     // жидкости, которую потом пришлось бы списать обратно при Move/Create.
     public void TransformExact(int i, byte m, int owner, float mass)
     {
+        bool plume=w.plume[w.g[i]] && w.plume[m];
+        if(w.g[i]!=m)w.stains?.Forget(i);
         if(w.g[i]!=m)weaponResidue?.Forget(i);
         if (m == 0) { Clear(i, owner); return; }
         w.ClearMixture(i);
@@ -622,12 +629,13 @@ public class CellOperations
         w.mass[i] = mass;
         w.state[i] = 0;
         if (liq[m]) MarkLiquid(owner, i >> VoxelWorld.ChunkShift);
-        w.MarkDirtyFrom(owner, i);
+        w.MarkDirtyFrom(owner, i,plume);
     }
 
     // Обменять: материал вместе с его массой
     public void Swap(int i, int j)
     {
+        w.stains?.Swap(i,j);
         weaponResidue?.Swap(i,j);
         bool mi = w.IsMixed(i), mj = w.IsMixed(j);
         var left = mi ? w.Mixture(i) : default;
@@ -649,7 +657,9 @@ public class CellOperations
         }
         if (liq[w.g[i]]) chunkLiquid[ci] = true;
         if (liq[w.g[j]]) MarkLiquid(ci, cj);
-        w.MarkDirty(i); w.MarkDirtyFrom(ci, j);
+        bool plume=w.plume[t] && w.plume[w.g[i]];
+        if(plume)w.MarkPlume(i);else w.MarkDirty(i);
+        w.MarkDirtyFrom(ci,j,plume);
     }
 
     // ---- [Э9] Вытеснение жидкости ----
@@ -928,6 +938,7 @@ public class CellOperations
             if (!TransferPortion(i, j, m, f, src, w.Mixture(j), w.state))
                 throw new InvalidOperationException("Несовместимые смеси на пути");
         }
+        if(w.g[i]==0)w.stains?.Recede(i,m);
         weaponResidue?.Flow(i,j,w.newMass[i]);
         w.current.Record(i, j, transferred);
         w.newState[i] = w.state[i];
@@ -941,6 +952,7 @@ public class CellOperations
     // Остаток float-шума учитывается в removedMass
     public void RemoveEmpty(int i)
     {
+        w.stains?.Recede(i,w.g[i]);
         weaponResidue?.Forget(i);
         w.ClearMixture(i);
         float v = w.newMass[i];
@@ -956,6 +968,7 @@ public class CellOperations
     {
         var combined = Buffered(j);
         if (!combined.TryCombine(Buffered(i))) return;
+        w.stains?.Recede(i,w.g[i]);
         weaponResidue?.Flow(i,j,0);
         w.current.Record(i, j, w.newMass[i]);
         w.newState[j] = StateUtil.Merge(mergeOf[w.g[j]], w.newState[j], w.newMass[j], w.newState[i], w.newMass[i]);

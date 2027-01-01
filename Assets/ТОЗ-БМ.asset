@@ -11,467 +11,6374 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: fe27aa5889db5b644801bc8ad9444e53, type: 3}
   m_Name: ТОЗ-БМ
+  mountedScale: 0.76
   m_EditorClassIdentifier: Assembly-CSharp::BlockModel
   library: {fileID: 11400000, guid: 80d77cf0af7a97943b8f7ef82e410c2d, type: 2}
   blocks:
-  - min: {x: -0.5, y: -0.5, z: -3}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: -0.5, z: -2.5}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: -0.5, z: -2}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 0, z: -3}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 0, z: -2.5}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 0, z: -2}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 0.5, z: -3}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 0.5, z: -2.5}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 0.5, z: -2}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: -0.5, z: -3}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: -0.5, z: -2.5}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: -0.5, z: -2}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: 0, z: -3}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: 0, z: -2.5}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: 0, z: -2}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: 0.5, z: -3}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: 0.5, z: -2.5}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: 0.5, z: -2}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 0, z: -1.5}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 0, z: -1}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 0.5, z: -1.5}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 0.5, z: -1}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: 0, z: -1.5}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: 0, z: -1}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: 0.5, z: -1.5}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: 0, y: 0.5, z: -1}
-    divisions: 2
-    materialId: 8
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
   - min: {x: -0.5, y: 0.5, z: -0.5}
     divisions: 2
     materialId: 1
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 0.5, z: 0}
-    divisions: 2
-    materialId: 1
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 0.5, z: 0.5}
-    divisions: 2
-    materialId: 1
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 1, z: -0.5}
-    divisions: 2
-    materialId: 1
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 1, z: 0}
-    divisions: 2
-    materialId: 1
-    slope: {x: 0, y: 0, z: 0}
-    partId: 0
-  - min: {x: -0.5, y: 1, z: 0.5}
-    divisions: 2
-    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 0
   - min: {x: 0, y: 0.5, z: -0.5}
     divisions: 2
     materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.5, z: 0}
+    divisions: 2
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 0
   - min: {x: 0, y: 0.5, z: 0}
     divisions: 2
     materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.5, z: 0.5}
+    divisions: 2
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 0
   - min: {x: 0, y: 0.5, z: 0.5}
     divisions: 2
     materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -0.25, z: -0.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -0.25, z: -0.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.5, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.5, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.5, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.5, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.75, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.75, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.75, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.75, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1, z: -0.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1, z: -0.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 0
   - min: {x: 0, y: 1, z: -0.5}
-    divisions: 2
+    divisions: 4
     materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1, z: -0.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1, z: -0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1, z: -0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1, z: -0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1, z: -0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1, z: 0}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1, z: 0}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 0
   - min: {x: 0, y: 1, z: 0}
-    divisions: 2
+    divisions: 4
     materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1, z: 0}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1, z: 0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1, z: 0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1, z: 0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1, z: 0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1, z: 0.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1, z: 0.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 0
   - min: {x: 0, y: 1, z: 0.5}
-    divisions: 2
+    divisions: 4
     materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 0
-  - min: {x: -0.25, y: 0, z: -0.5}
+  - min: {x: 0.25, y: 1, z: 0.5}
     divisions: 4
-    materialId: 8
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 0
-  - min: {x: -0.25, y: 0, z: -0.25}
+  - min: {x: -0.5, y: 1, z: 0.75}
     divisions: 4
-    materialId: 8
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 0
-  - min: {x: -0.25, y: 0, z: 0}
+  - min: {x: -0.25, y: 1, z: 0.75}
     divisions: 4
-    materialId: 8
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 0
-  - min: {x: -0.25, y: 0.25, z: -0.5}
+  - min: {x: 0, y: 1, z: 0.75}
     divisions: 4
-    materialId: 8
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 0
-  - min: {x: -0.25, y: 0.25, z: -0.25}
+  - min: {x: 0.25, y: 1, z: 0.75}
     divisions: 4
-    materialId: 8
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 0
-  - min: {x: -0.25, y: 0.25, z: 0}
+  - min: {x: -0.5, y: 1.25, z: -0.5}
     divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.25, z: -0.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.25, z: -0.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.25, z: -0.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.25, z: -0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.25, z: -0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.25, z: -0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.25, z: -0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.25, z: 0}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.25, z: 0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.25, z: 0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.25, z: 0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.25, z: 0.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.25, z: 0.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.25, z: 0.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.25, z: 0.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.25, z: 0.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.25, z: 0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.25, z: 0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.25, z: 0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.25, z: 0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.25, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.25, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.25, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.25, z: -0.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: -0.125, z: -0.75}
+    divisions: 8
     materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.125, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.125, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.125, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.125, z: -0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.125, z: -0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.125, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.125, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.25, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.25, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.25, z: -0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.25, z: -0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.25, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.25, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.375, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.375, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.375, z: -0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.375, z: -0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.375, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.375, z: -0.75}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: -0.125, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.125, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: -0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0, z: -0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.125, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.125, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.125, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.125, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.125, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.125, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.25, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.25, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.25, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.25, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.25, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.25, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.375, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.375, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.375, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.375, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.375, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.375, z: -0.625}
+    divisions: 8
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: -0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: -0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: -0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: -0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 1.5, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.5, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.5, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.5, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.625, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.75, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.875, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1.125, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.625, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.75, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.875, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1.125, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.625, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.75, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.875, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1.125, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.625, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.75, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.875, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1.125, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 12
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.625, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.75, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.875, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1.125, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 12
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.625, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.75, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.875, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1.125, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 12
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.625, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.75, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.875, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1.125, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 12
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.625, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.75, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.875, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1.125, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.625, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.75, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.875, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1.125, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.625, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.75, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.875, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1.125, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.625, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.75, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.875, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1.125, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.625, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.75, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 0.875, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.625, y: 1.125, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.5, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.625, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 1.5, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 1.625, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.5, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.625, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 1.5, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 1.625, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.5, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.625, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 1.5, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 1.625, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.625, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.75, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 1.625, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 1.75, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.625, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.75, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 1.625, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 1.75, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 1.75, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 1.75, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.625, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.875, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.125, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.625, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.875, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.125, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.625, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.875, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.125, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.625, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.875, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.125, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 12
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.625, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.875, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.125, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 12
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.625, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.875, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.125, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 12
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.625, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.875, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.125, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 12
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.625, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.875, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.125, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.625, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.875, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.125, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.625, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.875, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.125, z: 0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.625, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.875, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.125, z: 0.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.625, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.75, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 0.875, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.5, y: 1.125, z: 0.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.5, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.625, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.375, y: 1.5, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.375, y: 1.625, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.5, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.625, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.375, y: 1.5, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.375, y: 1.625, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.5, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.625, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.375, y: 1.5, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.375, y: 1.625, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.625, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.75, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.375, y: 1.625, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.375, y: 1.75, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.625, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.75, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.375, y: 1.625, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.375, y: 1.75, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 1.75, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.375, y: 1.75, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.625, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.625, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.625, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.625, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.625, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.625, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.625, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.625, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.625, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.625, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.625, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.625, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.625, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.625, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 1.625, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.625, z: 0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.625, z: -0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.625, z: -0.625}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 1.625, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.625, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 1.625, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
     partId: 0
   - min: {x: 0, y: 0, z: -0.5}
-    divisions: 4
-    materialId: 8
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: -0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
     partId: 0
   - min: {x: 0, y: 0, z: -0.25}
-    divisions: 4
-    materialId: 8
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
     partId: 0
   - min: {x: 0, y: 0, z: 0}
-    divisions: 4
-    materialId: 8
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
     partId: 0
-  - min: {x: 0, y: 0.25, z: -0.5}
-    divisions: 4
-    materialId: 8
+  - min: {x: -0.125, y: 0, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
     partId: 0
-  - min: {x: 0, y: 0.25, z: -0.25}
-    divisions: 4
-    materialId: 8
+  - min: {x: 0, y: 0, z: 0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0, z: 0.25}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.125, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.25, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.375, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.125, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.25, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.375, z: 0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.25, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.375, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.25, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.375, z: -0.375}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.125, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.125, z: -0.5}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.25, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.375, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
     slope: {x: 0, y: 0, z: 0}
     partId: 0
   - min: {x: 0, y: 0.25, z: 0}
-    divisions: 4
-    materialId: 8
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
     slope: {x: 0, y: 0, z: 0}
     partId: 0
-  - min: {x: -0.125, y: 0.25, z: 0.5}
-    divisions: 4
-    materialId: 14
+  - min: {x: 0, y: 0.375, z: 0}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
     slope: {x: 0, y: 0, z: 0}
     partId: 0
-  - min: {x: -0.625, y: 1, z: 1}
-    divisions: 2
-    materialId: 14
+  - min: {x: -0.125, y: 0.125, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: -0.625, y: 1, z: 1.5}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: 0, y: 0.125, z: -0.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: -0.625, y: 1, z: 2}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: -0.5, y: -0.5, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: -1, y: -1, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -0.25, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: -0.625, y: 1, z: 2.5}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: -0.5, y: 0, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: -0.625, y: 1, z: 3}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: -0.5, y: 0.25, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: -0.625, y: 1, z: 3.5}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: -0.5, y: 0.5, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: -0.625, y: 1, z: 4}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: -0.5, y: 0.75, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: -1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -0.5, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: -0.625, y: 1, z: 4.5}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: -0.25, y: -0.25, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: 0.125, y: 1, z: 1}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: -0.25, y: 0, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: 0.125, y: 1, z: 1.5}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: -0.25, y: 0.25, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: 0.125, y: 1, z: 2}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: -0.25, y: 0.5, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: 0.125, y: 1, z: 2.5}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: -0.25, y: 0.75, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: 0.125, y: 1, z: 3}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: 0, y: -0.5, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: 0.125, y: 1, z: 3.5}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: 0, y: -0.25, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: 0.125, y: 1, z: 4}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: 0, y: 0, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: 0.125, y: 1, z: 4.5}
-    divisions: 2
-    materialId: 14
+    partId: 0
+  - min: {x: 0, y: 0.25, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
-    partId: 1
-  - min: {x: -0.5, y: 0.5, z: 1}
-    divisions: 2
+    partId: 0
+  - min: {x: 0, y: 0.5, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.75, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.5, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 1, y: -1, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.25, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.25, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.5, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.75, z: -3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -0.5, z: -2.75}
+    divisions: 4
     materialId: 8
+    houseFinish: 39
+    slope: {x: -1, y: -1, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -0.25, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.25, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.5, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.75, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: -1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -0.5, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -0.25, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.25, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.5, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.75, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -0.5, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -0.25, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.25, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.5, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.75, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.5, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 1, y: -1, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.25, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.25, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.5, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.75, z: -2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -0.5, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: -1, y: -1, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -0.25, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.25, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.5, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.75, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: -1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -0.5, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -0.25, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.25, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.5, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.75, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -0.5, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -0.25, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.25, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.5, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.75, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.5, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 1, y: -1, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.25, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.25, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.5, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.75, z: -2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -0.5, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: -1, y: -1, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -0.25, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.25, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.5, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.75, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: -1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -0.5, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -0.25, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.25, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.5, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.75, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -0.5, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -0.25, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.25, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.5, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.75, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.5, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 1, y: -1, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.25, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.25, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.5, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.75, z: -2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: -0.25, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: -1, y: -1, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.25, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.5, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.5, y: 0.75, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: -1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: -0.25, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.25, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.5, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.25, y: 0.75, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: -0.25, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.25, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.5, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0, y: 0.75, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: -0.25, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 1, y: -1, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.25, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.5, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.25, y: 0.75, z: -2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: -0.25, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: -1, y: -1, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.25, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.5, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.75, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: -1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: -0.25, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.25, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.5, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.75, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: -0.25, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 1, y: -1, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.25, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.5, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.75, z: -1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: -0.25, z: -1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0, z: -1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.25, z: -1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.5, z: -1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: -1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: -0.25, z: -1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: -1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.25, z: -1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.5, z: -1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: -0.25, z: -1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0, z: -1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.25, z: -1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.5, z: -1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: -0.25, z: -1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0, z: -1.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.25, z: -1.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.5, z: -1.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: -1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: -0.25, z: -1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: -1.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.25, z: -1.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.5, z: -1.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: -0.25, z: -1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0, z: -1.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.25, z: -1.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.5, z: -1.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: -0.25, z: -1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0, z: -1}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.375, y: 0.25, z: -1}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: -1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: -0.25, z: -1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0, z: -1}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: -0.125, y: 0.25, z: -1}
+    divisions: 4
+    materialId: 8
+    houseFinish: 6
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: -0.25, z: -1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0, z: -1}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 0
+  - min: {x: 0.125, y: 0.25, z: -1}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 1, y: 1, z: 0}
+    partId: 0
+  - min: {x: -0.75, y: 0.875, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.5, y: 0.5, z: 1.5}
-    divisions: 2
-    materialId: 8
+  - min: {x: -0.75, y: 1.375, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.5, y: 0.5, z: 2}
-    divisions: 2
-    materialId: 8
+  - min: {x: -0.5, y: 1.375, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.5, y: 0.5, z: 2.5}
-    divisions: 2
-    materialId: 8
+  - min: {x: -0.25, y: 0.875, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: 0, y: 0.5, z: 1}
-    divisions: 2
-    materialId: 8
+  - min: {x: -0.25, y: 1.375, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: 0, y: 0.5, z: 1.5}
-    divisions: 2
-    materialId: 8
+  - min: {x: 0, y: 1.375, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: 0, y: 0.5, z: 2}
-    divisions: 2
-    materialId: 8
+  - min: {x: 0.25, y: 1.375, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: 0, y: 0.5, z: 2.5}
-    divisions: 2
-    materialId: 8
+  - min: {x: 0.5, y: 0.875, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
     slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 1}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 1.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 1.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 2}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 2.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 2.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 2.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 3}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 3.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 3.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 4}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 4.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 4.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.125, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 4.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
     partId: 1
   - min: {x: -0.125, y: 1.5, z: 4.75}
     divisions: 4
     materialId: 1
+    houseFinish: 26
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 1}
+  - min: {x: -0.75, y: 0.875, z: 5}
     divisions: 4
     materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 1.25}
+  - min: {x: -0.75, y: 1.375, z: 5}
     divisions: 4
     materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 1.5}
+  - min: {x: -0.5, y: 1.125, z: 5}
     divisions: 4
     materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 1.75}
+  - min: {x: -0.5, y: 1.375, z: 5}
     divisions: 4
     materialId: 1
+    houseFinish: 14
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 2}
+  - min: {x: -0.25, y: 0.875, z: 5}
     divisions: 4
     materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 2.25}
+  - min: {x: -0.25, y: 1.375, z: 5}
     divisions: 4
     materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 2.5}
+  - min: {x: 0, y: 1.375, z: 5}
     divisions: 4
     materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 2.75}
+  - min: {x: 0.25, y: 1.125, z: 5}
     divisions: 4
     materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 3}
+  - min: {x: 0.25, y: 1.375, z: 5}
     divisions: 4
     materialId: 1
+    houseFinish: 14
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 3.25}
+  - min: {x: 0.5, y: 0.875, z: 5}
     divisions: 4
     materialId: 1
+    houseFinish: 44
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 44
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 3.5}
+  - min: {x: 0.5, y: 1.375, z: 5}
     divisions: 4
     materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 3.75}
+  - min: {x: -0.75, y: 0.875, z: 5.25}
     divisions: 4
     materialId: 1
+    houseFinish: 27
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 4}
+  - min: {x: -0.75, y: 1.375, z: 5.25}
     divisions: 4
     materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 4.25}
+  - min: {x: -0.5, y: 1.125, z: 5.25}
     divisions: 4
     materialId: 1
+    houseFinish: 27
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 4.5}
+  - min: {x: -0.5, y: 1.375, z: 5.25}
     divisions: 4
     materialId: 1
+    houseFinish: 27
     slope: {x: 0, y: 0, z: 0}
     partId: 1
-  - min: {x: -0.125, y: 1.25, z: 4.75}
+  - min: {x: -0.25, y: 0.875, z: 5.25}
     divisions: 4
     materialId: 1
+    houseFinish: 27
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.125, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 27
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 5.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 5.5}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 0.875, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.375, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.125, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 0.875, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.375, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.125, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 5.75}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.25, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 0.875, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 1, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 1.375, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 1.5, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.5, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 0.875, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 1.5, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.5, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.125, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.25, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.375, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.25, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 0.875, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 1, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 1.375, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 1.5, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.5, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 0.875, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 1.5, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.5, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.625, y: 1, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.625, y: 1.125, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.625, y: 1.25, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.625, y: 1.375, z: 6}
+    divisions: 8
+    materialId: 1
+    houseFinish: 14
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.125, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.25, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.75, y: 1.375, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 0.875, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 1, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 1.375, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 1.5, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 0.875, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.5, y: 1.5, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 0.875, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 1.5, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 0.875, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.375, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.25, y: 1.5, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.125, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.25, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.375, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.125, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.25, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.375, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 0.875, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 1, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 1.375, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 1.5, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 0.875, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.25, y: 1.5, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 0.875, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 1.5, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 0.875, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.375, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.5, y: 1.5, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: 0.625, y: 1, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: 0.625, y: 1.125, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.625, y: 1.25, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.625, y: 1.375, z: 6.125}
+    divisions: 8
+    materialId: 1
+    houseFinish: 11
+    slope: {x: 1, y: 1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.5, z: 6}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 0.625, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 0.625, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 0.625, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 0.625, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 0.625, z: 1.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 0.625, z: 1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 0.625, z: 1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 0.625, z: 1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 0.625, z: 1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 0.625, z: 1.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 0.625, z: 1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 0.625, z: 1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 0.625, z: 1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 0.625, z: 1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 0.625, z: 1.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 0.625, z: 2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 0.625, z: 2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 0.625, z: 2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 0.625, z: 2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 0.625, z: 2}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 0.625, z: 2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 0.625, z: 2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 0.625, z: 2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 0.625, z: 2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 0.625, z: 2.25}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 0.625, z: 2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 0.625, z: 2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 0.625, z: 2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 0.625, z: 2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 0.625, z: 2.5}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 0.625, z: 2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 0.625, z: 2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 0.625, z: 2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 0.625, z: 2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 0.625, z: 2.75}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 0.625, z: 3}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 0.625, z: 3}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 0.625, z: 3}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 0.625, z: 3}
+    divisions: 4
+    materialId: 8
+    houseFinish: 39
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 0.625, z: 3}
+    divisions: 4
+    materialId: 8
+    houseFinish: 21
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.625, y: 0.625, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: -1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.375, y: 0.625, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 0.625, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.125, y: 0.625, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0.375, y: 0.625, z: 3.25}
+    divisions: 4
+    materialId: 1
+    houseFinish: 26
+    slope: {x: 1, y: -1, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.75, z: 5.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.75, z: 5.75}
+    divisions: 8
+    materialId: 1
+    houseFinish: 40
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: -0.125, y: 1.75, z: 5.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 53
+    slope: {x: 0, y: 0, z: 0}
+    partId: 1
+  - min: {x: 0, y: 1.75, z: 5.875}
+    divisions: 8
+    materialId: 1
+    houseFinish: 53
     slope: {x: 0, y: 0, z: 0}
     partId: 1
   parts:
@@ -540,7 +6447,7 @@ MonoBehaviour:
     socketKey:
     socketName:
     partId: 0
-    position: {x: 0.25, y: -0.25, z: -1}
+    position: {x: 0.18, y: -0.08, z: -0.88}
     euler: {x: 0, y: 0, z: 0}
   - name: Цевьё
     key: front
@@ -548,7 +6455,7 @@ MonoBehaviour:
     socketKey:
     socketName:
     partId: 1
-    position: {x: -0.75, y: 0.5, z: 1.25}
+    position: {x: -0.9, y: 0.4, z: 1.75}
     euler: {x: 0, y: 0, z: 0}
   - name: Левое дуло
     key: left
@@ -556,7 +6463,7 @@ MonoBehaviour:
     socketKey:
     socketName:
     partId: 1
-    position: {x: -0.375, y: 1.25, z: 5}
+    position: {x: -0.375, y: 1.25, z: 6.25}
     euler: {x: 0, y: 0, z: 0}
   - name: Правое дуло
     key: right
@@ -564,7 +6471,7 @@ MonoBehaviour:
     socketKey:
     socketName:
     partId: 1
-    position: {x: 0.375, y: 1.25, z: 5}
+    position: {x: 0.375, y: 1.25, z: 6.25}
     euler: {x: 0, y: 0, z: 0}
   - name: Третье дуло
     key: extra
@@ -572,5 +6479,5 @@ MonoBehaviour:
     socketKey:
     socketName:
     partId: 1
-    position: {x: 0, y: 0.75, z: 5}
+    position: {x: 0, y: 0.75, z: 6.25}
     euler: {x: 0, y: 0, z: 0}

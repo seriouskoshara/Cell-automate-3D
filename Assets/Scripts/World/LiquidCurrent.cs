@@ -70,6 +70,8 @@ internal sealed partial class LiquidCurrent
         Array.Clear(pages, 0, pages.Length);
         damage.Clear();
     }
+    internal bool HasDamage => damage.Count!=0;
+
     internal void Forget(int chunk)
     {
         pages[chunk] = null;

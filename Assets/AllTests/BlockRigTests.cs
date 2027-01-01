@@ -79,6 +79,13 @@ public static class BlockRigTests
             pose.Clear();
             float duck=r.Evaluate(m,pose,new BlockRig.Input { grounded=true, dodge=Vector3.right, aim=1 });
             Check(duck<-.6f && Mathf.Abs(Joint(8).y+duck-.5f)<.003f,"уклонение с опорой");
+            pose.Clear();
+            float low=r.Evaluate(m,pose,new BlockRig.Input { grounded=true, crouch=1, crouchDrop=3.6f, weaponHidden=true });
+            Check(Mathf.Abs(low+3.6f)<.001f && Mathf.Abs(Joint(8).y+low-.5f)<.01f &&
+                Mathf.Abs(Joint(9).y+low-.5f)<.01f && Joint(6).z>1,"опора в приседе");
+            pose.Clear();
+            r.Evaluate(m,pose,new BlockRig.Input { grounded=true, shoulder=1, weaponHidden=true });
+            Check(Joint(3).z-Joint(4).z>2,"удар плечом");
             input.kickWeight=1;
             pose.Clear();
             r.Evaluate(m,pose,input);
@@ -95,6 +102,7 @@ public static class BlockRigTests
             BlockRig.Solve(m,pose,r.leftLeg,Vector3.up*100,Vector3.forward,Quaternion.identity,1);
             Check(Vector3.Distance(Joint(8),Joint(1))<=4.501f,"reach");
             log.AppendLine("BlockRig PASS");
+            LocomotionTests.Run(log);
         }
         finally
         {

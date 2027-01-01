@@ -132,9 +132,9 @@ internal sealed partial class VillagePopulation
                     if(village.data.bankAccess)
                     {
                         var pier=new VillagePlan.StreetPlace {id=20017,near=-1,pier=true,
-                            center=village.PierEnd,approach=village.PierEnd-Vector3Int.forward*12};
+                            center=village.PierEnd,approach=village.PierEnd-Vector3Int.forward*(12*village.riverSide)};
                         foreach(int x in new[]{-4,4})
-                            pier.seats.Add(pier.center+new Vector3Int(x,1,-4));
+                            pier.seats.Add(pier.center+new Vector3Int(x,1,-4*village.riverSide));
                         Group("Рыбалка",pier,fishers,9,12);
                     }
                 }
@@ -256,7 +256,7 @@ internal sealed partial class VillagePopulation
             }
             else c.spawn=((Vector3)replacement.seats[c.seat]+new Vector3(.5f,0,.5f))*vs;
             c.walkUntil=0;
-            if(c.memory<=0) { c.path.Clear();c.routeDelay=0; }
+            if(c.memory<=0) { c.ClearPath();c.routeDelay=0; }
             debug?.Log(c,g.choice);
         }
     }

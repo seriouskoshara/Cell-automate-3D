@@ -10,11 +10,11 @@ internal sealed partial class VillagePopulation
         sealed class CreaturePreview
         {
             readonly List<MeshFilter> filters=new();
-            readonly List<(Mesh mesh,Matrix4x4 matrix)> parts=new();
+            readonly List<Mesh> posed=new();
+            readonly ModelPreview view=new();
             readonly List<Mesh> owned=new();
             Creature subject;
-            RenderTexture target;
-            Material material;
+            PlayerController player;
             (int torso,int lungs,int legs,int extra,int missing,float growth) stillShape;
             bool dirty;
             float yaw,pitch,zoom;
@@ -31,37 +31,31 @@ internal sealed partial class VillagePopulation
                 dirty=true;
             }
 
-            internal void Select(Creature c)
+            internal void Select(Creature c,PlayerController hero=null)
             {
-                if(subject==c)return;
+                if(subject==c && player==hero)return;
                 ClearMeshes();
                 subject=c;
+                player=hero;
                 large=false;
                 Reset();
             }
 
             void ClearMeshes()
             {
+                foreach(var mesh in posed) ResidentModel.Free(mesh);
+                posed.Clear();
                 foreach(var mesh in owned) ResidentModel.Free(mesh);
                 owned.Clear();
                 filters.Clear();
-                parts.Clear();
+                view.parts.Clear();
                 dirty=true;
-            }
-
-            void ReleaseTarget()
-            {
-                if(!target)return;
-                target.Release();
-                ResidentModel.Free(target);
-                target=null;
             }
 
             internal void Dispose()
             {
                 ClearMeshes();
-                ReleaseTarget();
-                ResidentModel.Free(material);
+                view.Dispose();
                 if(drag!=0 && GUIUtility.hotControl==drag) GUIUtility.hotControl=0;
                 drag=0;
             }
@@ -94,10 +88,10 @@ internal sealed partial class VillagePopulation
                 }
             }
 
-            Bounds Collect(VillagePopulation pop)
+            void Collect(VillagePopulation pop)
             {
-                var actor=subject.body?.Actor;
-                parts.Clear();
+                var actor=player!=null?player.Actor:subject.body?.Actor;
+                view.parts.Clear();
                 var turn=Matrix4x4.Rotate(Quaternion.Inverse(Quaternion.Euler(pitch,yaw,0)));
                 if(actor)
                 {
@@ -105,90 +99,50 @@ internal sealed partial class VillagePopulation
                     actor.GetComponentsInChildren(false,filters);
                     var root=actor.transform;
                     var local=turn*Matrix4x4.Scale(root.lossyScale)*root.worldToLocalMatrix;
+                    int index=0;
                     foreach(var f in filters)
-                        if(f.sharedMesh && f.TryGetComponent<MeshRenderer>(out var r) && r.enabled)
-                            parts.Add((f.sharedMesh,local*f.transform.localToWorldMatrix));
+                    {
+                        // HideGeometry отключает рендереры вне обзора, но портрет рисует меши напрямую.
+                        if(!f.sharedMesh || !f.TryGetComponent<Renderer>(out var r) ||
+                            (!r.enabled && !(actor.GeometryHidden && r.forceRenderingOff)))continue;
+                        var mesh=f.sharedMesh;
+                        if(r is SkinnedMeshRenderer skin)
+                        {
+                            // В компактной игровой сетке UV0 содержит только два компонента.
+                            // Берём позу из костей, не применяя повторно деформацию по UV0.zw.
+                            if(index==posed.Count)posed.Add(new Mesh {hideFlags=HideFlags.HideAndDontSave});
+                            mesh=posed[index++];
+                            skin.BakeMesh(mesh,useScale:true);
+                        }
+                        view.parts.Add((mesh,local*f.transform.localToWorldMatrix));
+                    }
                 }
                 else
                 {
                     if(owned.Count==0)BuildStill(pop,subject);
                     var scale=subject.Person?Vector3.one:pop.AnimalScale(subject);
-                    foreach(var mesh in owned)parts.Add((mesh,turn*Matrix4x4.Scale(scale)));
+                    foreach(var mesh in owned)view.parts.Add((mesh,turn*Matrix4x4.Scale(scale)));
                 }
-
-                // Границы считаем после поворота, включая выступающие рога, крылья и оружие.
-                Bounds bounds=default;
-                bool first=true;
-                foreach(var (mesh,m) in parts)
-                {
-                    var b=mesh.bounds;
-                    for(int i=0;i<8;i++)
-                    {
-                        var corner=new Vector3((i&1)==0?b.min.x:b.max.x,(i&2)==0?b.min.y:b.max.y,(i&4)==0?b.min.z:b.max.z);
-                        var point=m.MultiplyPoint3x4(corner);
-                        if(first)bounds=new Bounds(point,Vector3.zero);
-                        else bounds.Encapsulate(point);
-                        first=false;
-                    }
-                }
-                return bounds;
             }
 
             internal RenderTexture Render(VillagePopulation pop,int width,int height)
             {
-                if(!material)
-                {
-                    var shader=Resources.Load<Shader>("ResidentPreview");
-                    if(!shader || !shader.isSupported)return null;
-                    material=new Material(shader){hideFlags=HideFlags.HideAndDontSave};
-                }
                 // У выгруженной модели поза постоянна, но мутации могут измениться
                 // при очередном цикле даже за пределами игрового окна.
-                if(!subject.body?.Actor)
+                if(player!=null && !player.Actor)return null;
+                if(player==null && !subject.body?.Actor)
                 {
                     var m=subject.morph;
                     var shape=(m.torso,m.lungs,m.legs,m.extra,subject.missing,subject.growing);
-                    if(stillShape!=shape)ClearMeshes();
+                    if(posed.Count>0 || stillShape!=shape)ClearMeshes();
                     stillShape=shape;
-                    if(!dirty && owned.Count>0 && target && target.IsCreated() &&
-                        target.width==width && target.height==height)return target;
+                    var cached=view.Cached(width,height);
+                    if(!dirty && owned.Count>0 && cached)return cached;
                 }
-                var b=Collect(pop);
-                if(parts.Count==0)return null;
-                if(!target || target.width!=width || target.height!=height)
-                {
-                    ReleaseTarget();
-                    target=new RenderTexture(width,height,24,RenderTextureFormat.ARGB32) {
-                        name="F8 · Модель",hideFlags=HideFlags.HideAndDontSave
-                    };
-                }
-                if(!target.IsCreated() && !target.Create())return null;
-                float aspect=(float)width/height;
-                float h=Mathf.Max(b.extents.y,b.extents.x/aspect)*1.12f/zoom;
-                float w=h*aspect;
-                float distance=b.extents.z+1;
-                var shift=new Vector3(2*w*pan.x,-2*h*pan.y,distance)-b.center;
-                var prior=RenderTexture.active;
-                bool srgb=GL.sRGBWrite;
-                GL.PushMatrix();
-                try
-                {
-                    RenderTexture.active=target;
-                    GL.sRGBWrite=target.sRGB;
-                    GL.Clear(true,true,Color.clear);
-                    GL.LoadProjectionMatrix(Matrix4x4.Ortho(-w,w,-h,h,.1f,distance*2));
-                    GL.modelview=Matrix4x4.Scale(new Vector3(1,1,-1))*Matrix4x4.Translate(shift);
-                    if(!material.SetPass(0))return null;
-                    foreach(var (mesh,transform) in parts) Graphics.DrawMeshNow(mesh,transform);
-                    dirty=false;
-                }
-                finally
-                {
-                    GL.PopMatrix();
-                    RenderTexture.active=prior;
-                    GL.sRGBWrite=srgb;
-                }
-                return target;
+                Collect(pop);
+                var frame=view.Render(width,height,zoom,pan);
+                dirty=!frame;
+                return frame;
             }
 
             internal void Handle(Rect area)

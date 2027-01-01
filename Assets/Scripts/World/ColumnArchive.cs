@@ -6,7 +6,7 @@ using System.IO.Compression;
 // Пустые вертикальные чанки не записываются. Файл содержит только состояние сетки.
 internal sealed class ColumnArchive
 {
-    const int Format = 2, N = VoxelWorld.ChunkVolume;
+    const int Format = 3, N = VoxelWorld.ChunkVolume;
     readonly string folder;
     readonly ColumnGenerator generator;
     readonly WorldColumn baseline;
@@ -29,6 +29,7 @@ internal sealed class ColumnArchive
     {
         if (c.mixes.Count != 0) return false;
         foreach (var page in c.wear) if (page != null) return false;
+        foreach (var page in c.stains) if (page != null) return false;
         baseline.Reset(c.x,c.z);
         generator.Fill(baseline);
         return c.ids.AsSpan().SequenceEqual(baseline.ids) && c.state.AsSpan().SequenceEqual(baseline.state)
@@ -70,6 +71,13 @@ internal sealed class ColumnArchive
                     writer.Write(page != null);
                     if (page != null) writer.Write(page);
                 }
+                foreach (var page in c.stains)
+                {
+                    writer.Write(page != null);
+                    if (page == null) continue;
+                    Buffer.BlockCopy(page,0,bytes,0,bytes.Length);
+                    writer.Write(bytes);
+                }
                 writer.Write(c.mixes.Count);
                 foreach (var mix in c.mixes)
                 {
@@ -106,7 +114,8 @@ internal sealed class ColumnArchive
                 at+=n;
             }
         }
-        if (reader.ReadInt32()!=Format || reader.ReadInt32()!=ColumnGenerator.Version ||
+        int format=reader.ReadInt32();
+        if ((format!=2 && format!=Format) || reader.ReadInt32()!=ColumnGenerator.Version ||
             reader.ReadInt32()!=seed || reader.ReadInt32()!=c.x || reader.ReadInt32()!=c.z ||
             reader.ReadInt32()!=c.ids.Length) throw new InvalidDataException(file);
         long source = reader.ReadInt64(), saved = reader.ReadInt64();
@@ -127,6 +136,13 @@ internal sealed class ColumnArchive
         }
         for (int i=0;i<c.wear.Length;i++)
             if (reader.ReadBoolean()) Read(c.wear[i]=new byte[N],0,N);
+        if (format>=3)
+            for (int i=0;i<c.stains.Length;i++)
+            {
+                if (!reader.ReadBoolean()) continue;
+                Read(bytes,0,bytes.Length);
+                Buffer.BlockCopy(bytes,0,c.stains[i]=new uint[N],0,bytes.Length);
+            }
         int count=reader.ReadInt32(), previous=-1;
         if ((uint)count>c.ids.Length) throw new InvalidDataException(file);
         for (int i=0; i<count; i++)

@@ -1,0 +1,272 @@
+{
+  "sample_rate": 48000,
+  "pcm_bits": 24,
+  "time_signature": "4/4",
+  "gains_linear": {
+    "Still": [
+      1,
+      0,
+      0,
+      0.12,
+      0
+    ],
+    "Growth": [
+      1,
+      0.78,
+      0,
+      0.31,
+      0
+    ],
+    "Pressure": [
+      1,
+      1,
+      0.65,
+      0.58,
+      0.24
+    ],
+    "Peak": [
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  "tracks": [
+    {
+      "title": "Cubic Limbs",
+      "mix_db": [1, 0.5, -2, -3.5],
+      "code": "Limbs",
+      "name": "01 Cubic Limbs",
+      "source": "Cubic Limbs.wav",
+      "source_frames": 5721600,
+      "bpm": 100,
+      "start_sec": 22.377,
+      "start_frame": 1074096,
+      "loop_frames": 921600,
+      "bars": 8,
+      "synth_cut_hz": 850,
+      "drum_cut_hz": 240,
+      "layers": [
+        {
+          "layer": "Bed",
+          "full": "Samples/Stems/01 Cubic Limbs/01 Limbs Bed.wav",
+          "loop": "Samples/Loops/01 Cubic Limbs/01 Limbs Bed 100bpm.wav",
+          "loop_rms_dbfs": -30.517
+        },
+        {
+          "layer": "Bass",
+          "full": "Samples/Stems/01 Cubic Limbs/02 Limbs Bass.wav",
+          "loop": "Samples/Loops/01 Cubic Limbs/02 Limbs Bass 100bpm.wav",
+          "loop_rms_dbfs": -30.901
+        },
+        {
+          "layer": "Pulse",
+          "full": "Samples/Stems/01 Cubic Limbs/03 Limbs Pulse.wav",
+          "loop": "Samples/Loops/01 Cubic Limbs/03 Limbs Pulse 100bpm.wav",
+          "loop_rms_dbfs": -15.54
+        },
+        {
+          "layer": "Detail",
+          "full": "Samples/Stems/01 Cubic Limbs/04 Limbs Detail.wav",
+          "loop": "Samples/Loops/01 Cubic Limbs/04 Limbs Detail 100bpm.wav",
+          "loop_rms_dbfs": -31.519
+        },
+        {
+          "layer": "Tops",
+          "full": "Samples/Stems/01 Cubic Limbs/05 Limbs Tops.wav",
+          "loop": "Samples/Loops/01 Cubic Limbs/05 Limbs Tops 100bpm.wav",
+          "loop_rms_dbfs": -27.634
+        }
+      ]
+    },
+    {
+      "title": "Cubic Rot",
+      "mix_db": [2, 0, -3, -4.5],
+      "code": "Rot",
+      "name": "02 Cubic Rot",
+      "source": "Cubic Rot.wav",
+      "source_frames": 8236800,
+      "bpm": 98,
+      "start_sec": 97.981,
+      "start_frame": 4703088,
+      "loop_frames": 940408,
+      "bars": 8,
+      "synth_cut_hz": 880,
+      "drum_cut_hz": 280,
+      "layers": [
+        {
+          "layer": "Bed",
+          "full": "Samples/Stems/02 Cubic Rot/01 Rot Bed.wav",
+          "loop": "Samples/Loops/02 Cubic Rot/01 Rot Bed 98bpm.wav",
+          "loop_rms_dbfs": -32.436
+        },
+        {
+          "layer": "Bass",
+          "full": "Samples/Stems/02 Cubic Rot/02 Rot Bass.wav",
+          "loop": "Samples/Loops/02 Cubic Rot/02 Rot Bass 98bpm.wav",
+          "loop_rms_dbfs": -26.121
+        },
+        {
+          "layer": "Pulse",
+          "full": "Samples/Stems/02 Cubic Rot/03 Rot Pulse.wav",
+          "loop": "Samples/Loops/02 Cubic Rot/03 Rot Pulse 98bpm.wav",
+          "loop_rms_dbfs": -15.821
+        },
+        {
+          "layer": "Detail",
+          "full": "Samples/Stems/02 Cubic Rot/04 Rot Detail.wav",
+          "loop": "Samples/Loops/02 Cubic Rot/04 Rot Detail 98bpm.wav",
+          "loop_rms_dbfs": -33.92
+        },
+        {
+          "layer": "Tops",
+          "full": "Samples/Stems/02 Cubic Rot/05 Rot Tops.wav",
+          "loop": "Samples/Loops/02 Cubic Rot/05 Rot Tops 98bpm.wav",
+          "loop_rms_dbfs": -24.091
+        }
+      ]
+    },
+    {
+      "title": "Neuroglitch 88",
+      "mix_db": [-2.5, -5, -3.5, -3.5],
+      "code": "Neuro",
+      "name": "03 Neuroglitch 88",
+      "source": "Neuroglitch 88 (Crop) (Fade In).wav",
+      "source_frames": 3336960,
+      "bpm": 137,
+      "start_sec": 26.268,
+      "start_frame": 1260864,
+      "loop_frames": 672701,
+      "bars": 8,
+      "synth_cut_hz": 870,
+      "drum_cut_hz": 300,
+      "layers": [
+        {
+          "layer": "Bed",
+          "full": "Samples/Stems/03 Neuroglitch 88/01 Neuro Bed.wav",
+          "loop": "Samples/Loops/03 Neuroglitch 88/01 Neuro Bed 137bpm.wav",
+          "loop_rms_dbfs": -27.087
+        },
+        {
+          "layer": "Bass",
+          "full": "Samples/Stems/03 Neuroglitch 88/02 Neuro Bass.wav",
+          "loop": "Samples/Loops/03 Neuroglitch 88/02 Neuro Bass 137bpm.wav",
+          "loop_rms_dbfs": -20.789
+        },
+        {
+          "layer": "Pulse",
+          "full": "Samples/Stems/03 Neuroglitch 88/03 Neuro Pulse.wav",
+          "loop": "Samples/Loops/03 Neuroglitch 88/03 Neuro Pulse 137bpm.wav",
+          "loop_rms_dbfs": -20.255
+        },
+        {
+          "layer": "Detail",
+          "full": "Samples/Stems/03 Neuroglitch 88/04 Neuro Detail.wav",
+          "loop": "Samples/Loops/03 Neuroglitch 88/04 Neuro Detail 137bpm.wav",
+          "loop_rms_dbfs": -29.453
+        },
+        {
+          "layer": "Tops",
+          "full": "Samples/Stems/03 Neuroglitch 88/05 Neuro Tops.wav",
+          "loop": "Samples/Loops/03 Neuroglitch 88/05 Neuro Tops 137bpm.wav",
+          "loop_rms_dbfs": -29.191
+        }
+      ]
+    },
+    {
+      "title": "Pixelized Flesh",
+      "mix_db": [-3, -3.5, -2, -3],
+      "code": "Flesh",
+      "name": "04 Pixelized Flesh",
+      "source": "Pixelized Flesh.wav",
+      "source_frames": 6297600,
+      "bpm": 143.08,
+      "start_sec": 46.994,
+      "start_frame": 2255712,
+      "loop_frames": 644115,
+      "bars": 8,
+      "synth_cut_hz": 970,
+      "drum_cut_hz": 320,
+      "layers": [
+        {
+          "layer": "Bed",
+          "full": "Samples/Stems/04 Pixelized Flesh/01 Flesh Bed.wav",
+          "loop": "Samples/Loops/04 Pixelized Flesh/01 Flesh Bed 143.08bpm.wav",
+          "loop_rms_dbfs": -26.598
+        },
+        {
+          "layer": "Bass",
+          "full": "Samples/Stems/04 Pixelized Flesh/02 Flesh Bass.wav",
+          "loop": "Samples/Loops/04 Pixelized Flesh/02 Flesh Bass 143.08bpm.wav",
+          "loop_rms_dbfs": -25.914
+        },
+        {
+          "layer": "Pulse",
+          "full": "Samples/Stems/04 Pixelized Flesh/03 Flesh Pulse.wav",
+          "loop": "Samples/Loops/04 Pixelized Flesh/03 Flesh Pulse 143.08bpm.wav",
+          "loop_rms_dbfs": -21.193
+        },
+        {
+          "layer": "Detail",
+          "full": "Samples/Stems/04 Pixelized Flesh/04 Flesh Detail.wav",
+          "loop": "Samples/Loops/04 Pixelized Flesh/04 Flesh Detail 143.08bpm.wav",
+          "loop_rms_dbfs": -28.389
+        },
+        {
+          "layer": "Tops",
+          "full": "Samples/Stems/04 Pixelized Flesh/05 Flesh Tops.wav",
+          "loop": "Samples/Loops/04 Pixelized Flesh/05 Flesh Tops 143.08bpm.wav",
+          "loop_rms_dbfs": -27.228
+        }
+      ]
+    },
+    {
+      "title": "Signal Lost",
+      "mix_db": [-6.5, -8.5, -6, -6],
+      "code": "Signal",
+      "name": "05 Signal Lost",
+      "source": "Signal Lost.wav",
+      "source_frames": 7810560,
+      "bpm": 150.65,
+      "start_sec": 104.464,
+      "start_frame": 5014272,
+      "loop_frames": 611749,
+      "bars": 8,
+      "synth_cut_hz": 1100,
+      "drum_cut_hz": 320,
+      "layers": [
+        {
+          "layer": "Bed",
+          "full": "Samples/Stems/05 Signal Lost/01 Signal Bed.wav",
+          "loop": "Samples/Loops/05 Signal Lost/01 Signal Bed 150.65bpm.wav",
+          "loop_rms_dbfs": -23.505
+        },
+        {
+          "layer": "Bass",
+          "full": "Samples/Stems/05 Signal Lost/02 Signal Bass.wav",
+          "loop": "Samples/Loops/05 Signal Lost/02 Signal Bass 150.65bpm.wav",
+          "loop_rms_dbfs": -17.302
+        },
+        {
+          "layer": "Pulse",
+          "full": "Samples/Stems/05 Signal Lost/03 Signal Pulse.wav",
+          "loop": "Samples/Loops/05 Signal Lost/03 Signal Pulse 150.65bpm.wav",
+          "loop_rms_dbfs": -21.077
+        },
+        {
+          "layer": "Detail",
+          "full": "Samples/Stems/05 Signal Lost/04 Signal Detail.wav",
+          "loop": "Samples/Loops/05 Signal Lost/04 Signal Detail 150.65bpm.wav",
+          "loop_rms_dbfs": -25.584
+        },
+        {
+          "layer": "Tops",
+          "full": "Samples/Stems/05 Signal Lost/05 Signal Tops.wav",
+          "loop": "Samples/Loops/05 Signal Lost/05 Signal Tops 150.65bpm.wav",
+          "loop_rms_dbfs": -26.524
+        }
+      ]
+    }
+  ]
+}

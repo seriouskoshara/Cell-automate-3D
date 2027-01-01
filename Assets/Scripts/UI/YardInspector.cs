@@ -314,7 +314,7 @@ internal sealed partial class VillagePopulation
             {
                 GUI.color=Color.white;
                 var point=Point(a);
-                GUI.Box(new Rect(point.x-40,point.y-10,80,22),name);
+                XenoMenu.Banner(new Rect(point.x-45,point.y-10,90,22),name,GunPaint.Gold,12);
             }
             Layers(Trace);
             if(outline) Pin(y.gate,"№"+yard);

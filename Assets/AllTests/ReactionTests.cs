@@ -31,6 +31,16 @@ public static class ReactionTests
         {
             SimulationManager.ParallelEnabled = false;
             lib.FillDefaults();
+            Check(lib.materials[6].Stains==StainMode.Off && lib.materials[19].Stains==StainMode.Off &&
+                lib.materials[31].Stains==StainMode.Liquid,"Следы воды и крови по умолчанию");
+            lib.materials[6].stainMode=StainMode.Wet;
+            lib.materials[6].wetness=.42f;
+            lib.materials[31].stainMode=StainMode.Custom;
+            lib.materials[31].stainColor=Color.red;
+            lib.ImportJson(lib.ExportJson());
+            Check(lib.materials[6].Stains==StainMode.Wet && lib.materials[6].Wetness==.42f &&
+                lib.materials[31].Stains==StainMode.Custom && lib.materials[31].stainColor==Color.red,"Настройки следов в JSON");
+            lib.FillDefaults();
             lib.materials.RemoveRange(21,lib.materials.Count-21);
             lib.rules.RemoveAll(r=>r.materialX=="Acid");
             var oldJson = lib.ExportJson();
@@ -43,9 +53,10 @@ public static class ReactionTests
                 lib.materials[26].name == "Clay" && lib.materials[26].id == 26 &&
                 lib.materials[27].name == "Glass" && lib.materials[27].id == 27, "Старые ID после добавления стекла");
             Check(lib.materials[28].name=="Acid" && lib.materials[29].name=="Hull" &&
-                lib.materials[30].name=="Steel","Миграция состава деревни");
+                lib.materials[30].name=="Steel" && lib.materials[31].name=="Blood" &&
+                lib.materials[31].kind==MatKind.Liquid,"Миграция состава деревни и крови");
             // В старой базе после пользовательского клона не было материалов забега.
-            lib.materials.RemoveRange(28,3);
+            lib.materials.RemoveRange(28,4);
             lib.rules.RemoveAll(r=>r.materialX=="Acid");
             lib.materials[27].name="Старый клон";
             var withClone=lib.ExportJson();

@@ -5,13 +5,15 @@ Shader "Hidden/ShotHalo"
         Tags { "Queue"="Transparent+10" "RenderType"="Transparent" "RenderPipeline"="UniversalPipeline" }
         Pass
         {
-            Blend One One
+            Blend One OneMinusSrcAlpha
             ColorMask RGB
             ZWrite Off
             ZTest LEqual
             Cull Off
             HLSLPROGRAM
             #pragma vertex vert
+            float _Range;
+            float _Smoke;
             #pragma fragment frag
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -41,10 +43,26 @@ Shader "Hidden/ShotHalo"
             }
             half4 frag(Output i) : SV_Target
             {
-                PlayerViewClip(i.y);
+                if(_Range==0)PlayerViewClip(i.y);
+                if(_Smoke>.5)
+                {
+                    // Soft centre with a stepped edge matching the voxel scale.
+                    half2 uv=(floor(i.uv*5)+.5h)*.2h;
+                    half opacity=saturate(1-dot(uv,uv))*i.color.a;
+                    return half4(i.color.rgb*opacity,opacity);
+                }
                 half d = dot(i.uv,i.uv);
                 half falloff = saturate(1-d);
-                return half4(i.color.rgb*i.color.a*falloff*falloff/(1+20*d),0);
+                half glow = falloff*falloff/(1+20*d);
+                // Negative intensity is the bright, depth-tested rim of a flying round.
+                if(i.color.a<0)
+                {
+                    half r = sqrt(d);
+                    half aa = clamp(fwidth(r)*.5h,.012h,.10h);
+                    half rim = 1-smoothstep(.03h,.07h+aa,abs(r-.205h));
+                    glow=falloff*falloff/(1+12*d)+rim*1.2h;
+                }
+                return half4(i.color.rgb*abs(i.color.a)*glow,0);
             }
             ENDHLSL
         }

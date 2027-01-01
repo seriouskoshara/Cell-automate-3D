@@ -9,16 +9,15 @@ using Object = UnityEngine.Object;
 internal sealed class RuleWidgets
 {
     internal static readonly Color
-        Background = RGB(0x101723), Panel = RGB(0x192433), Tile = RGB(0x233245),
-        Control = RGB(0x31445B), Selected = RGB(0x225454), Accent = RGB(0x69E2C1),
-        Ink = RGB(0xECF3FC), Muted = RGB(0xB3C5DA), Danger = RGB(0xFF9B97),
-        Error = RGB(0x612F3C), Blue = RGB(0x90C5FF);
+        Background = GunPaint.Ink, Panel = GunPaint.Panel, Tile = GunPaint.Tile,
+        Control = new Color32(31,60,76,255), Selected = Color.Lerp(Background,GunPaint.Mint,.18f),
+        Accent = GunPaint.Mint, Ink = GunPaint.Text, Muted = GunPaint.Soft, Danger = GunPaint.Red,
+        Error = new Color32(83,34,32,255), Blue = GunPaint.Ice;
 
-    static Color RGB(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
     internal static Color Opaque(Color c) => new Color(c.r, c.g, c.b, 1);
 
     readonly TMP_FontAsset font;
-    readonly Sprite rounded;
+    readonly Sprite plate;
     readonly Transform root;
     RectTransform popup;
 
@@ -26,25 +25,16 @@ internal sealed class RuleWidgets
     {
         this.root = root;
         this.font = font;
-        // Одна девятисегментная рамка на всё окно, в том числе для кнопок и полей.
-        var tex = new Texture2D(24, 24, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-        for (int y = 0; y < 24; y++)
-            for (int x = 0; x < 24; x++)
-            {
-                float dx = Mathf.Max(0, Mathf.Abs(x - 11.5f) - 4);
-                float dy = Mathf.Max(0, Mathf.Abs(y - 11.5f) - 4);
-                tex.SetPixel(x, y, new Color(1, 1, 1, Mathf.Clamp01(8.5f - Mathf.Sqrt(dx * dx + dy * dy))));
-            }
-        tex.Apply(false, true);
-        rounded = Sprite.Create(tex, new Rect(0, 0, 24, 24), Vector2.one * .5f, 100, 0,
+        var tex = XenoMenu.Plate(8, Color.white, Color.white);
+        plate = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), Vector2.one * .5f, 100, 0,
             SpriteMeshType.FullRect, new Vector4(9, 9, 9, 9));
     }
 
     internal void Dispose()
     {
-        if (rounded == null) return;
-        Object.Destroy(rounded.texture);
-        Object.Destroy(rounded);
+        if (plate == null) return;
+        Object.Destroy(plate.texture);
+        Object.Destroy(plate);
     }
 
     internal static void Clear(Transform parent)
@@ -85,7 +75,7 @@ internal sealed class RuleWidgets
     internal Image Paint(RectTransform rt, Color color)
     {
         var image = rt.gameObject.AddComponent<Image>();
-        image.sprite = rounded;
+        image.sprite = plate;
         image.type = Image.Type.Sliced;
         image.color = color;
         return image;
@@ -115,10 +105,37 @@ internal sealed class RuleWidgets
         return rt;
     }
 
+    // Декор не участвует в раскладке и не перехватывает ввод и перетаскивание.
+    static void Stroke(RectTransform parent, Color color, Vector2 min, Vector2 max, Vector2 from, Vector2 to)
+    {
+        var line = Node(parent, "Контур");
+        line.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+        line.anchorMin = min;
+        line.anchorMax = max;
+        line.offsetMin = from;
+        line.offsetMax = to;
+        var image = line.gameObject.AddComponent<Image>();
+        image.color = color;
+        image.raycastTarget = false;
+    }
+
+    internal static void Trim(RectTransform rt, Color accent)
+    {
+        Stroke(rt, accent, Vector2.up, Vector2.one, new Vector2(8,-2), Vector2.zero);
+        Stroke(rt, accent, Vector2.up, Vector2.up, new Vector2(0,-29), new Vector2(3,-8));
+        for (int i=0;i<3;i++)
+        {
+            int x = 56-13*i;
+            Stroke(rt, accent, Vector2.one, Vector2.one, new Vector2(-x,-5), new Vector2(8-x,1));
+        }
+    }
+
     internal RectTransform Box(Transform parent, Color color, int pad = 12, int gap = 8)
     {
         var rt = Column(parent, gap, pad);
         Paint(rt, color);
+        if (color == Panel)
+            Stroke(rt, GunPaint.Edge, Vector2.up, Vector2.one, new Vector2(8,-1), Vector2.zero);
         return rt;
     }
 
@@ -152,7 +169,7 @@ internal sealed class RuleWidgets
         var handle = Node(track, "Ползунок");
         Fill(handle);
         var bar = track.gameObject.AddComponent<Scrollbar>();
-        bar.targetGraphic = Paint(handle, Control);
+        bar.targetGraphic = Paint(handle, Blue);
         bar.handleRect = handle;
         bar.direction = Scrollbar.Direction.BottomToTop;
         scroll.verticalScrollbar = bar;
@@ -181,7 +198,7 @@ internal sealed class RuleWidgets
     internal TextMeshProUGUI Label(Transform parent, string text, float width = 0, Color? color = null,
         float size = 15, bool bold = false)
     {
-        var t = Text(parent, text, size, color ?? Ink, bold);
+        var t = Text(parent, text, size, color ?? (bold && size >= 17 ? GunPaint.Gold : Ink), bold);
         Size(t.rectTransform, width, size + 8);
         return t;
     }
@@ -218,6 +235,8 @@ internal sealed class RuleWidgets
         var rt = Node(parent, "Кнопка");
         Size(rt, width, height);
         var image = Paint(rt, bg ?? Control);
+        if (bg == Selected)
+            Stroke(rt, Accent, Vector2.zero, Vector2.up, new Vector2(0,1), new Vector2(3,-8));
         var button = rt.gameObject.AddComponent<Button>();
         Style(button, image);
         button.onClick.AddListener(() => click());
@@ -233,6 +252,7 @@ internal sealed class RuleWidgets
         rt.gameObject.SetActive(false);
         Size(rt, width, 34);
         var image = Paint(rt, Background);
+        Stroke(rt, GunPaint.Edge, Vector2.zero, Vector2.right, new Vector2(0,0), new Vector2(-4,1));
         var view = Node(rt, "Значение");
         Fill(view, 9, 2);
         view.gameObject.AddComponent<RectMask2D>();
@@ -298,7 +318,7 @@ internal sealed class RuleWidgets
         Fill(fill);
         Paint(fill, tint ?? Accent);
         var handle = Node(track, "Бегунок");
-        handle.sizeDelta = new Vector2(14, 8);
+        handle.sizeDelta = new Vector2(8, 12);
         var slider = rt.gameObject.AddComponent<Slider>();
         Style(slider, Paint(handle, Ink));
         slider.minValue = min;
@@ -376,12 +396,13 @@ internal sealed class RuleWidgets
         outside.transition = Selectable.Transition.None;
         outside.onClick.AddListener(() => Dismiss());
         var menu = Box(popup, Panel, 16, 10);
+        Trim(menu, Accent);
         // Не передавать клики с фона меню на затемнение.
         menu.gameObject.AddComponent<Button>().transition = Selectable.Transition.None;
         bool search = options.Length > 8;
         menu.sizeDelta = new Vector2(380, 80 + (search ? 44 : 0) + Mathf.Clamp(options.Length, 1, 9) * 40);
         var header = Row(menu);
-        Label(header, title, 0, Ink, 18, true);
+        Label(header, title, 0, GunPaint.Gold, 18, true);
         Button(header, "×", () => Dismiss(), 34);
         var query = search ? Input(menu, "", "Поиск…") : null;
         var list = Scroll(menu);

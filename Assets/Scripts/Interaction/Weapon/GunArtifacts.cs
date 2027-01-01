@@ -1,14 +1,15 @@
 using System;
 using System.Collections.Generic;
 
-internal enum GunNode { Receiver, Barrel }
+internal enum GunNode { Receiver, Barrel, Mechanism }
 internal enum GunOp
 {
     Speed, Gravity, Power, Damage, Radius, Volume, Impulse, Size,
     Split, Multiply, Trail, Wave, Guide, Fan, Converge, Timer, Contact, Alternate, Repeat,
     Mass, Strength, Elasticity, Stability, Coating, Rate, Duration,
     Merge, RandomSubset, Amplify, Mirror, Rotate, Ring, Sequence, Jitter, SideTrail, Seek,
-    Immediate, Remote, OnImpact, Spiral, Return, Bounce, Pierce
+    Immediate, Remote, OnImpact, Spiral, Return, Bounce, Pierce,
+    Reload, Shield, Cold, Brace, Reserve
 }
 
 internal readonly struct GunStep
@@ -16,6 +17,13 @@ internal readonly struct GunStep
     internal readonly GunOp op;
     internal readonly float value;
     internal GunStep(GunOp op,float value=1) { this.op=op; this.value=value; }
+
+    internal static string MaterialName(string name)=>name switch
+    {
+        "Water"=>"Вода","Sand"=>"Песок","Oil"=>"Масло","Stone"=>"Камень","Acid"=>"Кислота",
+        "Fire"=>"Огонь","Ice"=>"Лёд","Steam"=>"Пар","Smoke"=>"Дым","Glass"=>"Стекло",
+        "Wood"=>"Дерево","Lava"=>"Лава","Steel"=>"Сталь",_=>name
+    };
 
     internal string Title(MaterialLibrary lib)
     {
@@ -27,7 +35,7 @@ internal readonly struct GunStep
             GunOp.Radius=>"Радиус"+amount, GunOp.Volume=>"Объём"+amount,
             GunOp.Impulse=>"Толчок"+amount, GunOp.Size=>"Размер"+amount,
             GunOp.Split=>"Деление"+amount, GunOp.Multiply=>"Копии"+amount,
-            GunOp.Trail=>"След · "+lib.materials[(int)value].name,
+            GunOp.Trail=>"След · "+MaterialName(lib.materials[(int)value].name),
             GunOp.Wave=>"Волна", GunOp.Guide=>"Доведение", GunOp.Fan=>"Веер",
             GunOp.Converge=>"Сведение", GunOp.Timer=>"Таймер 0,3 с",
             GunOp.Contact=>"Контакт", GunOp.Alternate=>"Через один", GunOp.Repeat=>"Повтор",
@@ -37,11 +45,16 @@ internal readonly struct GunStep
             GunOp.Merge=>"Слияние", GunOp.RandomSubset=>"Случ. часть", GunOp.Amplify=>"Следующий ×2",
             GunOp.Mirror=>"Зеркало", GunOp.Rotate=>"Поворот 45°", GunOp.Ring=>"Кольцо",
             GunOp.Sequence=>"По очереди", GunOp.Jitter=>"Случ. пауза",
-            GunOp.SideTrail=>"По бокам · "+lib.materials[(int)value].name,
+            GunOp.SideTrail=>"По бокам · "+MaterialName(lib.materials[(int)value].name),
             GunOp.Immediate=>"Сразу у дула",
-            GunOp.Seek=>"Искать · "+lib.materials[(int)value].name, GunOp.Remote=>"По выстрелу",
+            GunOp.Seek=>"Искать · "+MaterialName(lib.materials[(int)value].name), GunOp.Remote=>"По выстрелу",
             GunOp.OnImpact=>"След. при ударе", GunOp.Spiral=>"Спираль", GunOp.Return=>"Возврат",
             GunOp.Bounce=>"Рикошет", GunOp.Pierce=>"Сквозной",
+            GunOp.Reload=>"Ускоритель перелома · 0,75 с",
+            GunOp.Shield=>"Щит от обломков",
+            GunOp.Cold=>"Цевьё · обычная зарядка в огне",
+            GunOp.Brace=>"Упор · толчки ×0,5 с ПКМ",
+            GunOp.Reserve=>"Резерв · после ранения −0,3 с / 8 с",
             _=>throw new ArgumentOutOfRangeException()
         };
     }
@@ -51,11 +64,22 @@ internal readonly struct GunStep
 internal sealed class GunArtifact
 {
     internal readonly GunNode node;
+    internal readonly string title;
+    internal readonly int catalogId;
     readonly GunStep[] steps;
     internal int Count=>steps.Length;
     internal GunStep Read(int i,bool reverse)=>steps[reverse ? Count-1-i : i];
     internal GunArtifact(GunNode node,params GunStep[] steps)
+        :this(0,null,node,steps){}
+    internal GunArtifact(int catalogId,string title,GunNode node,params GunStep[] steps)
     {
+        this.catalogId=catalogId;
+        this.title=title;
+        if(steps.Length is <1 or >4 || node==GunNode.Mechanism && steps.Length!=1)
+            throw new ArgumentException("Число свойств пластины");
+        foreach(var step in steps)
+            if((step.op>=GunOp.Reload)!=(node==GunNode.Mechanism))
+                throw new ArgumentException("Несовместимый механизм");
         this.node=node;
         this.steps=(GunStep[])steps.Clone();
     }
@@ -68,8 +92,16 @@ internal sealed class GunArtifact
     static readonly GunOp[] receiver={GunOp.Speed,GunOp.Gravity,GunOp.Power,GunOp.Damage,
         GunOp.Radius,GunOp.Volume,GunOp.Impulse,GunOp.Size,GunOp.Repeat,
         GunOp.Mass,GunOp.Strength,GunOp.Elasticity,GunOp.Stability,GunOp.Coating,GunOp.Rate,GunOp.Duration};
+    internal static bool Supports(GunNode node,GunOp op)=>node switch
+    {
+        GunNode.Receiver=>Array.IndexOf(receiver,op)>=0,
+        GunNode.Barrel=>Array.IndexOf(barrel,op)>=0 || op is GunOp.Trail or GunOp.SideTrail or GunOp.Seek,
+        GunNode.Mechanism=>op is >=GunOp.Reload and <=GunOp.Reserve,
+        _=>false
+    };
     internal static GunArtifact Generate(int seed,int number,GunNode node,MaterialLibrary library)
     {
+        if(node==GunNode.Mechanism)throw new ArgumentException("Выберите колодку или дуло");
         var rng=new SimRandom((uint)seed);
         rng.Seed(1931+(int)node,number);
         var result=new GunStep[2+rng.Ri(3)];
@@ -118,11 +150,24 @@ internal sealed class ArtifactRack
     readonly List<bool> reversed=new();
     // В каждой паре патрон/дуло своя очередь. Ноль означает пустое гнездо.
     readonly int[,,] sockets=new int[2,2,Slots];
+    // У ружья один общий узел на каждое свойство механизма, независимо от ствола.
+    readonly Dictionary<GunOp,int> mechanisms=new();
+    internal bool Active(GunOp op)=>mechanisms.ContainsKey(op);
+    internal bool Mounted(int id)=>items[id].node==GunNode.Mechanism &&
+        mechanisms.TryGetValue(Step(id,0).op,out int installed) && installed==id;
+    internal void Toggle(int id)
+    {
+        if(items[id].node!=GunNode.Mechanism)throw new ArgumentException("Неверный узел");
+        var op=Step(id,0).op;
+        if(Mounted(id))mechanisms.Remove(op);
+        else mechanisms[op]=id;
+    }
     internal ArtifactRack Copy()
     {
         var copy=new ArtifactRack {shards=shards};
         copy.items.AddRange(items);
         copy.reversed.AddRange(reversed);
+        foreach(var pair in mechanisms)copy.mechanisms.Add(pair.Key,pair.Value);
         Array.Copy(sockets,copy.sockets,sockets.Length);
         return copy;
     }

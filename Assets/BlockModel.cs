@@ -13,6 +13,7 @@ public partial class BlockModel : ScriptableObject
         public int divisions;
         public int materialId;
         public bool clothPin;
+        [SerializeField] internal byte houseFinish;
         // Zero = cube. A wedge keeps the half with dot(slope, localPosition) <= 0.
         public Vector3Int slope;
         public bool IsWedge => slope.sqrMagnitude == 2;
@@ -69,13 +70,19 @@ public partial class BlockModel : ScriptableObject
     }
 
     public MaterialLibrary library;
+    [Min(.05f)] public float mountedScale=1;
     [HideInInspector] public bool residentGrid;
+    [HideInInspector] public bool anatomyShell;
+    [HideInInspector] public bool checkShirt;
+    // Arm girth, leg girth and fat thickness, independent of clothing.
+    [HideInInspector] public Vector3 tissueScale;
     public List<Block> blocks = new List<Block>();
 
     [Serializable]
     public class Part
     {
         public int id, parentId;
+        [HideInInspector] public bool flexibleJoint;
         public string name;
         public Vector3 pivot; // model cells in the rest pose
         public int axis = 2;
@@ -83,6 +90,7 @@ public partial class BlockModel : ScriptableObject
         public Vector3 upper = Vector3.one * 180;
         public int mirrorId;
 
+        internal Part Copy()=>(Part)MemberwiseClone();
         public Vector3 Limit(Vector3 value) => Vector3.Max(lower, Vector3.Min(upper, value));
     }
 
@@ -166,6 +174,8 @@ public partial class BlockModel : ScriptableObject
         public BlockModel mounted;
         public string socketKey, socketName;
 
+        internal Attachment Copy()=>(Attachment)MemberwiseClone();
+
         public bool Resolve(out Attachment socket)
         {
             socket = null;
@@ -188,14 +198,37 @@ public partial class BlockModel : ScriptableObject
             euler = Quaternion.LookRotation(normal, axis == 1 ? Vector3.forward : Vector3.up).eulerAngles;
         }
 
-        // Bring the guest's mounting frame into the host frame.
+        public float MountScale => mounted && mounted.mountedScale>0 ? mounted.mountedScale : 1;
+        // Масштабируем предмет вокруг его хвата. Точки редактора и позы
+        // рук остаются в тех же координатах, что и у исходной модели.
         public Matrix4x4 Mount(Matrix4x4 ownerPose, Attachment guest)
-            => ownerPose * Rest * (guest == null ? Matrix4x4.identity : guest.Rest.inverse);
+            => ownerPose * Rest * Matrix4x4.Scale(Vector3.one*MountScale) *
+                (guest == null ? Matrix4x4.identity : guest.Rest.inverse);
     }
 
     public List<Attachment> attachments = new List<Attachment>();
     public enum SwingPath { Sweep, Thrust, Overhead }
     [NonSerialized] public SwingPath swingPath;
+
+    // Live growth replaces the entire voxel list. Instantiating the whole
+    // resident first would serialize tens of thousands of discarded blocks.
+    // Motion clips and saved poses are read-only during playback. Each actor
+    // owns its skeleton, rig parameters and mount positions.
+    internal BlockModel CloneRig()
+    {
+        var copy=CreateInstance<BlockModel>();
+        copy.name=name+"(Clone)";
+        copy.mountedScale=mountedScale;
+        copy.residentGrid=residentGrid;copy.anatomyShell=anatomyShell;
+        copy.checkShirt=checkShirt;copy.tissueScale=tissueScale;
+        copy.rig=rig?.Copy();copy.lastPartId=lastPartId;
+        foreach(var part in parts)copy.parts.Add(part.Copy());
+        foreach(var socket in attachments)copy.attachments.Add(socket.Copy());
+        copy.motions.AddRange(motions);copy.savedPoses.AddRange(savedPoses);
+        copy.idleClip=idleClip;copy.walkClip=walkClip;copy.jumpClip=jumpClip;
+        copy.shotClip=shotClip;copy.reloadClip=reloadClip;copy.swingPath=swingPath;
+        return copy;
+    }
 
     public bool CanMount(BlockModel guest)
     {
@@ -254,7 +287,13 @@ public partial class BlockModel : ScriptableObject
         return contacts;
     }
 
-    public Part GetPart(int id) => parts.Find(p => p.id == id);
+    public Part GetPart(int id)
+    {
+        // Частый путь решателя ног и рук. У редакторских моделей порядок произвольный.
+        if ((uint)(id-1)<parts.Count && parts[id-1].id==id) return parts[id-1];
+        foreach (var part in parts) if (part.id==id) return part;
+        return null;
+    }
 
     public bool CanParent(int id, int parent)
     {

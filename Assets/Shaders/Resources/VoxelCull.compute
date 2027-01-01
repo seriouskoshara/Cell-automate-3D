@@ -1,0 +1,147 @@
+#pragma kernel Cull
+#pragma kernel ShadowArgs
+#pragma kernel CopyCells
+
+struct Cell { float4 position, wear, surface; };
+StructuredBuffer<Cell> _Cells;
+StructuredBuffer<uint4> _Work;
+StructuredBuffer<float4x4> _Transforms;
+StructuredBuffer<uint> _Starts;
+RWStructuredBuffer<Cell> _Visible;
+RWStructuredBuffer<uint> _Args;
+float4 _Planes[6];
+float3 _Sweep, _Eye;
+float4 _Params; // voxel size, height in cells, height shading, squared LOD radius
+int _First, _Cull;
+int _CubeIndices, _CopyCount;
+
+// Смена ёмкости хранилища. Оба буфера имеют тот же тип, что и при отборе.
+[numthreads(128,1,1)]
+void CopyCells(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x + (uint)_First;
+    if (i < (uint)_CopyCount) _Visible[i] = _Cells[i];
+}
+
+// Packed by GrassPressure.Contact.Pack. A negative radius marks a round actor.
+struct GrassContact { float4 centerAge, halfRadius, rotation, upExtent; };
+StructuredBuffer<GrassContact> _GrassContacts;
+float _GrassStrength;
+
+float3 RotateContact(float4 q, float3 v)
+{
+    return v+2*cross(q.xyz,cross(q.xyz,v)+q.w*v);
+}
+
+// Both parts of a stem split by a chunk boundary use the same root.
+void PressGrass(inout Cell cell, uint first, uint count)
+{
+    float unit=_Params.x;
+    uint packed=(uint)cell.wear.z;
+    float below=(packed&255u)*unit, height=(packed>>8)*unit;
+    float3 root=cell.position.xyz;
+    root.y+=cell.surface.w*.5-below;
+    float best=0;
+    float2 push=0;
+    [loop] for (uint j=0;j<count;j++)
+    {
+        GrassContact c=_GrassContacts[first+j];
+        if (1-c.centerAge.w<=best) continue;
+        float3 delta=root-c.centerAge.xyz;
+        float lo=delta.y, hi=lo+height;
+        if (lo>=c.upExtent.w || hi<=-c.upExtent.w) continue;
+        delta.y=clamp(0.0,lo,hi);
+        if (dot(delta,delta)>c.halfRadius.w*c.halfRadius.w) continue;
+        float dist;
+        float2 outward;
+        if (c.halfRadius.w<0)
+        {
+            dist=length(delta.xz)-c.halfRadius.x;
+            outward=delta.xz;
+        }
+        else
+        {
+            float3 p=RotateContact(c.rotation,delta);
+            float3 gap=p-clamp(p,-c.halfRadius.xyz,c.halfRadius.xyz);
+            [unroll] for (int n=0;n<3;n++)
+            {
+                float y=clamp(delta.y-dot(gap,c.upExtent.xyz),lo,hi);
+                if (abs(y-delta.y)<.01*unit) break;
+                p+=c.upExtent.xyz*(y-delta.y);
+                delta.y=y;
+                gap=p-clamp(p,-c.halfRadius.xyz,c.halfRadius.xyz);
+            }
+            dist=length(gap);
+            outward=RotateContact(c.rotation*float4(-1,-1,-1,1),gap).xz;
+        }
+        float t=saturate(1-dist/(1.45*unit));
+        float pressure=t*t*(3-2*t)-c.centerAge.w;
+        if (pressure<=best) continue;
+        best=pressure;
+        push=outward*rsqrt(dot(outward,outward)+.25*unit*unit);
+    }
+    if (best<=0) return;
+    float amount=_GrassStrength*best*best*(3-2*best);
+    float scale=1-.94*amount;
+    cell.surface.w*=scale;
+    cell.position.y=root.y+below*scale-.5*cell.surface.w;
+    cell.position.xz+=push*(amount*.32*unit);
+    cell.wear.z=-amount;
+}
+
+[numthreads(64,1,1)]
+void ShadowArgs(uint3 id : SV_DispatchThreadID)
+{
+    uint slot=id.x*2+1;
+    uint start=(slot+512)*5;
+    _Args[start]=_CubeIndices;
+    _Args[start+1]=_Args[slot*5+1];
+    _Args[start+2]=0;
+    _Args[start+3]=0;
+    _Args[start+4]=0;
+}
+
+[numthreads(128,1,1)]
+void Cull(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
+{
+    uint4 job=_Work[group.x+_First];
+    if (thread>=job.y) return;
+    Cell v=_Cells[job.x+thread];
+    bool grass=job.w>=3u;
+    if (grass)
+    {
+        if (job.w>3u) PressGrass(v,job.z,job.w-3u);
+        job.zw=uint2(0,0);
+    }
+    float3 center=v.position.xyz;
+    if (job.z!=0) center=mul(_Transforms[job.z],float4(center,1)).xyz;
+    if (_Cull!=0)
+    {
+        float radius=grass ? .5*length(float3(v.position.ww,v.surface.w))+.001 : v.position.w*.867+.001;
+        float reach=max(0,center.y+radius+_Params.x);
+        [unroll] for (int i=0;i<6;i++)
+        {
+            float4 plane=_Planes[i];
+            float margin=dot(plane.xyz,center)+plane.w+radius;
+            if (margin+(grass ? 0 : max(0,dot(plane.xyz,_Sweep))*reach)<0) return;
+        }
+    }
+
+    uint material=(uint)v.surface.x;
+    float shade=v.surface.y;
+    if (job.z!=0)
+    {
+        float variation=v.surface.z;
+        float t=clamp(.5+((center.y/_Params.x-.5)/_Params.y-.3)*_Params.z,
+                      variation*.5,1-variation*.5);
+        shade=clamp(round((t+(shade-.5)*variation)*7),0,7);
+    }
+    float3 delta=center-_Eye;
+    uint lod=job.w==2 ? (dot(delta,delta)<_Params.w ? 1u : 0u) : job.w;
+    uint slot=material*2+lod;
+    uint index;
+    InterlockedAdd(_Args[slot*5+1],1u,index);
+    v.position.xyz=center;
+    v.surface=float4(job.z,material*8+shade,shade,v.surface.w);
+    _Visible[_Starts[slot]+index]=v;
+}

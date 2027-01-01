@@ -29,14 +29,61 @@ internal sealed class ChunkShadow
     // поэтому u × v всегда направлено вдоль положительной оси d.
     internal static void Add(uint[] rows, VoxelWorld w, bool[] solid, int x, int y, int z, int viewLimit=int.MaxValue)
     {
-        int a = x & (N-1), b = y & (N-1), c = z & (N-1);
-        int px = a*N + c, py = 2*Plane + b*N + a, pz = 4*Plane + c*N + b;
-        if (x == w.MinX || !solid[w.g[w.Idx(x-1,y,z)]]) rows[px] |= 1u << b;
-        if (x+1 == w.MaxX || !solid[w.g[w.Idx(x+1,y,z)]]) rows[px+Plane] |= 1u << b;
-        if (y == 0 || !solid[w.g[w.Idx(x,y-1,z)]]) rows[py] |= 1u << c;
-        if (y+1 == viewLimit || y+1 == w.sy || !solid[w.g[w.Idx(x,y+1,z)]]) rows[py+Plane] |= 1u << c;
-        if (z == w.MinZ || !solid[w.g[w.Idx(x,y,z-1)]]) rows[pz] |= 1u << a;
-        if (z+1 == w.MaxZ || !solid[w.g[w.Idx(x,y,z+1)]]) rows[pz+Plane] |= 1u << a;
+        int joined=JoinedFaces(w,solid,w.Idx(x,y,z),x,y,z);
+        AddFaces(rows,x,y,z,y+1==viewLimit ? joined & ~8 : joined);
+    }
+
+    // Биты -X,+X,-Y,+Y,-Z,+Z. В том же чанке адрес известен даже
+    // на внешнем слое. Таблица слотов нужна только при переходе через грань.
+    internal static int JoinedFaces(VoxelWorld w,bool[] solid,int i,int x,int y,int z)
+    {
+        const int row=VoxelWorld.ChunkSize, plane=row*row, mask=row-1;
+        var g=w.g;
+        int a=x&mask, b=y&mask, c=z&mask;
+        int neighbors=0;
+        if(x>w.MinX && solid[g[a!=0 ? i-1 : w.Idx(x-1,y,z)]]) neighbors|=1;
+        if(x+1<w.MaxX && solid[g[a!=mask ? i+1 : w.Idx(x+1,y,z)]]) neighbors|=2;
+        if(y>0 && solid[g[b!=0 ? i-plane : w.Idx(x,y-1,z)]]) neighbors|=4;
+        if(y+1<w.sy && solid[g[b!=mask ? i+plane : w.Idx(x,y+1,z)]]) neighbors|=8;
+        if(z>w.MinZ && solid[g[c!=0 ? i-row : w.Idx(x,y,z-1)]]) neighbors|=16;
+        if(z+1<w.MaxZ && solid[g[c!=mask ? i+row : w.Idx(x,y,z+1)]]) neighbors|=32;
+        return neighbors;
+    }
+
+    // Та же маска соседей, что и у фаски куба. Открытые грани — нулевые биты.
+    internal static void AddFaces(uint[] rows,int x,int y,int z,int joined)
+    {
+        if(joined==63) return;
+        int a=x & (N-1), b=y & (N-1), c=z & (N-1);
+        int px=a*N+c, py=2*Plane+b*N+a, pz=4*Plane+c*N+b;
+        if ((joined&1)==0) rows[px] |= 1u << b;
+        if ((joined&2)==0) rows[px+Plane] |= 1u << b;
+        if ((joined&4)==0) rows[py] |= 1u << c;
+        if ((joined&8)==0) rows[py+Plane] |= 1u << c;
+        if ((joined&16)==0) rows[pz] |= 1u << a;
+        if ((joined&32)==0) rows[pz+Plane] |= 1u << a;
+    }
+
+    // После поворота фонаря нет нужды пересобирать саму поверхность.
+    internal bool BuildChunk(VoxelWorld w,bool[] solid,int chunk,int viewLimit)
+    {
+        var rows=Begin();
+        w.ChunkCoords(chunk,out int cx,out int cy,out int cz);
+        int bx=cx*N, by=cy*N, bz=cz*N;
+        int nx=Mathf.Min(N,w.MaxX-bx), ny=Mathf.Min(N,w.sy-by), nz=Mathf.Min(N,w.MaxZ-bz);
+        for(int y=0;y<ny;y++)
+        for(int z=0;z<nz;z++)
+        {
+            int row=w.ChunkBase(chunk)+(y*N+z)*N;
+            for(int x=0;x<nx;x++)
+            {
+                int i=row+x;
+                if(!solid[w.g[i]])continue;
+                int joined=JoinedFaces(w,solid,i,bx+x,by+y,bz+z);
+                AddFaces(rows,bx+x,by+y,bz+z,by+y+1==viewLimit ? joined & ~8 : joined);
+            }
+        }
+        return Build(rows);
     }
 
     internal bool Build(uint[] rows)
